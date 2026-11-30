@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.183)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.184)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3158,7 +3158,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.183":
+            if fh.read().strip() == "v5.38.184":
                 return
     except OSError:
         pass
@@ -3167,7 +3167,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.183")
+                fh.write("v5.38.184")
         except OSError:
             pass
         try:
@@ -3315,7 +3315,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.183")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.184")}
     except OSError:
         skipped = set()
 
@@ -3359,7 +3359,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.183\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.184\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3442,7 +3442,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.183\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.184\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3803,7 +3803,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.183 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.184 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7512,7 +7512,7 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.183 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.184 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": AGC_FILTER,
@@ -9988,6 +9988,254 @@ class IsfSource(MFCaptureSource):
             return v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v)
         except Exception:
             return "?"
+
+
+# ==== Screen / window capture inside the app (Windows GDI), shared like a Media Foundation camera ==================================
+# ffmpeg's gdigrab + H.264 over UDP added seconds of delay; here the picture is read straight from Windows (BitBlt for a screen,
+# PrintWindow for a window: also when it is covered) and served raw (I420 over local TCP) to every window of the app.
+
+class _GdiGrabber:
+    """A reusable 32-bit DIB of w x h + its memory DC; grab_screen / grab_window fill it; .frame is its BGRA numpy view."""
+
+    def __init__(self, w, h):
+        import ctypes
+        from ctypes import wintypes as wt
+        self.ct, self.wt = ctypes, wt
+        self.u32, self.g32 = ctypes.windll.user32, ctypes.windll.gdi32
+        for fn, res in ((self.g32.CreateCompatibleDC, wt.HDC), (self.g32.CreateDIBSection, wt.HBITMAP),
+                        (self.g32.SelectObject, wt.HGDIOBJ), (self.u32.GetDC, wt.HDC), (self.u32.GetWindowDC, wt.HDC)):
+            fn.restype = res
+        self.w, self.h = int(w), int(h)
+
+        class BMIH(ctypes.Structure):
+            _fields_ = [("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG), ("biPlanes", wt.WORD),
+                        ("biBitCount", wt.WORD), ("biCompression", wt.DWORD), ("biSizeImage", wt.DWORD),
+                        ("biXPelsPerMeter", wt.LONG), ("biYPelsPerMeter", wt.LONG), ("biClrUsed", wt.DWORD), ("biClrImportant", wt.DWORD)]
+        bi = BMIH(ctypes.sizeof(BMIH), self.w, -self.h, 1, 32, 0, 0, 0, 0, 0, 0)        # (negative height: top-down rows)
+        scr = self.u32.GetDC(None)
+        self.mdc = self.g32.CreateCompatibleDC(scr)
+        self.bits = ctypes.c_void_p()
+        self.bmp = self.g32.CreateDIBSection(scr, ctypes.byref(bi), 0, ctypes.byref(self.bits), None, 0)
+        self.u32.ReleaseDC(None, scr)
+        if not self.bmp or not self.bits.value:
+            raise OSError("CreateDIBSection failed")
+        self.old = self.g32.SelectObject(self.mdc, self.bmp)
+        buf = (ctypes.c_ubyte * (self.w * self.h * 4)).from_address(self.bits.value)
+        self.frame = np.frombuffer(buf, np.uint8).reshape(self.h, self.w, 4)
+
+    def grab_screen(self, x, y, mouse=True):
+        scr = self.u32.GetDC(None)
+        ok = self.g32.BitBlt(self.mdc, 0, 0, self.w, self.h, scr, int(x), int(y), 0x00CC0020 | 0x40000000)   # SRCCOPY | CAPTUREBLT
+        self.u32.ReleaseDC(None, scr)
+        self.g32.GdiFlush()
+        if mouse:
+            self._cursor(int(x), int(y))
+        return bool(ok)
+
+    def grab_window(self, hwnd, mouse=True):
+        """PW_RENDERFULLCONTENT (2): also windows drawn by the graphics card (browsers, players) and covered windows."""
+        ok = self.u32.PrintWindow(hwnd, self.mdc, 2)
+        if not ok:
+            wdc = self.u32.GetWindowDC(hwnd)
+            ok = self.g32.BitBlt(self.mdc, 0, 0, self.w, self.h, wdc, 0, 0, 0x00CC0020)
+            self.u32.ReleaseDC(hwnd, wdc)
+        self.g32.GdiFlush()
+        if mouse:
+            r = self.wt.RECT()
+            if self.u32.GetWindowRect(hwnd, self.ct.byref(r)):
+                self._cursor(r.left, r.top)
+        return bool(ok)
+
+    def _cursor(self, ox, oy):
+        ct, wt = self.ct, self.wt
+
+        class CI(ct.Structure):
+            _fields_ = [("cbSize", wt.DWORD), ("flags", wt.DWORD), ("hCursor", wt.HANDLE), ("ptScreenPos", wt.POINT)]
+        ci = CI()
+        ci.cbSize = ct.sizeof(CI)
+        try:
+            if self.u32.GetCursorInfo(ct.byref(ci)) and ci.flags & 1 and ci.hCursor:
+                px, py = ci.ptScreenPos.x - ox, ci.ptScreenPos.y - oy
+                if -64 < px < self.w and -64 < py < self.h:
+                    self.u32.DrawIconEx(self.mdc, px - 2, py - 2, ci.hCursor, 0, 0, 0, None, 3)    # (hotspot ~ the arrow's tip)
+        except Exception:
+            pass
+
+    def close(self):
+        try:
+            self.g32.SelectObject(self.mdc, self.old)
+            self.g32.DeleteObject(self.bmp)
+            self.g32.DeleteDC(self.mdc)
+        except Exception:
+            pass
+
+
+def win_find_window(title):
+    """The visible top-level window with this title (exact first, then one that contains it, case ignored). 0 when none."""
+    import ctypes
+    from ctypes import wintypes as wt
+    u32 = ctypes.windll.user32
+    want = str(title or "").strip()
+    found = {"exact": 0, "part": 0}
+    proto = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+    def cb(hwnd, _lp):
+        if not u32.IsWindowVisible(hwnd):
+            return True
+        n = u32.GetWindowTextLengthW(hwnd)
+        if n <= 0:
+            return True
+        b = ctypes.create_unicode_buffer(n + 1)
+        u32.GetWindowTextW(hwnd, b, n + 1)
+        t = b.value
+        if t == want and not found["exact"]:
+            found["exact"] = hwnd
+        elif want and want.lower() in t.lower() and not found["part"]:
+            found["part"] = hwnd
+        return True
+    u32.EnumWindows(proto(cb), 0)
+    return found["exact"] or found["part"]
+
+
+def win_window_size(hwnd):
+    import ctypes
+    from ctypes import wintypes as wt
+    r = wt.RECT()
+    if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return 0, 0
+    return max(0, r.right - r.left), max(0, r.bottom - r.top)
+
+
+class ScreenGrabSource(MFCaptureSource):
+    """«Screen capture» / «Window capture» read inside the app (GDI) and shared raw like a Media Foundation camera: no
+    encoder, no network stack, so the delay is about one frame. The picture size is fixed when it starts (a window that is
+    resized later is scaled into it, keeping its proportions)."""
+
+    def __init__(self, cap, on_change):
+        super().__init__(cap, on_change)
+        self.cap = cap
+        try:
+            self.fps = max(1.0, min(60.0, float(cap.get("fps") or 30)))
+        except (TypeError, ValueError):
+            self.fps = 30.0
+
+    def stop(self):
+        self._stop.set()
+        with self._cv:
+            self._cv.notify_all()
+        for s_ in list(self._socks):
+            try:
+                s_.close()
+            except OSError:
+                pass
+
+    def _region(self):
+        """(x, y, w, h) of the screen part to read (the whole virtual desktop when none is given)."""
+        c = self.cap
+        if c.get("w") and c.get("h"):
+            return int(c.get("x") or 0), int(c.get("y") or 0), int(c["w"]), int(c["h"])
+        import ctypes
+        u = ctypes.windll.user32
+        return u.GetSystemMetrics(76), u.GetSystemMetrics(77), u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+
+    def _run(self):
+        kind = self.cap.get("kind")
+        mouse = self.cap.get("mouse") is not False
+        servers = []
+        for _k in range(2):
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(8)
+            servers.append(srv)
+            self._socks.append(srv)
+        self.full_port, self.small_port = servers[0].getsockname()[1], servers[1].getsockname()[1]
+        self.udp_ports = [self.small_port if 4 <= k <= 7 else self.full_port for k in range(UDP_PORTS)]
+        threading.Thread(target=self._serve, args=(servers[0], False), daemon=True, name="grab-srv").start()
+        threading.Thread(target=self._serve, args=(servers[1], True), daemon=True, name="grab-srv-small").start()
+        grab = None
+        hwnd = 0
+        seq, n, t_rate = 0, 0, time.monotonic()
+        gap = 1.0 / self.fps
+        nxt = time.monotonic()
+        try:
+            while not self._stop.is_set():
+                if grab is None:                                    # start: the size of the picture (fixed from here on)
+                    if kind == "window":
+                        hwnd = win_find_window(self.cap.get("title"))
+                        if not hwnd:
+                            self._set("waiting", f"window «{self.cap.get('title')}» not found")
+                            self._stop.wait(2.0)
+                            continue
+                        ww, wh = win_window_size(hwnd)
+                    else:
+                        rx, ry, ww, wh = self._region()
+                    W, H = max(16, ww) & ~1, max(16, wh) & ~1
+                    grab = _GdiGrabber(W if kind == "screen" else max(16, ww), H if kind == "screen" else max(16, wh))
+                    self.w, self.h = W, H
+                    diag_log(f"{kind} capture (GDI, in the app): {W}x{H} @ {self.fps:g}" + (f" · «{self.cap.get('title')}»" if kind == "window" else ""))
+                now = time.monotonic()
+                if now < nxt:
+                    self._stop.wait(nxt - now)
+                    continue
+                nxt = max(nxt + gap, now - gap)
+                if kind == "window":
+                    import ctypes
+                    if not ctypes.windll.user32.IsWindow(hwnd):     # closed: look for it again (a window of the same title)
+                        grab.close()
+                        grab = None
+                        self._set("waiting", "window closed")
+                        continue
+                    ww, wh = win_window_size(hwnd)
+                    if ww <= 0 or wh <= 0 or ctypes.windll.user32.IsIconic(hwnd):
+                        self._stop.wait(0.2)                        # (minimised: the last picture stays)
+                        continue
+                    if (ww, wh) != (grab.w, grab.h):
+                        grab.close()
+                        grab = _GdiGrabber(ww, wh)
+                    grab.grab_window(hwnd, mouse)
+                    src = grab.frame[:, :, :3]
+                    if (grab.w, grab.h) != (W, H):                  # resized window: fitted into the fixed picture
+                        frame = np.zeros((H, W, 3), np.uint8)
+                        sc = min(W / grab.w, H / grab.h)
+                        nw, nh = max(2, int(grab.w * sc)), max(2, int(grab.h * sc))
+                        small = _small_bgr(np.ascontiguousarray(src), (nw, nh))
+                        x0, y0 = (W - nw) // 2, (H - nh) // 2
+                        frame[y0:y0 + nh, x0:x0 + nw] = small
+                    else:
+                        frame = np.ascontiguousarray(src[:H, :W])
+                else:
+                    grab.grab_screen(rx, ry, mouse)
+                    frame = np.ascontiguousarray(grab.frame[:H, :W, :3])
+                full = bgr_to_i420(frame)
+                sm = bgr_to_i420(_small_bgr(frame, self.SMALL)) if self._small_wanted > 0 else b""
+                seq += 1
+                with self._cv:
+                    self._frame = (seq, full, sm)
+                    self.bgr = frame
+                    self._cv.notify_all()
+                self._set("live")
+                n += 1
+                el = time.monotonic() - t_rate
+                if el >= 2.0:
+                    self.progress = f"{kind} {W}x{H} {n / el:.1f} fps"
+                    n, t_rate = 0, time.monotonic()
+        except Exception as exc:
+            diag_log(f"{kind} capture stopped: {exc}")
+            self._set("error", str(exc)[:150])
+        finally:
+            if grab is not None:
+                grab.close()
+            for srv in servers:
+                try:
+                    srv.close()
+                except OSError:
+                    pass
+
+    def start(self):
+        if self._started:
+            return
+        self._started = True
+        threading.Thread(target=self._run, daemon=True, name="grab").start()
 
 
 class CaptureSource:
@@ -14773,7 +15021,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.183 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.184 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15036,7 +15284,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.183"
+APP_BUILD = "v5.38.184"
 APP_VERSION = "Beta V0.1"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -34246,6 +34494,8 @@ class App:
                 listener = StreamSource(ff, cap["url"], free_udp_ports(UDP_PORTS), notify)
             elif cap["kind"] == "isf":
                 listener = IsfSource(cap, notify)
+            elif cap["kind"] in ("screen", "window") and IS_WIN and np is not None and not cap.get("ffmpeg"):
+                listener = ScreenGrabSource(cap, notify)     # (read inside the app: about one frame of delay)
             elif cap["kind"] == "spotify":
                 listener = SpotifyWebSource(ff, cap, free_udp_ports(UDP_PORTS), notify,
                                             os.path.join(os.path.expanduser("~"), ".leitor_spotify_browser"))
@@ -47405,7 +47655,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.183", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.184", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

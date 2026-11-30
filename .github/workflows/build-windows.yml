@@ -151,5 +151,5 @@ jobs:
             gh release edit $tag --title "Multi-Monitor Player $ver" --notes-file _notes.md @pre
           } else {
             $global:LASTEXITCODE = 0
-            gh release create $tag $zip --title "Multi-Monitor Player $ver" --notes "$notes" --target $env:GITHUB_SHA @pre
+            gh release create $tag $zip --title "Multi-Monitor Player $ver" --notes-file _notes.md --target $env:GITHUB_SHA @pre
           }

@@ -139,7 +139,8 @@ jobs:
           # e atualiza as notas; uma versão nova (APP_VERSION) cria outra release.
           $ver = "${{ steps.ver.outputs.version }}"; $build = "${{ steps.ver.outputs.build }}"; $tag = "${{ steps.ver.outputs.tag }}"
           $zip = "${{ steps.zip.outputs.zip }}"
-          $msg = (git log -1 --format=%B) -join "`n"
+          # (a mensagem do último commit que mudou o player.py, sem as linhas de assinatura)
+          $msg = ((git log -1 --format=%B -- player.py) | Where-Object { $_ -notmatch '^(Co-Authored-By|Claude-Session):' }) -join "`n"
           $notes = "**Multi-Monitor Player $ver** — build $build`n`nWindows 64 bits: descompactar e abrir «Multi-Monitor Player.exe» (inclui libmpv, ffmpeg e yt-dlp).`n`nÚltima alteração:`n$msg"
           Set-Content -Path _notes.md -Value $notes -Encoding utf8          # (a file: quotes in the commit message cannot break the arguments)
           $pre = @()

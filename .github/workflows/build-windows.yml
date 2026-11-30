@@ -59,14 +59,14 @@ jobs:
           if (-not $a) { throw "libmpv não encontrada nas releases do shinchiro" }
           Write-Host "libmpv: $($a.name)"
           gh release download --repo shinchiro/mpv-winbuild-cmake --pattern $a.name --dir _dl
-          7z e "_dl/$($a.name)" libmpv-2.dll -o. -y | Out-Null
+          7z e "_dl/$($a.name)" libmpv-2.dll "-o$PWD" -y | Out-Null
           if (-not (Test-Path libmpv-2.dll)) { throw "libmpv-2.dll não extraída" }
 
       - name: "ffmpeg (BtbN, GPL — x264, x265, VP9, AV1, NVENC, AMF, QuickSync)"
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile _dl_ffmpeg.zip
-          7z e _dl_ffmpeg.zip "*/bin/ffmpeg.exe" "*/bin/ffprobe.exe" -o. -y -r | Out-Null
+          7z e _dl_ffmpeg.zip "*/bin/ffmpeg.exe" "*/bin/ffprobe.exe" "-o$PWD" -y -r | Out-Null
           if (-not (Test-Path ffmpeg.exe)) { throw "ffmpeg.exe não extraído" }
 
       - name: yt-dlp.exe

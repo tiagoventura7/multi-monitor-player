@@ -1,13 +1,22 @@
-# Obrigatórias
+# Obrigatórias / Required
 python-mpv
 screeninfo
-# Opcionais (a app oferece instalá-las no arranque)
+# Opcionais (a app oferece instalá-las no arranque) / Optional (the app offers to install them on start-up)
 numpy
-ndi-python
-zeroconf
-tkinterdnd2
-psutil
-yt-dlp[default]
 pillow
 certifi
+psutil
+yt-dlp[default]
+tkinterdnd2
+zeroconf
 sounddevice
+ndi-python
+glfw
+PyOpenGL
+opencv-python
+cv2-enumerate-cameras
+aiortc
+pypdf
+pedalboard
+pyvirtualcam
+pycaw

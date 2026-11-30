@@ -6,7 +6,7 @@
 
 A media player for Windows built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
 
-The interface is available in Portuguese and English (switch live, remembered between sessions). The detailed documentation is currently in Portuguese: [docs/Documentacao.pdf](docs/Documentacao.pdf).
+The interface is available in Portuguese and English (switch live, remembered between sessions).
 
 ### Features
 
@@ -17,6 +17,13 @@ The interface is available in Portuguese and English (switch live, remembered be
 - **Audio routing** in the style of Dante Controller (WASAPI, DirectSound, MME, WDM-KS and ASIO).
 - **NDI output** for every output and **NDI input** with live preview.
 - **Main/Backup synchronisation** between two computers, with file copy and automatic failover.
+- **Preview/Program view** (vMix / OBS style) with CUT, mini-windows, drag to reorder and rubber-band selection.
+- **Live captures through Media Foundation** (cameras, capture cards) with low latency, shared by every window.
+- **ISF (Interactive Shader Format) input**: GLSL visual effects rendered on the graphics card, with a dedicated panel.
+- **Live Stream**: RTMP (×3), SRT, MPEG2-TS and *Stream to LAN* (HLS page on the local network), with x264 / x265 / NVENC / AMF / QuickSync.
+- **DMX / Art-Net pixel mapping**, including moving heads (Ayrton Diablo modes).
+- **Google account** sign-in (YouTube and **Google Drive** input: play from the cloud or download).
+- Recording, virtual camera, video call, undo / redo with action history, web control and a Bitfocus Companion API.
 
 ### Requirements
 
@@ -35,6 +42,8 @@ cd multi-monitor-player
 pip install -r requirements.txt
 python player.py
 ```
+
+To build a standalone `.exe`, run `criar_executavel.bat` (PyInstaller).
 
 On start-up the app checks for missing Python libraries and offers to install them. The `PLAYER_AUTOINSTALL` environment variable accepts `yes` (install without asking) or `no` (never ask).
 
@@ -58,7 +67,7 @@ Created by Tiago Ventura.
 
 Leitor multimédia para Windows pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
 
-A interface está disponível em português e inglês (muda-se em qualquer momento e fica guardada entre sessões). A documentação detalhada: [docs/Documentacao.pdf](docs/Documentacao.pdf).
+A interface está disponível em português e inglês (muda-se em qualquer momento e fica guardada entre sessões).
 
 ### Funcionalidades
 
@@ -69,6 +78,13 @@ A interface está disponível em português e inglês (muda-se em qualquer momen
 - **Encaminhamento de áudio** estilo Dante Controller (WASAPI, DirectSound, MME, WDM-KS e ASIO).
 - **Saída NDI** de cada output e **entrada NDI** com pré-visualização.
 - **Sincronização Main/Backup** entre dois computadores, com cópia de ficheiros e failover automático.
+- **Vista Preview/Program** (estilo vMix / OBS) com CUT, mini-janelas, arrastar para reordenar e seleção por retângulo.
+- **Capturas em direto via Media Foundation** (câmaras, placas de captura) com baixa latência, partilhadas por todas as janelas.
+- **Input ISF (Interactive Shader Format)**: efeitos visuais GLSL desenhados pela placa gráfica, com painel próprio.
+- **Live Stream**: RTMP (×3), SRT, MPEG2-TS e *Stream to LAN* (página HLS na rede local), com x264 / x265 / NVENC / AMF / QuickSync.
+- **Pixel mapping DMX / Art-Net**, incluindo robots (modos Ayrton Diablo).
+- Sessão com a **Conta Google** (YouTube e input **Google Drive**: reproduzir da nuvem ou transferir).
+- Gravação, câmara virtual, videochamada, anular / refazer com histórico de ações, controlo web e API para Bitfocus Companion.
 
 ### Requisitos
 
@@ -87,6 +103,8 @@ cd multi-monitor-player
 pip install -r requirements.txt
 python player.py
 ```
+
+Para criar um `.exe` independente, executa `criar_executavel.bat` (PyInstaller).
 
 No arranque, a app verifica as bibliotecas Python em falta e oferece instalá-las. A variável de ambiente `PLAYER_AUTOINSTALL` aceita `yes` (instala sem perguntar) ou `no` (nunca pergunta).
 

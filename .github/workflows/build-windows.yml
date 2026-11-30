@@ -141,13 +141,14 @@ jobs:
           $zip = "${{ steps.zip.outputs.zip }}"
           $msg = (git log -1 --format=%B) -join "`n"
           $notes = "**Multi-Monitor Player $ver** — build $build`n`nWindows 64 bits: descompactar e abrir «Multi-Monitor Player.exe» (inclui libmpv, ffmpeg e yt-dlp).`n`nÚltima alteração:`n$msg"
+          Set-Content -Path _notes.md -Value $notes -Encoding utf8          # (a file: quotes in the commit message cannot break the arguments)
           $pre = if ("${{ steps.ver.outputs.pre }}" -eq "true") { @("--prerelease") } else { @() }
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             $old = gh release view $tag --json assets -q '.assets[].name'
             foreach ($a in $old) { if ($a -and $a -ne $zip) { gh release delete-asset $tag $a --yes } }
             gh release upload $tag $zip --clobber
-            gh release edit $tag --title "Multi-Monitor Player $ver" --notes "$notes" @pre
+            gh release edit $tag --title "Multi-Monitor Player $ver" --notes-file _notes.md @pre
           } else {
             $global:LASTEXITCODE = 0
             gh release create $tag $zip --title "Multi-Monitor Player $ver" --notes "$notes" --target $env:GITHUB_SHA @pre

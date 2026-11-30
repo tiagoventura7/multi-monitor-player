@@ -34,7 +34,11 @@ The interface is available in Portuguese and English (switch live, remembered be
 - For NDI: the NDI runtime from NDI/Vizrt (https://ndi.video/tools/) and `ndi-python`.
 - For current YouTube support: Deno or Node.js installed.
 
-### Installation
+### Download
+
+Ready-to-run Windows builds (64-bit, with libmpv, ffmpeg and yt-dlp included) are compiled automatically by GitHub Actions for every version: see [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases). Unzip and open `Multi-Monitor Player.exe`.
+
+### Installation (from source)
 
 ```
 git clone https://github.com/tiagoventura7/multi-monitor-player.git
@@ -95,7 +99,11 @@ A interface está disponível em português e inglês (muda-se em qualquer momen
 - Para NDI: o runtime NDI da NDI/Vizrt (https://ndi.video/tools/) e `ndi-python`.
 - Para o YouTube atual: Deno ou Node.js instalados.
 
-### Instalação
+### Transferir
+
+O executável para Windows (64 bits, já com libmpv, ffmpeg e yt-dlp) é compilado automaticamente pelo GitHub Actions em cada versão: ver [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases). Descompactar e abrir `Multi-Monitor Player.exe`.
+
+### Instalação (a partir do código)
 
 ```
 git clone https://github.com/tiagoventura7/multi-monitor-player.git

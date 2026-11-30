@@ -35,11 +35,20 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          $m = Select-String -Path player.py -Pattern 'v\d+\.\d+\.\d+' | Select-Object -First 1
-          $v = $m.Matches[0].Value
-          if (-not $v) { throw "versão não encontrada no player.py" }
-          "version=$v" >> $env:GITHUB_OUTPUT
-          Write-Host "Versão: $v"
+          # APP_VERSION = versão pública (ex.: "Beta V0.1": nome da release); APP_BUILD = build interno (ex.: v5.38.183)
+          $src = Get-Content player.py -Raw
+          $ver = [regex]::Match($src, '(?m)^APP_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+          $build = [regex]::Match($src, '(?m)^APP_BUILD\s*=\s*"([^"]+)"').Groups[1].Value
+          if (-not $ver -or -not $build) { throw "APP_VERSION / APP_BUILD não encontrados no player.py" }
+          $slug = ($ver.ToLower() -replace '[^a-z0-9.]+', '-').Trim('-')          # "Beta V0.1" -> "beta-v0.1" (tag)
+          $file = ($ver -replace '[^A-Za-z0-9.]+', '-').Trim('-')                 # "Beta-V0.1"
+          $pre = if ($ver -match '(?i)alpha|beta|rc') { "true" } else { "false" }
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          "build=$build" >> $env:GITHUB_OUTPUT
+          "tag=$slug" >> $env:GITHUB_OUTPUT
+          "file=$file" >> $env:GITHUB_OUTPUT
+          "pre=$pre" >> $env:GITHUB_OUTPUT
+          Write-Host "Versão: $ver  ·  build $build  ·  tag $slug"
 
       - name: Bibliotecas Python
         shell: pwsh
@@ -103,27 +112,43 @@ jobs:
         id: zip
         shell: pwsh
         run: |
-          $zip = "Multi-Monitor-Player-${{ steps.ver.outputs.version }}-win64.zip"
+          $zip = "Multi-Monitor-Player-${{ steps.ver.outputs.file }}-build-${{ steps.ver.outputs.build }}-win64.zip"
           Compress-Archive -Path "dist/$env:APP_NAME" -DestinationPath $zip -CompressionLevel Optimal
           "zip=$zip" >> $env:GITHUB_OUTPUT
           Write-Host ("{0}: {1:N0} MB" -f $zip, ((Get-Item $zip).Length / 1MB))
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Multi-Monitor-Player-${{ steps.ver.outputs.version }}-win64
+          name: Multi-Monitor-Player-${{ steps.ver.outputs.file }}-build-${{ steps.ver.outputs.build }}-win64
           path: ${{ steps.zip.outputs.zip }}
           retention-days: 30
+
+      - name: Releases antigas por número de build (v5.x.y) -> substituídas pela release da versão
+        shell: pwsh
+        run: |
+          $rels = gh api repos/${{ github.repository }}/releases --paginate -q '.[].tag_name'
+          foreach ($t in $rels) {
+            if ($t -match '^v\d+\.\d+\.\d+$') { Write-Host "a apagar a release antiga $t"; gh release delete $t --yes --cleanup-tag }
+          }
+          $global:LASTEXITCODE = 0
 
       - name: Release
         shell: pwsh
         run: |
-          $v = "${{ steps.ver.outputs.version }}"
+          # Uma release por versão pública (ex.: «Beta V0.1», tag beta-v0.1). Cada build novo da mesma versão substitui o zip
+          # e atualiza as notas; uma versão nova (APP_VERSION) cria outra release.
+          $ver = "${{ steps.ver.outputs.version }}"; $build = "${{ steps.ver.outputs.build }}"; $tag = "${{ steps.ver.outputs.tag }}"
           $zip = "${{ steps.zip.outputs.zip }}"
-          $msg = git log -1 --format=%B
-          gh release view $v 2>$null
+          $msg = (git log -1 --format=%B) -join "`n"
+          $notes = "**Multi-Monitor Player $ver** — build $build`n`nWindows 64 bits: descompactar e abrir «Multi-Monitor Player.exe» (inclui libmpv, ffmpeg e yt-dlp).`n`nÚltima alteração:`n$msg"
+          $pre = if ("${{ steps.ver.outputs.pre }}" -eq "true") { @("--prerelease") } else { @() }
+          gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $v $zip --clobber
+            $old = gh release view $tag --json assets -q '.assets[].name'
+            foreach ($a in $old) { if ($a -and $a -ne $zip) { gh release delete-asset $tag $a --yes } }
+            gh release upload $tag $zip --clobber
+            gh release edit $tag --title "Multi-Monitor Player $ver" --notes "$notes" @pre
           } else {
             $global:LASTEXITCODE = 0
-            gh release create $v $zip --title "Multi-Monitor Player $v" --notes "$msg`n`nWindows 64 bits: descompactar e abrir «Multi-Monitor Player.exe» (inclui libmpv, ffmpeg e yt-dlp)." --target $env:GITHUB_SHA
+            gh release create $tag $zip --title "Multi-Monitor Player $ver" --notes "$notes" --target $env:GITHUB_SHA @pre
           }

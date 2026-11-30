@@ -15037,6 +15037,7 @@ CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
 APP_BUILD = "v5.38.183"
+APP_VERSION = "Beta V0.1"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -47404,7 +47405,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.183",
+                "app": "Multi-Monitor Player", "version": "v5.38.183", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -52746,7 +52747,7 @@ class App:
             mpv_v = ".".join(str(x) for x in getattr(mpv, "MPV_VERSION", ()) or ()) or "?"
         except Exception:
             mpv_v = "?"
-        ttk.Label(head, text=f"Build: {APP_BUILD}  ({built})  •  Python {sys.version.split()[0]}  •  libmpv API {mpv_v}  •  {platform.platform(terse=True)}",
+        ttk.Label(head, text=f"{'Versão' if self.lang == 'pt' else 'Version'}: {APP_VERSION}  •  Build: {APP_BUILD}  ({built})  •  Python {sys.version.split()[0]}  •  libmpv API {mpv_v}  •  {platform.platform(terse=True)}",
                   style="Hint.TLabel").pack(anchor="w", pady=(2, 0))
         ttk.Separator(w, orient="horizontal").pack(fill="x", padx=14, pady=(8, 0))
         hwf = ttk.Frame(w, padding=(14, 6, 14, 6))               # this computer: the start-up hardware check
@@ -52783,7 +52784,7 @@ class App:
         def copy():
             lines = [f"{lab}: {HW_CHECK.get(k, ('?', ''))[0]}" for k, lab in hw_check_rows(T)]
             self.root.clipboard_clear()
-            self.root.clipboard_append(f"Multi-Monitor Player {APP_BUILD}\n" + "\n".join(lines))
+            self.root.clipboard_append(f"Multi-Monitor Player {APP_VERSION} (build {APP_BUILD})\n" + "\n".join(lines))
         ttk.Button(hwh, text=self.t("about_hw_copy"), command=copy, takefocus=False).pack(side="right")
         ttk.Button(hwh, text=self.t("about_hw_again"), command=again, takefocus=False).pack(side="right", padx=(0, 6))
         fill()
@@ -53495,7 +53496,7 @@ class HwSplash:
         fr = tk.Frame(w, bg="#10161f", highlightthickness=1, highlightbackground="#2f80ff")
         fr.pack(fill="both", expand=True)
         tk.Label(fr, text="Multi-Monitor Player", bg="#10161f", fg="white", font=(UI_FONT, 20, "bold")).pack(anchor="w", padx=22, pady=(18, 0))
-        tk.Label(fr, text=f"{APP_BUILD}  ·  " + self.T("verificação do hardware", "hardware check"), bg="#10161f", fg="#7fa7d8",
+        tk.Label(fr, text=f"{APP_VERSION}  ·  build {APP_BUILD}  ·  " + self.T("verificação do hardware", "hardware check"), bg="#10161f", fg="#7fa7d8",
                  font=(UI_FONT, 10)).pack(anchor="w", padx=22)
         self.grid = tk.Frame(fr, bg="#10161f")
         self.grid.pack(fill="both", expand=True, padx=22, pady=(12, 4))

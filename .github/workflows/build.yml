@@ -169,18 +169,39 @@ jobs:
           hdiutil detach "$mnt" -quiet || true
           python player.py --prepare-libmpv build_libs
           ls build_libs | head -50
-      - name: ffmpeg / ffprobe (estáticos) e yt-dlp
+      - name: ffmpeg em cache
+        id: ffc
+        uses: actions/cache@v4
+        with:
+          path: _ffbin
+          key: ffmpeg-7.1.2-x264-srt-${{ matrix.arch }}-macos11-v1
+      - name: ffmpeg / ffprobe compilados para macOS 11 (x264, SRT, VideoToolbox)
+        if: steps.ffc.outputs.cache-hit != 'true'
         run: |
-          for t in ffmpeg ffprobe; do
-            if [ "${{ matrix.arch }}" = intel ]; then          # evermeet.cx: Intel, também para macOS antigos (Big Sur)
-              curl -fsSL -o "_$t.zip" "https://evermeet.cx/ffmpeg/getrelease/$t/zip"
-            else                                               # Martin Riedl: Apple Silicon
-              curl -fsSL -o "_$t.zip" "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ff }}/release/$t.zip"
-            fi
-            unzip -o -q "_$t.zip" "$t"
-            chmod +x "$t"
-          done
+          # os ffmpeg estáticos que se encontram prontos exigem macOS 12+: este é feito aqui, para o macOS 11 Big Sur
+          set -e
+          brew install nasm pkg-config cmake >/dev/null 2>&1 || true
+          P="$PWD/_ffbuild/prefix"; mkdir -p "$P" _ffbuild; cd _ffbuild
+          export PKG_CONFIG_PATH="$P/lib/pkgconfig" CFLAGS="-mmacosx-version-min=11.0" LDFLAGS="-mmacosx-version-min=11.0"
+          git clone -q --depth 1 https://code.videolan.org/videolan/x264.git
+          (cd x264 && ./configure --prefix="$P" --enable-static --disable-cli --enable-pic >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
+          git clone -q --depth 1 -b v1.5.4 https://github.com/Haivision/srt.git
+          (cd srt && mkdir b && cd b && cmake .. -DCMAKE_INSTALL_PREFIX="$P" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_ENCRYPTION=OFF \
+              -DENABLE_APPS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
+          curl -fsSL https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz | tar xJ
+          cd ffmpeg-7.1.2
+          ./configure --prefix="$P" --enable-gpl --enable-version3 --enable-libx264 --enable-libsrt --enable-videotoolbox --enable-audiotoolbox \
+              --disable-doc --disable-ffplay --disable-debug --pkg-config-flags=--static \
+              --extra-cflags="-I$P/include -mmacosx-version-min=11.0" --extra-ldflags="-L$P/lib -mmacosx-version-min=11.0" \
+              --extra-libs="-lc++" >/dev/null
+          make -j"$(sysctl -n hw.ncpu)" >/dev/null
+          mkdir -p ../../_ffbin && cp ffmpeg ffprobe ../../_ffbin/
+      - name: ffmpeg na app, e yt-dlp
+        run: |
+          cp _ffbin/ffmpeg _ffbin/ffprobe . && chmod +x ffmpeg ffprobe
           ./ffmpeg -hide_banner -version | head -1
+          otool -l ffmpeg | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print "ffmpeg: macOS mínimo " $2; exit}'
+          otool -L ffmpeg | tail -n +2 | grep -v "/System/Library\|/usr/lib" && { echo "ffmpeg depende de bibliotecas fora do sistema"; exit 1; } || true
           curl -fsSL -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos
           chmod +x yt-dlp
           python player.py --make-icon . || true

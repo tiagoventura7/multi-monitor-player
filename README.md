@@ -4,7 +4,9 @@
 
 ## English
 
-A media player for Windows built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
+A media player for Windows, macOS and Linux built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
+
+Current version: **Beta V0.1** (each release also shows its internal build number, e.g. build v5.38.185).
 
 The interface is available in Portuguese and English (switch live, remembered between sessions).
 
@@ -18,25 +20,38 @@ The interface is available in Portuguese and English (switch live, remembered be
 - **NDI output** for every output and **NDI input** with live preview.
 - **Main/Backup synchronisation** between two computers, with file copy and automatic failover.
 - **Preview/Program view** (vMix / OBS style) with CUT, mini-windows, drag to reorder and rubber-band selection.
-- **Live captures through Media Foundation** (cameras, capture cards) with low latency, shared by every window.
+- **Live captures through Media Foundation** (cameras, capture cards) with low latency, shared by every window (Windows).
+- **Screen and window capture** with low latency (Windows; GDI capture fed through the same low-latency path).
 - **ISF (Interactive Shader Format) input**: GLSL visual effects rendered on the graphics card, with a dedicated panel.
-- **Live Stream**: RTMP (×3), SRT, MPEG2-TS and *Stream to LAN* (HLS page on the local network), with x264 / x265 / NVENC / AMF / QuickSync.
+- **Live Stream**: RTMP (×3), SRT, MPEG2-TS (MPEG-2 video) and *Stream to LAN* (HLS page on the local network), each tab with an editable name and its own Start/Stop; one Start All / Stop All button. Encoders: x264 / x265, plus NVENC / AMF / QuickSync on Windows.
 - **DMX / Art-Net pixel mapping**, including moving heads (Ayrton Diablo modes).
 - **Google account** sign-in (YouTube and **Google Drive** input: play from the cloud or download).
-- Recording, virtual camera, video call, undo / redo with action history, web control and a Bitfocus Companion API.
-
-### Requirements
-
-- Windows
-- Python 3.12
-- **libmpv**: put `mpv-2.dll` (or `libmpv-2.dll`) next to `player.py`. Get it from https://mpv.io/installation/ (libmpv builds for Windows).
-- **ffmpeg**: `ffmpeg.exe` next to `player.py` or on your `PATH`. Get it from https://ffmpeg.org/download.html
-- For NDI: the NDI runtime from NDI/Vizrt (https://ndi.video/tools/) and `ndi-python`.
-- For current YouTube support: Deno or Node.js installed.
+- Recording, virtual camera ("MMP - Virtual Camera", Windows), video call, undo / redo with action history, web control and a Bitfocus Companion API.
+- Background helper processes (ffmpeg, yt-dlp…) are closed together with the app.
 
 ### Download
 
-Ready-to-run builds are compiled automatically by GitHub Actions for every version — Windows x64 (.zip), macOS Intel (11 Big Sur or later) and Apple Silicon (.dmg), Ubuntu 22.04+ and Debian 12+ (.deb): see [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases).
+Ready-to-run builds are compiled automatically by GitHub Actions for every new build and published in [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases):
+
+| System | File |
+|---|---|
+| Windows 10/11 x64 | `…-windows-x64.zip` (libmpv, ffmpeg and yt-dlp included) |
+| macOS Intel, 11 Big Sur or later | `…-macos-intel.dmg` |
+| macOS Apple Silicon | `…-macos-apple-silicon.dmg` |
+| Ubuntu 22.04 or later | `…-ubuntu-amd64.deb` |
+| Debian 12 or later | `…-debian-amd64.deb` |
+
+- **macOS**: the apps are not signed with an Apple developer account. The first time, right-click the app → Open. On macOS 11–13 drag & drop of files is not available and video call may not work.
+- **Linux**: install with `sudo apt install ./file.deb` — this also installs libmpv and ffmpeg from the system.
+
+### Requirements (running from source)
+
+- Windows, macOS 11+ or Linux
+- Python 3.12
+- **libmpv**: on Windows put `mpv-2.dll` (or `libmpv-2.dll`) next to `player.py` (https://mpv.io/installation/); on Linux install `libmpv2` (or `libmpv1`); on macOS install mpv/IINA (Homebrew `brew install mpv` also works).
+- **ffmpeg**: next to `player.py` or on your `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
+- For NDI: the NDI runtime from NDI/Vizrt (https://ndi.video/tools/) and `ndi-python`.
+- For current YouTube support: Deno or Node.js installed.
 
 ### Installation (from source)
 
@@ -47,21 +62,21 @@ pip install -r requirements.txt
 python player.py
 ```
 
-To build a standalone `.exe`, run `criar_executavel.bat` (PyInstaller).
+To build a standalone `.exe` on Windows, run `criar_executavel.bat` (PyInstaller). The macOS and Linux packages are built by the workflow in `.github/workflows/build.yml`.
 
 On start-up the app checks for missing Python libraries and offers to install them. The `PLAYER_AUTOINSTALL` environment variable accepts `yes` (install without asking) or `no` (never ask).
 
 ### Status
 
-Under active development and tested by the author on Windows. Some features have not yet been verified on every kind of hardware (ASIO devices, edge blend and corner pin rendering, failover under real network failures). The full list is in section 17 of the documentation.
+Beta, under active development. Tested by the author on Windows; the macOS and Linux builds are new and still being tested. Media Foundation capture, screen/window capture, the virtual camera and the NVENC / AMF / QuickSync encoders are Windows-only for now. Some features have not yet been verified on every kind of hardware (ASIO devices, edge blend and corner pin rendering, failover under real network failures). The full list is in section 17 of the documentation.
 
 ### Logs and issues
 
-The app writes `player_logs/player.log` next to the program. When reporting a problem, please open a GitHub Issue and attach that file (check first that it contains nothing you do not want to share, such as IP addresses or file names).
+The app writes `player_logs/player.log`: on Windows next to the program, on macOS in `~/Library/Application Support/Multi-Monitor Player/player_logs`, on Linux (installed .deb) in `~/.local/share/multi-monitor-player/player_logs`. When reporting a problem, please open a GitHub Issue and attach that file (check first that it contains nothing you do not want to share, such as IP addresses or file names).
 
 ### Licence and third-party components
 
-The code in this repository is released under the MIT licence (see `LICENSE`). External components are **not** included and keep their own licences: libmpv, ffmpeg, the NDI runtime, yt-dlp and the Python libraries in `requirements.txt`. Spotify audio is never downloaded: the app reads track titles and looks the songs up on YouTube.
+The code in this repository is released under the MIT licence (see `LICENSE`). External components are not part of the source code and keep their own licences: libmpv, ffmpeg, the NDI runtime, yt-dlp and the Python libraries in `requirements.txt` (the Windows and macOS builds bundle libmpv and ffmpeg, the Linux packages use the system ones; every build includes yt-dlp; the NDI runtime is never included). Spotify audio is never downloaded: the app reads track titles and looks the songs up on YouTube.
 
 Created by Tiago Ventura.
 
@@ -69,7 +84,9 @@ Created by Tiago Ventura.
 
 ## Português
 
-Leitor multimédia para Windows pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
+Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
+
+Versão atual: **Beta V0.1** (cada release indica também o número de build interno, p. ex. build v5.38.185).
 
 A interface está disponível em português e inglês (muda-se em qualquer momento e fica guardada entre sessões).
 
@@ -83,25 +100,38 @@ A interface está disponível em português e inglês (muda-se em qualquer momen
 - **Saída NDI** de cada output e **entrada NDI** com pré-visualização.
 - **Sincronização Main/Backup** entre dois computadores, com cópia de ficheiros e failover automático.
 - **Vista Preview/Program** (estilo vMix / OBS) com CUT, mini-janelas, arrastar para reordenar e seleção por retângulo.
-- **Capturas em direto via Media Foundation** (câmaras, placas de captura) com baixa latência, partilhadas por todas as janelas.
+- **Capturas em direto via Media Foundation** (câmaras, placas de captura) com baixa latência, partilhadas por todas as janelas (Windows).
+- **Captura de ecrã e de janela** com baixa latência (Windows; captura GDI pelo mesmo caminho de baixa latência).
 - **Input ISF (Interactive Shader Format)**: efeitos visuais GLSL desenhados pela placa gráfica, com painel próprio.
-- **Live Stream**: RTMP (×3), SRT, MPEG2-TS e *Stream to LAN* (página HLS na rede local), com x264 / x265 / NVENC / AMF / QuickSync.
+- **Live Stream**: RTMP (×3), SRT, MPEG2-TS (vídeo MPEG-2) e *Stream to LAN* (página HLS na rede local), cada separador com nome editável e Start/Stop próprio; um só botão Start All / Stop All. Codificadores: x264 / x265 e, no Windows, NVENC / AMF / QuickSync.
 - **Pixel mapping DMX / Art-Net**, incluindo robots (modos Ayrton Diablo).
 - Sessão com a **Conta Google** (YouTube e input **Google Drive**: reproduzir da nuvem ou transferir).
-- Gravação, câmara virtual, videochamada, anular / refazer com histórico de ações, controlo web e API para Bitfocus Companion.
-
-### Requisitos
-
-- Windows
-- Python 3.12
-- **libmpv**: coloca `mpv-2.dll` (ou `libmpv-2.dll`) na mesma pasta que `player.py`. Descarrega de https://mpv.io/installation/ (builds de libmpv para Windows).
-- **ffmpeg**: `ffmpeg.exe` na mesma pasta ou no `PATH`. Descarrega de https://ffmpeg.org/download.html
-- Para NDI: o runtime NDI da NDI/Vizrt (https://ndi.video/tools/) e `ndi-python`.
-- Para o YouTube atual: Deno ou Node.js instalados.
+- Gravação, câmara virtual ("MMP - Virtual Camera", Windows), videochamada, anular / refazer com histórico de ações, controlo web e API para Bitfocus Companion.
+- Os processos auxiliares (ffmpeg, yt-dlp…) fecham juntamente com a app.
 
 ### Transferir
 
-As versões prontas a usar são compiladas automaticamente pelo GitHub Actions em cada versão — Windows x64 (.zip), macOS Intel (11 Big Sur ou mais recente) e Apple Silicon (.dmg), Ubuntu 22.04+ e Debian 12+ (.deb): ver [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases).
+As versões prontas a usar são compiladas automaticamente pelo GitHub Actions em cada novo build e publicadas em [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases):
+
+| Sistema | Ficheiro |
+|---|---|
+| Windows 10/11 x64 | `…-windows-x64.zip` (inclui libmpv, ffmpeg e yt-dlp) |
+| macOS Intel, 11 Big Sur ou mais recente | `…-macos-intel.dmg` |
+| macOS Apple Silicon | `…-macos-apple-silicon.dmg` |
+| Ubuntu 22.04 ou mais recente | `…-ubuntu-amd64.deb` |
+| Debian 12 ou mais recente | `…-debian-amd64.deb` |
+
+- **macOS**: as apps não estão assinadas com conta de programador Apple. Da primeira vez, botão direito na app → Abrir. No macOS 11–13 o arrastar e largar de ficheiros não está disponível e a videochamada pode não funcionar.
+- **Linux**: instala com `sudo apt install ./ficheiro.deb` — instala também a libmpv e o ffmpeg do sistema.
+
+### Requisitos (a partir do código)
+
+- Windows, macOS 11+ ou Linux
+- Python 3.12
+- **libmpv**: no Windows coloca `mpv-2.dll` (ou `libmpv-2.dll`) na mesma pasta que `player.py` (https://mpv.io/installation/); no Linux instala `libmpv2` (ou `libmpv1`); no macOS instala o mpv/IINA (também serve `brew install mpv`).
+- **ffmpeg**: na mesma pasta que `player.py` ou no `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
+- Para NDI: o runtime NDI da NDI/Vizrt (https://ndi.video/tools/) e `ndi-python`.
+- Para o YouTube atual: Deno ou Node.js instalados.
 
 ### Instalação (a partir do código)
 
@@ -112,20 +142,20 @@ pip install -r requirements.txt
 python player.py
 ```
 
-Para criar um `.exe` independente, executa `criar_executavel.bat` (PyInstaller).
+Para criar um `.exe` independente no Windows, executa `criar_executavel.bat` (PyInstaller). Os pacotes de macOS e Linux são criados pelo workflow `.github/workflows/build.yml`.
 
 No arranque, a app verifica as bibliotecas Python em falta e oferece instalá-las. A variável de ambiente `PLAYER_AUTOINSTALL` aceita `yes` (instala sem perguntar) ou `no` (nunca pergunta).
 
 ### Estado
 
-Em desenvolvimento ativo e testado pelo autor em Windows. Algumas funcionalidades ainda não foram validadas em todo o tipo de equipamento (dispositivos ASIO, renderização de edge blend e corner pin, failover com falhas de rede reais). A lista completa está na secção 17 da documentação.
+Beta, em desenvolvimento ativo. Testado pelo autor em Windows; as versões macOS e Linux são novas e ainda estão a ser testadas. A captura por Media Foundation, a captura de ecrã e de janela, a câmara virtual e os codificadores NVENC / AMF / QuickSync são, por agora, só de Windows. Algumas funcionalidades ainda não foram validadas em todo o tipo de equipamento (dispositivos ASIO, renderização de edge blend e corner pin, failover com falhas de rede reais). A lista completa está na secção 17 da documentação.
 
 ### Registos e problemas
 
-A app escreve `player_logs/player.log` junto ao programa. Ao reportar um problema, abre um Issue no GitHub e anexa esse ficheiro (confirma antes que não contém nada que não queiras partilhar, como endereços IP ou nomes de ficheiros).
+A app escreve `player_logs/player.log`: no Windows junto ao programa, no macOS em `~/Library/Application Support/Multi-Monitor Player/player_logs`, no Linux (.deb instalado) em `~/.local/share/multi-monitor-player/player_logs`. Ao reportar um problema, abre um Issue no GitHub e anexa esse ficheiro (confirma antes que não contém nada que não queiras partilhar, como endereços IP ou nomes de ficheiros).
 
 ### Licença e componentes de terceiros
 
-O código deste repositório está sob a licença MIT (ver `LICENSE`). Os componentes externos **não** estão incluídos e têm as suas próprias licenças: libmpv, ffmpeg, o runtime NDI, o yt-dlp e as bibliotecas Python do `requirements.txt`. O áudio do Spotify nunca é descarregado: a app lê os títulos e procura as músicas no YouTube.
+O código deste repositório está sob a licença MIT (ver `LICENSE`). Os componentes externos não fazem parte do código-fonte e têm as suas próprias licenças: libmpv, ffmpeg, o runtime NDI, o yt-dlp e as bibliotecas Python do `requirements.txt` (as versões Windows e macOS incluem a libmpv e o ffmpeg, os pacotes Linux usam os do sistema; todas incluem o yt-dlp; o runtime NDI nunca é incluído). O áudio do Spotify nunca é descarregado: a app lê os títulos e procura as músicas no YouTube.
 
 Criado por Tiago Ventura.

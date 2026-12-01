@@ -136,7 +136,7 @@ jobs:
       - name: "Python do python.org (feito para macOS 10.13+, com o seu OpenSSL e Tk — corre no Big Sur)"
         run: |
           PYV=3.12.10
-          curl -fsSL -o _py.pkg "https://www.python.org/ftp/python/$PYV/python-$PYV-macos11.pkg"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o _py.pkg "https://www.python.org/ftp/python/$PYV/python-$PYV-macos11.pkg"
           sudo installer -pkg _py.pkg -target / >/dev/null
           PYB=/Library/Frameworks/Python.framework/Versions/3.12/bin
           "$PYB/python3.12" -m venv "$RUNNER_TEMP/venv"
@@ -188,12 +188,12 @@ jobs:
           git clone -q --depth 1 -b v1.5.4 https://github.com/Haivision/srt.git
           (cd srt && mkdir b && cd b && cmake .. -DCMAKE_INSTALL_PREFIX="$P" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_ENCRYPTION=OFF \
               -DENABLE_APPS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
-          curl -fsSL https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz | tar xJ
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz | tar xJ
           cd ffmpeg-7.1.2
           # (--disable-autodetect: nada do Homebrew do runner entra no ffmpeg; só as bibliotecas do próprio macOS)
           ./configure --prefix="$P" --enable-gpl --enable-version3 --disable-autodetect --enable-libx264 --enable-libsrt \
               --enable-videotoolbox --enable-audiotoolbox --enable-avfoundation --enable-coreimage --enable-securetransport \
-              --enable-zlib --enable-bzlib --enable-iconv \
+              --enable-zlib --enable-bzlib \
               --disable-doc --disable-ffplay --disable-debug --pkg-config-flags=--static \
               --extra-cflags="-I$P/include -mmacosx-version-min=11.0" --extra-ldflags="-L$P/lib -mmacosx-version-min=11.0" \
               --extra-libs="-lc++" >/dev/null
@@ -205,7 +205,7 @@ jobs:
           ./ffmpeg -hide_banner -version | head -1
           otool -l ffmpeg | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print "ffmpeg: macOS mínimo " $2; exit}'
           otool -L ffmpeg | tail -n +2 | grep -v "/System/Library\|/usr/lib" && { echo "ffmpeg depende de bibliotecas fora do sistema"; exit 1; } || true
-          curl -fsSL -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos
           chmod +x yt-dlp
           python player.py --make-icon . || true
       - name: PyInstaller (.app)
@@ -289,7 +289,7 @@ jobs:
           done
       - name: yt-dlp e ícone
         run: |
-          curl -fsSL -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux
           chmod +x yt-dlp
           python player.py --make-icon . || true
       - name: PyInstaller

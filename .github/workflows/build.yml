@@ -187,7 +187,7 @@ jobs:
           (cd x264 && ./configure --prefix="$P" --enable-static --disable-cli --enable-pic >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
           git clone -q --depth 1 -b v1.5.4 https://github.com/Haivision/srt.git
           (cd srt && mkdir b && cd b && cmake .. -DCMAKE_INSTALL_PREFIX="$P" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_ENCRYPTION=OFF \
-              -DENABLE_APPS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
+              -DENABLE_APPS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
           curl -fsSL https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz | tar xJ
           cd ffmpeg-7.1.2
           ./configure --prefix="$P" --enable-gpl --enable-version3 --enable-libx264 --enable-libsrt --enable-videotoolbox --enable-audiotoolbox \

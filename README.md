@@ -36,7 +36,7 @@ The interface is available in Portuguese and English (switch live, remembered be
 
 ### Download
 
-Ready-to-run Windows builds (64-bit, with libmpv, ffmpeg and yt-dlp included) are compiled automatically by GitHub Actions for every version: see [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases). Unzip and open `Multi-Monitor Player.exe`.
+Ready-to-run builds are compiled automatically by GitHub Actions for every version — Windows x64 (.zip), macOS Intel (11 Big Sur or later) and Apple Silicon (.dmg), Ubuntu 22.04+ and Debian 12+ (.deb): see [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases).
 
 ### Installation (from source)
 
@@ -101,7 +101,7 @@ A interface está disponível em português e inglês (muda-se em qualquer momen
 
 ### Transferir
 
-O executável para Windows (64 bits, já com libmpv, ffmpeg e yt-dlp) é compilado automaticamente pelo GitHub Actions em cada versão: ver [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases). Descompactar e abrir `Multi-Monitor Player.exe`.
+As versões prontas a usar são compiladas automaticamente pelo GitHub Actions em cada versão — Windows x64 (.zip), macOS Intel (11 Big Sur ou mais recente) e Apple Silicon (.dmg), Ubuntu 22.04+ e Debian 12+ (.deb): ver [Releases](https://github.com/tiagoventura7/multi-monitor-player/releases).
 
 ### Instalação (a partir do código)
 

@@ -229,6 +229,20 @@ jobs:
             /usr/libexec/PlistBuddy -c "Add :$k string $v" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :$k $v" "$PLIST"
           done
           /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 11.0" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 11.0" "$PLIST"
+          # OpenSSL: o PyInstaller apanhou a cópia do Homebrew do runner (feita para macOS 15): troca-se pela do Python do python.org
+          # (macOS 10.13+, a mesma com que o _ssl foi feito), que passa a encontrar a sua libcrypto ao lado de si
+          FW="dist/$APP_NAME.app/Contents/Frameworks"; PYLIB=/Library/Frameworks/Python.framework/Versions/3.12/lib
+          for l in libssl.3.dylib libcrypto.3.dylib; do
+            if [ -f "$FW/$l" ] && [ -f "$PYLIB/$l" ]; then
+              cp -f "$PYLIB/$l" "$FW/$l"; chmod u+w "$FW/$l"
+              install_name_tool -id "@rpath/$l" "$FW/$l" 2>/dev/null || true
+              for dep in $(otool -L "$FW/$l" | tail -n +2 | awk '{print $1}' | grep -E 'lib(ssl|crypto)\.3\.dylib' | grep -v "^@"); do
+                install_name_tool -change "$dep" "@loader_path/$(basename "$dep")" "$FW/$l"
+              done
+              echo "OpenSSL: $l do python.org"
+            fi
+          done
+          rm -rf "$FW/ossl-modules" "dist/$APP_NAME.app/Contents/Resources/ossl-modules"
           codesign --force --deep --sign - "dist/$APP_NAME.app"
       - name: Verificação (sistema mínimo de cada biblioteca)
         run: |

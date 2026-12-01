@@ -133,11 +133,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: Python do python.org (feito para macOS 10.13+, com o seu OpenSSL e Tk: corre no Big Sur)
+        run: |
+          PYV=3.12.10
+          curl -fsSL -o _py.pkg "https://www.python.org/ftp/python/$PYV/python-$PYV-macos11.pkg"
+          sudo installer -pkg _py.pkg -target / >/dev/null
+          PYB=/Library/Frameworks/Python.framework/Versions/3.12/bin
+          "$PYB/python3.12" -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Python (sistema mínimo)
         run: |
+          which python
           python -c "import sysconfig, platform; print('Python', platform.python_version(), 'deployment target:', sysconfig.get_config_var('MACOSX_DEPLOYMENT_TARGET'), platform.machine())"
           python -c "import tkinter; print('Tk', tkinter.TkVersion)"
       - name: Bibliotecas Python (só versões que correm no macOS 11)
@@ -163,10 +169,14 @@ jobs:
           hdiutil detach "$mnt" -quiet || true
           python player.py --prepare-libmpv build_libs
           ls build_libs | head -50
-      - name: ffmpeg / ffprobe (Martin Riedl, estáticos) e yt-dlp
+      - name: ffmpeg / ffprobe (estáticos) e yt-dlp
         run: |
           for t in ffmpeg ffprobe; do
-            curl -fsSL -o "_$t.zip" "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ff }}/release/$t.zip"
+            if [ "${{ matrix.arch }}" = intel ]; then          # evermeet.cx: Intel, também para macOS antigos (Big Sur)
+              curl -fsSL -o "_$t.zip" "https://evermeet.cx/ffmpeg/getrelease/$t/zip"
+            else                                               # Martin Riedl: Apple Silicon
+              curl -fsSL -o "_$t.zip" "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ff }}/release/$t.zip"
+            fi
             unzip -o -q "_$t.zip" "$t"
             chmod +x "$t"
           done
@@ -203,7 +213,7 @@ jobs:
             m=$(otool -l "$f" 2>/dev/null | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2; exit} /LC_VERSION_MIN_MACOSX/{v=1} v&&/version/{print $2; exit}')
             [ -n "$m" ] || continue
             major=${m%%.*}
-            if [ "$major" -gt 11 ] 2>/dev/null; then echo "::warning::$(basename "$f") exige macOS $m"; fi
+            if [ "$major" -gt 11 ] 2>/dev/null; then echo "::warning::${f#dist/} exige macOS $m"; fi
           done
       - name: dmg
         run: |
@@ -228,6 +238,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Ferramentas (Debian)
         if: matrix.distro == 'debian'

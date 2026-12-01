@@ -314,12 +314,15 @@ MONO_FONT = "Consolas" if IS_WIN else ("Menlo" if IS_MAC else "DejaVu Sans Mono"
 
 
 def app_data_dir():
-    """Where the app keeps its logs, cache, browser profiles and tools: next to the script (as always on Windows), or — on macOS,
-    inside a .app bundle / a read-only folder — ~/Library/Application Support/Multi-Monitor Player."""
+    """Where the app keeps its logs, cache, browser profiles and tools: next to the script (as always on Windows), or — inside a
+    macOS .app / a read-only folder — ~/Library/Application Support/Multi-Monitor Player (macOS), ~/.local/share/multi-monitor-player (Linux)."""
     here = os.path.dirname(os.path.abspath(sys.argv[0] if FROZEN else __file__))
-    if not IS_MAC or (os.access(here, os.W_OK) and ".app/Contents" not in here):
+    if IS_WIN or (os.access(here, os.W_OK) and ".app/Contents" not in here):
         return here
-    d = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Multi-Monitor Player")
+    if IS_MAC:
+        d = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Multi-Monitor Player")
+    else:                                               # Linux (installed in /opt: read-only): ~/.local/share/multi-monitor-player
+        d = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"), "multi-monitor-player")
     try:
         os.makedirs(d, exist_ok=True)
     except OSError:

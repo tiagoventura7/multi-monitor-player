@@ -133,7 +133,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Python do python.org (feito para macOS 10.13+, com o seu OpenSSL e Tk: corre no Big Sur)
+      - name: "Python do python.org (feito para macOS 10.13+, com o seu OpenSSL e Tk — corre no Big Sur)"
         run: |
           PYV=3.12.10
           curl -fsSL -o _py.pkg "https://www.python.org/ftp/python/$PYV/python-$PYV-macos11.pkg"

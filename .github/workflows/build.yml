@@ -239,6 +239,8 @@ jobs:
             major=${m%%.*}
             if [ "$major" -gt 11 ] 2>/dev/null; then echo "::warning::${f#dist/} exige macOS $m"; fi
           done
+          echo "== quem usa libssl / libcrypto:"
+          find "dist/$APP_NAME.app" -type f \( -name '*.dylib' -o -name '*.so' \) -exec sh -c 'otool -L "$1" 2>/dev/null | grep -q "libssl\|libcrypto" && echo "$1"' _ {} \; | sed "s|dist/||" | head -20
       - name: dmg
         run: |
           mkdir -p out

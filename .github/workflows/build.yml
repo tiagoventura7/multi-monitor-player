@@ -174,7 +174,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: _ffbin
-          key: ffmpeg-7.1.2-x264-srt-${{ matrix.arch }}-macos11-v1
+          key: ffmpeg-7.1.2-x264-srt-${{ matrix.arch }}-macos11-v2
       - name: ffmpeg / ffprobe compilados para macOS 11 (x264, SRT, VideoToolbox)
         if: steps.ffc.outputs.cache-hit != 'true'
         run: |
@@ -190,7 +190,10 @@ jobs:
               -DENABLE_APPS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
           curl -fsSL https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz | tar xJ
           cd ffmpeg-7.1.2
-          ./configure --prefix="$P" --enable-gpl --enable-version3 --enable-libx264 --enable-libsrt --enable-videotoolbox --enable-audiotoolbox \
+          # (--disable-autodetect: nada do Homebrew do runner entra no ffmpeg; só as bibliotecas do próprio macOS)
+          ./configure --prefix="$P" --enable-gpl --enable-version3 --disable-autodetect --enable-libx264 --enable-libsrt \
+              --enable-videotoolbox --enable-audiotoolbox --enable-avfoundation --enable-coreimage --enable-securetransport \
+              --enable-zlib --enable-bzlib --enable-iconv \
               --disable-doc --disable-ffplay --disable-debug --pkg-config-flags=--static \
               --extra-cflags="-I$P/include -mmacosx-version-min=11.0" --extra-ldflags="-L$P/lib -mmacosx-version-min=11.0" \
               --extra-libs="-lc++" >/dev/null

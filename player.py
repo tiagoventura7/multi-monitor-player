@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.185)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.186)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3161,7 +3161,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.185":
+            if fh.read().strip() == "v5.38.186":
                 return
     except OSError:
         pass
@@ -3170,7 +3170,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.185")
+                fh.write("v5.38.186")
         except OSError:
             pass
         try:
@@ -3318,7 +3318,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.185")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.186")}
     except OSError:
         skipped = set()
 
@@ -3362,7 +3362,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.185\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.186\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3445,7 +3445,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.185\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.186\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3806,7 +3806,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.185 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.186 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7515,7 +7515,7 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.185 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.186 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": AGC_FILTER,
@@ -15024,7 +15024,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.185 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.186 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15287,7 +15287,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.185"
+APP_BUILD = "v5.38.186"
 APP_VERSION = "Beta V0.1"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -23352,6 +23352,7 @@ def wrap_dialogs(root):
                         r.lift()
             except tk.TclError:
                 pass
+            _DLG["open"] = _DLG.get("open", 0) + 1
             try:
                 if IS_WIN and fn.__name__ in DLG_OUT_OF_PROCESS and not a and r is not None:
                     got = _dialog_out_of_process(r, fn.__name__, kw)
@@ -23359,6 +23360,8 @@ def wrap_dialogs(root):
                         return got
                 return fn(*a, **kw)
             finally:
+                _DLG["open"] = max(0, _DLG.get("open", 1) - 1)
+                _DLG["closed_t"] = time.monotonic()
                 for w in lowered:
                     try:
                         if w.winfo_exists():
@@ -24785,6 +24788,13 @@ class App:
                     diag_log(f"{out.name}: PiP {n}: «2 decks» engine was off -> turned on")
             if out.m is None and self._dual_ok():
                 self.start_output(out, headless=self._screen_index(out) is None or not PLAY_OPENS_FULLSCREEN)
+            elif out.m is not None and getattr(out, "comp", None) is None and self._dual_ok():
+                # the output plays in the classic engine (it was on when «2 decks» was off): reopened in the dual-deck engine,
+                # where the PiP lives; stop_output keeps the position and start_output resumes the item there
+                hl = bool(getattr(out, "_headless", False))
+                diag_log(f"{out.name}: PiP {n}: output reopened in the «2 decks» engine")
+                self.stop_output(out)
+                self.start_output(out, headless=hl)
             if getattr(out, "comp", None) is None and self._pip_classic(out, item, n):
                 return                                            # (no OpenGL: the PiP is a small window of its own over the output)
             if getattr(out, "comp", None) is None:
@@ -47658,7 +47668,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.185", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.186", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -53040,6 +53050,13 @@ class App:
             self.root.clipboard_append(f"Multi-Monitor Player {APP_VERSION} (build {APP_BUILD})\n" + "\n".join(lines))
         ttk.Button(hwh, text=self.t("about_hw_copy"), command=copy, takefocus=False).pack(side="right")
         ttk.Button(hwh, text=self.t("about_hw_again"), command=again, takefocus=False).pack(side="right", padx=(0, 6))
+        v_spl = tk.BooleanVar(master=w, value=not self.cfg.get("splash_off"))
+
+        def spl_set():                                   # (the start-up window can be turned back on here)
+            self.cfg["splash_off"] = not v_spl.get()
+            save_config(self.cfg)
+        ttk.Checkbutton(hwh, text=T("Mostrar ao abrir a app", "Show when the app opens"), variable=v_spl, command=spl_set,
+                        takefocus=False).pack(side="right", padx=(0, 12))
         fill()
         depf = ttk.Frame(w, padding=(14, 2, 14, 4))              # what is missing + «Install»
         depf.pack(fill="x")
@@ -53555,6 +53572,9 @@ def hw_decode_guess(gpu):
         if re.search(r"HD\s*GRAPHICS\s*[234]\d{3}\b|HD\s*GRAPHICS\s*4\d\d\b", g):      # Sandy / Ivy Bridge / Haswell
             return yes("H.264")
         return {}
+    m_ = re.search(r"\bAPPLE\s+M(\d+)", g)                 # Apple Silicon (VideoToolbox): AV1 from the M3 on
+    if m_:
+        return yes("H.264", "HEVC", "VP9", "AV1") if int(m_.group(1)) >= 3 else yes("H.264", "HEVC", "VP9")
     return {}
 
 
@@ -53768,14 +53788,16 @@ class HwSplash:
         self.v_off = tk.BooleanVar(master=w, value=False)
         bot = tk.Frame(fr, bg="#10161f")
         bot.pack(fill="x", padx=18, pady=(0, 12))
-        tk.Checkbutton(bot, text=self.T("Não mostrar ao abrir", "Do not show at start"), variable=self.v_off, bg="#10161f", fg="#9db4cf",
+        tk.Checkbutton(bot, text=self.T("Não mostrar ao abrir", "Do not show at start"), variable=self.v_off, command=self._save_off, bg="#10161f", fg="#9db4cf",
                        selectcolor="#10161f", activebackground="#10161f", activeforeground="white", bd=0, highlightthickness=0,
                        font=(UI_FONT, 8)).pack(side="left")
         tk.Button(bot, text=self.T("Fechar", "Close"), command=self.close, bg="#2f80ff", fg="white", activebackground="#4a92ff",
                   activeforeground="white", bd=0, relief="flat", padx=18, pady=4, cursor="hand2",
                   font=(UI_FONT, 9, "bold")).pack(side="right")
+        # click anywhere to close, but not on the checkbox / button: a binding on the Toplevel runs for every widget inside it,
+        # so the «Do not show» checkbox used to close the window on press, before it was ticked (and the choice was lost)
         for wd in (w, fr, self.grid):
-            wd.bind("<Button-1>", lambda _e: self.close())
+            wd.bind("<Button-1>", lambda e: None if isinstance(e.widget, (tk.Checkbutton, tk.Button)) else self.close())
         try:
             w.update()
         except tk.TclError:
@@ -53815,6 +53837,12 @@ class HwSplash:
                 m.l = ctypes.sizeof(MS)
                 ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
                 tot, av = m.tot / 2 ** 30, m.av / 2 ** 30
+            elif IS_MAC:                                   # (no SC_PHYS_PAGES on macOS: sysctl + vm_stat)
+                tot = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=5).stdout.strip()) / 2 ** 30
+                vs = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+                pg = int((re.search(r"page size of (\d+)", vs) or [0, 16384])[1])
+                free = sum(int(m_) for m_ in re.findall(r"Pages (?:free|inactive|speculative|purgeable):\s+(\d+)", vs))
+                av = free * pg / 2 ** 30
             else:
                 tot = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
                 av = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_AVPHYS_PAGES") / 2 ** 30
@@ -53945,9 +53973,27 @@ class HwSplash:
         if self.w is not None:
             self.root.after(80, self._poll)
 
+    def _save_off(self):
+        """«Do not show at start» ticked / unticked: saved at once (in the file and in the app's own settings, which the app
+        writes back later: set there too, or that later save would put the old value back)."""
+        off = bool(self.v_off.get())
+        try:
+            cfg = load_config()
+            cfg["splash_off"] = off
+            save_config(cfg)
+        except Exception as exc:
+            diag_log(f"splash: saving «do not show» failed ({exc})")
+        if self.app is not None:
+            self.app.cfg["splash_off"] = off
+
     def ready(self, app):
         """The app is built: the splash closes after the checks (they go on meanwhile)."""
         self.app = app
+        try:
+            if self.v_off.get():
+                app.cfg["splash_off"] = True
+        except Exception:
+            pass
         if self.w is None:
             return
         try:
@@ -53960,15 +54006,11 @@ class HwSplash:
     def close(self):
         if self.w is None:
             return
-        if self.v_off.get():
-            try:
-                cfg = load_config()
-                cfg["splash_off"] = True
-                save_config(cfg)
-                if self.app is not None:
-                    self.app.cfg["splash_off"] = True
-            except Exception:
-                pass
+        try:
+            if self.v_off.get():
+                self._save_off()
+        except Exception:
+            pass
         try:
             self.w.destroy()
         except tk.TclError:
@@ -54026,6 +54068,13 @@ if __name__ == "__main__":
             SPLASH_OPEN[0] = False
             diag_log(f"splash: {_exc}")
     _app = App(root)
+    if IS_MAC:
+        # without this, Cmd+Q / Quit (Dock, app menu) ended Tk directly: nothing saved, recordings and helper processes left
+        # behind, and the next start said «the previous run did NOT end cleanly»
+        try:
+            root.createcommand("tk::mac::Quit", _app.quit)
+        except Exception as _exc:
+            diag_log(f"macOS Quit: {_exc}")
     if _splash is not None:
         _splash.ready(_app)
     else:                                                # no splash: the check (and the hardware profile) still runs, unseen
@@ -54044,6 +54093,8 @@ if __name__ == "__main__":
     def _wd_run():
         while True:
             time.sleep(1.0)
+            if _DLG.get("open") or time.monotonic() - _DLG.get("closed_t", 0) < 6:
+                continue                                 # a dialog waits for the user: the Tk loop is inside it, not frozen
             if time.monotonic() - _wd["t"] > 5 and not _wd["dumped"]:
                 _wd["dumped"] = True
                 try:

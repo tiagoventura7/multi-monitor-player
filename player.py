@@ -15288,7 +15288,7 @@ CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
 APP_BUILD = "v5.38.186"
-APP_VERSION = "Beta V0.1"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_VERSION = "Beta V0.2"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",

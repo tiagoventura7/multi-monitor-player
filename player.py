@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.186)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.187)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3161,7 +3161,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.186":
+            if fh.read().strip() == "v5.38.187":
                 return
     except OSError:
         pass
@@ -3170,7 +3170,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.186")
+                fh.write("v5.38.187")
         except OSError:
             pass
         try:
@@ -3318,7 +3318,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.186")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.187")}
     except OSError:
         skipped = set()
 
@@ -3362,7 +3362,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.186\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.187\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3445,7 +3445,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.186\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.187\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3806,7 +3806,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.186 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.187 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7515,12 +7515,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.186 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.187 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
-    "light": AGC_FILTER,
+    "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.187)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -7528,7 +7528,7 @@ AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:me
 def agc_level(v):
     """Stored AGC setting -> "" (off) / light / medium / strong."""
     if v is True:
-        return "light"                                     # (the sound «on» had before there were levels)
+        return "strong"                                    # (the sound «on» had before there were levels)
     return v if v in AGC_LEVELS else ""
 # (dynaudnorm needed ~2 s of look-ahead: the sound came late and in bursts and the VU meter crawled / stopped)
 
@@ -9838,6 +9838,7 @@ class IsfSource(MFCaptureSource):
                 if now < nxt:
                     self._stop.wait(nxt - now)
                     continue
+                gap = 1.0 / max(1.0, self.fps)                      # (the rate can change while it runs: see the ISF panel)
                 nxt = max(nxt + gap, now - gap)
                 if not prog:
                     continue
@@ -15024,7 +15025,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.186 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.187 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15287,7 +15288,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.186"
+APP_BUILD = "v5.38.187"
 APP_VERSION = "Beta V0.2"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -17743,14 +17744,27 @@ class Compositor:
             old, self.mirrors = self.mirrors, new
         for m in old:
             m["stop"].set()
+            try:
+                _glfw.hide_window(m["win"])             # (gone from the screen NOW: a screen used to stay black until it went)
+            except Exception:
+                pass
         with self._mir_cv:
             self._mir_cv.notify_all()
+        self._mir_old = list(old)
         # each screen's window has its OWN thread that waits for ITS screen's refresh: the render thread never waits for 4 swaps
         # in a row (that was 25 fps with 4 screens at 60 Hz on the Radeon), and each screen is paced by its own refresh
         for k, m in enumerate(new):
             m["thr"] = threading.Thread(target=self._mirror_run, args=(m, k), daemon=True, name=f"mirror-{self.name}-{k + 1}")
             m["thr"].start()
         return [m["win"] for m in old]
+
+    def mirror_threads_done(self, wins):
+        """True when no screen thread of these (old) windows still runs: its OpenGL context may still be current there, and
+        destroying a window whose context is current on another thread is not allowed (the window could stay, black)."""
+        for m in getattr(self, "_mir_old", []) or []:
+            if m["win"] in (wins or []) and m.get("thr") is not None and m["thr"].is_alive():
+                return False
+        return True
 
     def _mirror_run(self, m, k):
         """A screen's own thread: shows its part of the newest canvas picture and swaps with ITS screen's refresh."""
@@ -17829,7 +17843,10 @@ class Compositor:
                 pass
 
     @staticmethod
-    def destroy_windows(wins):
+    def destroy_windows(wins, comp=None, root=None, tries=0):
+        if comp is not None and root is not None and tries < 40 and not comp.mirror_threads_done(wins):
+            root.after(250, lambda: Compositor.destroy_windows(wins, comp, root, tries + 1))
+            return
         for win in wins or []:
             try:
                 _glfw.destroy_window(win)
@@ -29914,7 +29931,7 @@ class App:
         if comp is not None:
             try:
                 old = comp.set_mirrors([])
-                self.root.after(1500, lambda w=old: Compositor.destroy_windows(w))
+                self.root.after(300, lambda w=old, c=comp: Compositor.destroy_windows(w, c, self.root))
             except Exception as exc:
                 diag_log(f"composite: mirror windows off: {exc}")
 
@@ -29943,7 +29960,7 @@ class App:
             key = (id(comp), tuple((tuple(g), tuple(round(v, 5) for v in r), rot) for g, r, rot in specs))
             if co.get("mir_key") != key:
                 old = comp.set_mirrors(specs)
-                self.root.after(1500, lambda w=old: Compositor.destroy_windows(w))
+                self.root.after(300, lambda w=old, c=comp: Compositor.destroy_windows(w, c, self.root))
                 co["mir_key"], co["mir_comp"] = key, comp
                 diag_log(f"composite: mirror mode, {len(specs)} screen(s) copy {out.name} (canvas {cw}x{ch})")
             return
@@ -35013,8 +35030,17 @@ class App:
 
         def on_size(_e=None):
             new = cap_clean(dict(it["cap"], size=size_var.get(), fps=fps_var.get()))
-            if new is not None and (new["size"], new["fps"]) != (it["cap"].get("size"), it["cap"].get("fps")):
-                self._cap_apply(it, new)                    # (another picture size / rate: the input restarts)
+            if new is None or (new["size"], new["fps"]) == (it["cap"].get("size"), it["cap"].get("fps")):
+                return
+            s_ = live()
+            if new["size"] == it["cap"].get("size") and s_ is not None:
+                # only the frame rate: the running shader just renders at the new rate. Restarting the input for it (new
+                # OpenGL context, new ports, every output re-opened) froze the output's picture.
+                it["cap"]["fps"] = new["fps"]
+                s_.fps = float(new["fps"] or 30) or 30.0
+                diag_log(f"ISF «{it.get('name')}»: {s_.fps:g} fps (live)")
+                return
+            self._cap_apply(it, new)                        # (another picture size: the input restarts)
 
         def reset_vals():
             it["cap"]["params"] = {}
@@ -46442,6 +46468,8 @@ class App:
                 cv.bind("<Button-4>", lambda _e: self.tree.yview_scroll(-1, "units"))
                 cv.bind("<Button-5>", lambda _e: self.tree.yview_scroll(1, "units"))
                 cv.bind("<Button-1>", lambda e, i=iid: self._wf_click(i, e))
+                cv.bind("<B1-Motion>", lambda e, i=iid: self._wf_drag(i, e, False))       # drag the time cursor (as on the
+                cv.bind("<ButtonRelease-1>", lambda e, i=iid: self._wf_drag(i, e, True))  # output's waveform)
             ent["cv"].place(x=2, y=y0, width=w, height=y1 - y0)
             self._wf_draw(iid, ent, w, full_h)
             try:
@@ -46451,21 +46479,60 @@ class App:
                 pass
 
     def _wf_click(self, iid, e):
-        """A click on the waveform: that point of the item, in the preview (the item is selected)."""
+        """A click on the waveform: the item is selected and the time cursor goes there (see _wf_drag)."""
         it = next((x for x in self.items if x["id"] == iid), None)
-        data = self._wave_channels(it)
         if it is None:
             return
         if iid not in self.sel:
             self.sel, self.anchor = [iid], iid
             self._selection_changed()
+        self._wf_drag(iid, e, False, force=True)
+
+    def _wf_drag(self, iid, e, final, force=False):
+        """Click / drag / release on an item's waveform: moves its time cursor like the output's waveform does. An item playing on
+        an output (or the PROGRAM) is seeked there (light keyframe seeks while dragging, an exact one on release); otherwise the
+        item's preview. The cursor follows the mouse at once."""
+        it = next((x for x in self.items if x["id"] == iid), None)
+        if it is None:
+            return
+        data = self._wave_channels(it)
         try:
             w = max(1, e.widget.winfo_width() - 40)
             secs = float((data or {}).get("secs") or it.get("dur") or 0)
-            if secs > 0 and self.ip_item is it and hasattr(self, "_tl_seek"):
-                self._tl_seek(max(0.0, min(1.0, (e.x - 34) / w)) * secs)
-        except Exception:
-            pass
+        except (tk.TclError, TypeError, ValueError):
+            return
+        if secs <= 0:
+            return
+        t = max(0.0, min(1.0, (e.x - 34) / w)) * secs
+        now = time.time()
+        if not (final or force) and now - self.__dict__.get("_wf_drag_t", 0) < 0.06:
+            return
+        self._wf_drag_t = now
+        outs = [o for o in self.outs if o.m is not None and self._cur_item(o) is it]
+        try:
+            if outs:
+                for o in outs:
+                    self._out_tl_seek(o, t, final)
+            elif self.ip_item is it:
+                self._tl_seek(t, final)
+            else:
+                return
+        except Exception as exc:
+            diag_log(f"waveform seek: {exc}")
+            return
+        pc = self.__dict__.setdefault("_pp_cache", {})            # the cursor jumps there now (not at the next tick)
+        pc[iid] = (t, secs)
+        ent = (self.__dict__.get("_wf_cv") or {}).get(iid)
+        if ent is not None:
+            try:
+                cv = ent["cv"]
+                cv.delete("ph")
+                x = 34 + max(10, cv.winfo_width() - 40) * min(1.0, t / secs)
+                cv.create_line(x, 0, x, cv.winfo_height() * 50, fill="#ffffff" if self.theme_name == "dark" else "#000000",
+                               width=2, tags="ph")
+                ent["key"] = None if ent["key"] is None else ent["key"][:4] + (round(t, 1),)
+            except tk.TclError:
+                pass
 
     def _play_positions(self):
         """item id -> (position s, duration s) of every item playing now: on an output or in a PiP (main thread)."""
@@ -46572,6 +46639,11 @@ class App:
         data = self._wave_channels(it)
         theme = THEMES[self.theme_name]
         pos = (self.__dict__.get("_pp_cache") or {}).get(iid, (None, None))[0]     # (output or PiP: see _play_positions)
+        if pos is None and it is not None and self.ip_item is it:          # not playing: the preview's position (drag the cursor)
+            try:
+                pos = float(self.ip.time_pos) if self.ip is not None and self.ip.time_pos is not None else None
+            except Exception:
+                pos = None
         key = (w, h, id(data) if data else None, self.theme_name, None if pos is None else round(pos, 1))
         if ent["key"] == key:
             return
@@ -47668,7 +47740,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.186", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.187", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -48982,10 +49054,113 @@ class App:
             m.add_command(label=("✓  " if cur == mode else "     ") + self.t("tp_" + mode), command=lambda md=mode: self._tp_set(kind, out, md))
         m.add_separator()
         m.add_command(label="     " + self.t("tp_off"), command=lambda: self._tp_set(kind, out, None), state="normal" if cur else "disabled")
+        # Not the system menu: while an item played, Windows closed the native popup menu by itself (the output's window /
+        # monitor refreshing steals the menu's modal loop). The app's own drop-down stays open until a choice / click outside / Esc.
+        self._drop_menu(widget, m)
+
+    def _drop_menu(self, widget, menu):
+        """Shows a tk.Menu's entries (commands, separators, disabled ones) as the app's own drop-down under `widget`."""
+        theme = THEMES[self.theme_name]
+        old = self.__dict__.get("_drop_win")
+        if old is not None:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        w = tk.Toplevel(self.root)
+        self._drop_win = w
+        w.overrideredirect(True)
         try:
-            m.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
-        finally:
-            m.grab_release()
+            w.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        w.configure(bg=theme["MUTED"])
+        box = tk.Frame(w, bg=theme["PANEL"])
+        box.pack(fill="both", expand=True, padx=1, pady=1)
+        state = {"open": True}
+
+        def close(_e=None):
+            if not state["open"]:
+                return
+            state["open"] = False
+            try:
+                w.grab_release()
+            except tk.TclError:
+                pass
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+            if self.__dict__.get("_drop_win") is w:
+                self._drop_win = None
+            self.root.after(1500, lambda: menu.destroy() if menu.winfo_exists() else None)   # (its commands live until then)
+
+        def pick(cmd):
+            close()
+            try:
+                cmd()
+            except Exception as exc:
+                diag_log(f"menu: {exc}")
+        try:
+            last = menu.index("end")
+        except tk.TclError:
+            last = None
+        for k in range(0 if last is None else last + 1):
+            typ = menu.type(k)
+            if typ == "separator":
+                tk.Frame(box, height=1, bg=theme["MUTED"]).pack(fill="x", padx=6, pady=3)
+                continue
+            if typ != "command":
+                continue
+            label = menu.entrycget(k, "label")
+            on = menu.entrycget(k, "state") != "disabled"
+            cmd = menu.entrycget(k, "command")
+            lb = tk.Label(box, text=label, anchor="w", bg=theme["PANEL"], fg=theme["FG"] if on else theme["MUTED"],
+                          font=(UI_FONT, 10), padx=10, pady=4)
+            lb.pack(fill="x")
+            if on and cmd:
+                lb.bind("<Enter>", lambda _e, l_=lb: l_.configure(bg=theme["ACCENT"], fg="white"))
+                lb.bind("<Leave>", lambda _e, l_=lb: l_.configure(bg=theme["PANEL"], fg=theme["FG"]))
+                lb.bind("<ButtonRelease-1>", lambda _e, c=cmd: pick(lambda: self.root.tk.eval(c) if isinstance(c, str) else c()))
+        w.update_idletasks()
+        x, y = widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height()
+        sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
+        ww, wh = w.winfo_reqwidth(), w.winfo_reqheight()
+        if y + wh > sh:
+            y = max(0, widget.winfo_rooty() - wh)
+        w.geometry(f"+{max(0, min(x, sw - ww))}+{y}")
+
+        def outside(e):
+            try:
+                inside = (w.winfo_rootx() <= e.x_root < w.winfo_rootx() + w.winfo_width()
+                          and w.winfo_rooty() <= e.y_root < w.winfo_rooty() + w.winfo_height())
+            except tk.TclError:
+                inside = False
+            if not inside:
+                close()
+        w.bind("<ButtonPress>", outside, add="+")
+        w.bind("<Escape>", close)
+
+        def watch():                                     # the button went (output removed / panel rebuilt): the drop-down goes too
+            if not state["open"]:
+                return
+            try:
+                if not widget.winfo_exists():
+                    close()
+                    return
+            except tk.TclError:
+                close()
+                return
+            w.after(300, watch)
+        # another app came forward: the drop-down had the keyboard focus and loses it (only after it really had it)
+        w.bind("<FocusIn>", lambda _e: state.__setitem__("focus", True), add="+")
+        w.bind("<FocusOut>", lambda _e: close() if state.get("focus") else None, add="+")
+        try:
+            w.grab_set()
+            w.focus_set()
+        except tk.TclError:
+            pass
+        w.after(400, watch)
 
     def _tp_close(self, key):
         ent = (self.__dict__.get("_tp") or {}).pop(key, None)

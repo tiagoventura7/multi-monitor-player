@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.187)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.188)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3161,7 +3161,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.187":
+            if fh.read().strip() == "v5.38.188":
                 return
     except OSError:
         pass
@@ -3170,7 +3170,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.187")
+                fh.write("v5.38.188")
         except OSError:
             pass
         try:
@@ -3318,7 +3318,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.187")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.188")}
     except OSError:
         skipped = set()
 
@@ -3362,7 +3362,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.187\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.188\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3445,7 +3445,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.187\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.188\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3806,7 +3806,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.187 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.188 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7515,12 +7515,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.187 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.188 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.187)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.188)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15025,7 +15025,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.187 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.188 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15288,8 +15288,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.187"
-APP_VERSION = "Beta V0.2"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.188"
+APP_VERSION = "Beta V0.3"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -15339,7 +15339,7 @@ MIN_GAP = 0.04
 
 COLUMNS = [("pos", 44), ("nome", 180), ("out", 110), ("pips", 96), ("next", 140), ("rep", 70), ("mute", 60),
            ("fade_in", 140), ("fade_out", 140),
-           ("f1", 80), ("fl", 90), ("sim", 150), ("sched", 140), ("dow", 150), ("dur", 110), ("trecho", 160)]
+           ("f1", 80), ("fl", 90), ("sim", 150), ("sched", 140), ("dow", 150), ("dur", 110), ("trecho", 160), ("mkloop", 150)]
 
 ASPECTS = ["fit", "fill", "stretch", "orig", "a169", "a43"]
 FADE_COLS = ("fade_in", "fade_out")
@@ -15352,6 +15352,25 @@ ICON_W, ICON_H = 128, 72              # «Icons» view: the picture of each tile
 ICON_TILE = (150, 128)                # tile (picture + two lines of name) with its margins
 IV_LIVE_MAX = 4                       # «Icons»: playing videos whose tile shows the moving picture (one tiny player each)
 COL_MIN_W = 30
+
+
+def fade_s_txt(ms):
+    """A fade time kept in ms, shown in seconds: 1500 -> "1.5", 2000 -> "2", 250 -> "0.25"."""
+    try:
+        v = max(0, int(ms or 0)) / 1000.0
+    except (TypeError, ValueError):
+        v = 0.0
+    return f"{v:.3f}".rstrip("0").rstrip(".") or "0"
+
+
+def fade_s_parse(text, default_ms=0):
+    """Seconds typed by the user ("1,5", "2 s", "0.25") -> ms (0..60000). An old habit of typing ms (> 60) is taken as ms."""
+    try:
+        v = float(str(text).strip().lower().replace(",", ".").replace("s", "").strip() or 0)
+    except ValueError:
+        return int(default_ms or 0)
+    ms = v if v > 60 else v * 1000.0
+    return int(max(0, min(60000, round(ms))))
 BULK_FLAG_COLS = ("fade_in", "fade_out", "f1", "fl")
 PLAY_OPENS_FULLSCREEN = False   # False: Play never opens a fullscreen (only "Turn On" does); True: old behaviour
 FADE_VIDEO = True       # fades also dim the picture, not only the audio
@@ -15410,7 +15429,7 @@ STR = {
         "btn_play": "Reproduzir",
         "btn_stop": "Parar",
         "btn_remove": "Remover",
-        "btn_clear": "Limpar lista", "btn_view": "Vista", "view_pp": "Preview/Program", "pp_hint": "Clique: item para PREVIEW · CUT ou duplo clique: vai para o PROGRAM · duplo clique num output da direita: passa a ser o PROGRAM", "pp_cut_tip": "Põe o item do PREVIEW no ar no output PROGRAM (com a transição desse output)", "pp_program_is": "Program:", "pp_outputs": "Outros outputs", "pp_pick_tip": "O output que está no PROGRAM", "pp_on_lbl": "Ligar / desligar", "pp_name_tip": "Nome do output (Enter para guardar)", "pp_small_name_tip": "Clique: mudar o nome deste output", "pp_items": "Itens", "pp_items_tip": "", "pp_tab_all": "Todos", "pp_tab_tip": "Clique: só os itens deste grupo · duplo clique: mudar o nome · botão direito: menu do grupo", "pp_no_outputs": "Sem outputs: adicione um output", "pp_small_tip": "Duplo clique na imagem: este output passa a ser o PROGRAM", "pp_next_tip": "Item seguinte da lista do PROGRAM", "wsrv_tip": "Web server: a app no browser de outro dispositivo (clica para configurar)", "wsrv_title": "Web server", "wsrv_hint": "Controla a app a partir de um browser na rede (telemóvel, tablet, outro PC): outputs, lista e a janela DMX completa. O nome .local é anunciado na rede por mDNS.", "wsrv_enable": "Ligar o web server", "wsrv_addr": "Endereço (mDNS)", "wsrv_addr_ex": "ex.: mmp.local:8080 ou nome-do-pc.local:8080", "wsrv_key": "Chave (opcional)", "wsrv_urls": "Abrir num browser:", "wsrv_running": "A funcionar · {n} ligado(s) agora", "wsrv_stopped": "Desligado", "wsrv_no_mdns": "Sem mDNS: falta o pacote zeroconf (pip install zeroconf). Usa o endereço IP.", "wsrv_mdns_err": "mDNS falhou: {err}", "wsrv_port_busy": "A porta {port} está ocupada ({err})", "wsrv_apply": "Aplicar", "wsrv_open": "Abrir no browser", "wsrv_on": "Ligar", "wsrv_off": "Desligar", "wsrv_items_hint": "Clique = selecionar · duplo clique = reproduzir", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Liga / desliga o timecode LTC deste output", "tc_edit_tip": "Definições do timecode (dispositivo, canal, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: posição na lista / tempo total de todos os itens da lista deste output", "tc_hint": "Envia timecode LTC (SMPTE) num canal de um dispositivo de áudio livre. O tempo é o da lista deste output: a soma dos itens já tocados + a posição do item atual (Σ).", "tc_dev": "Dispositivo", "about_deps_ok": "Todos os componentes estão instalados", "about_deps_missing": "Componentes em falta: {n}", "about_deps_install": "Instalar", "about_deps_done": "Instalação terminada.", "about_deps_restart": "Reinicie a app para usar as bibliotecas Python instaladas.", "about_deps_failed": "Não foi possível instalar:", "about_hw": "Este computador", "about_hw_wait": "a verificar…", "about_hw_again": "Verificar de novo", "about_hw_copy": "Copiar", "tc_grid_hint": "Como no Dante Controller: linhas = o timecode de cada output, colunas = os canais do dispositivo. Clique num cruzamento para enviar o LTC desse output para esse canal (outra vez: desliga). ♪ = canal já usado pelo som de um output.", "tc_grid_pick": "Escolha um dispositivo", "tc_grid_corner": "LTC ↓   canal →", "tp_tip": "Test pattern no ecrã (grelha, barras de cor; ou em movimento diagonal). Esc ou duplo clique no padrão desliga", "tp_static": "Padrão fixo (grelha + barras)", "tp_motion": "Padrão em movimento diagonal", "tp_sweep": "Linha diagonal com rasto (varrimento lento)", "tp_bars": "Barras de cor (ecrã inteiro)", "tp_ramp": "Rampas de cinzento / vermelho / verde / azul", "tp_checker": "Xadrez", "tp_white": "Branco", "tp_grey": "Cinzento 50 %", "tp_black": "Preto", "tp_red": "Vermelho", "tp_green": "Verde", "tp_blue": "Azul", "tp_off": "Desligar", "tp_no_screen": "Test pattern: escolhe primeiro um ecrã", "tp_err": "Test pattern: {err}", "tc_dev_none": "(nenhum)", "tc_route": "Saída de áudio", "tc_route_btn": "Opções de Áudio…", "tc_route_hint": "O dispositivo e o canal do timecode escolhem-se em Opções de Áudio › Hardware.", "tc_ch": "Canal", "tc_fps": "Frames por segundo", "tc_level": "Nível (dBFS)", "tc_start": "Timecode inicial", "tc_only_play": "Só enquanto o output está a reproduzir", "tc_auto": "Auto play", "cap_pv_grip_tip": "Arrasta para mudar a altura do preview (ou redimensiona a janela)", "stats_btn": "Statistics", "stats_tip": "Informação em tempo real por cima da imagem do output (janela do output e screens do composite): resolução, codec, descodificação, fps, frames perdidos / atrasados, sincronização A/V, cache e o ritmo do motor de 2 decks. Aparece também nas gravações / NDI enquanto estiver ligado", "cap_direct_mon": "Sinal direto (cru) no output · o dispositivo só pode ser aberto por um player", "ctx_cap_direct": "Sinal direto (cru, sem processamento)", "tc_auto_tip": "O timecode liga-se sozinho quando o output começa a reproduzir e desliga-se quando o output pára (em pausa continua ligado)", "tc_go": "Iniciar", "tc_stop_b": "Parar", "tc_running": "A enviar timecode.", "tc_stopped": "Timecode parado.", "tc_in_use": "em uso por {o}", "tc_need": "É preciso o sounddevice e o numpy (pip install sounddevice numpy).", "tc_no_dev": "Escolhe um dispositivo de áudio.", "tc_bad_ch": "Este dispositivo só tem {n} canais.", "dmx_tip": "DMX / Art-Net: iluminação com as cores do conteúdo deste output", "dmx_hint": "Arrasta os fixtures sobre a imagem do output (canto = redimensionar, Delete = remover). A cor média de cada célula é enviada por Art-Net para a iluminação.", "dmx_on": "Enviar Art-Net", "dmx_iface": "Placa de rede", "dmx_if_all": "Automática (todas)", "dmx_dest": "IP de destino", "dmx_port": "Porta", "dmx_master": "Master %", "dmx_full": "Pacotes de 512 canais", "dmx_stop": "Output sem imagem", "dmx_stop_black": "Apagar as luzes", "dmx_stop_hold": "Manter as últimas cores", "dmx_fixtures": "Fixtures", "dmx_name": "Nome", "dmx_univ": "Universo", "dmx_addr": "Endereço", "dmx_mode": "Modo", "dmx_cells": "Células", "dmx_cols": "Colunas", "dmx_rows": "Linhas", "dmx_gain": "Ganho %", "dmx_order": "Ordem das cores", "dmx_pix": "Ordem das células", "dmx_fx_on": "Ativo", "dmx_m_rgb": "RGB (3 canais)", "dmx_m_rgbw": "RGBW (4 canais)", "dmx_m_drgb": "Dimmer + RGB (4 canais)", "dmx_m_drgbw": "Dimmer + RGBW (5 canais)", "dmx_m_rgba": "RGBA (âmbar, 4 canais)", "dmx_m_rgbl": "RGBL (lima, 4 canais)", "dmx_m_rgbma": "RGBMA (menta + âmbar, 5 canais)", "dmx_m_rgbwa": "RGBWA (branco + âmbar, 5 canais)", "dmx_m_rgbwauv": "RGBWA+UV (6 canais)", "dmx_m_dim": "Intensidade (1 canal)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 canais)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 canais)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 canais)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Foco", "dmx_rb_iris": "Íris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Vel. pan/tilt", "dmx_rb_color": "Cor", "dmx_rb_cmy": "Cor da imagem (CMY) + dimmer", "dmx_rb_white": "Branco, dimmer = brilho da imagem", "dmx_p_lr": "Linhas, esquerda → direita", "dmx_p_snake": "Linhas em zigue-zague", "dmx_p_tb": "Colunas, cima → baixo", "dmx_p_tb_snake": "Colunas em zigue-zague", "dmx_add": "＋ Adicionar", "dmx_dup": "Duplicar", "dmx_del": "Remover", "dmx_none_sel": "Seleciona ou adiciona um fixture.", "dmx_uses": "Usa {n} canais: de {u}.{a} até {eu}.{ec}", "dmx_st_off": "Art-Net desligado.", "dmx_st_nonp": "Falta o numpy (pip install numpy).", "dmx_st_err": "Erro: {err}", "dmx_st_on": "A enviar {u} universo(s) para {d}:{p} · {n} pacotes", "gpu_texcodec_hap": "Este ficheiro é {codec} mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão com HAP/DXV (ex.: compilações shinchiro).", "gpu_texcodec_dxv": "Este ficheiro é {codec} (Resolume) mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão recente.", "gpu_title": "Placa gráfica", "gpu_gl": "A placa gráfica (ou o seu driver) não suporta o motor de 2 decks (OpenGL): transições suaves, PiPs compostos e o monitor do output usam o motor clássico. Detalhe: {err}", "gpu_dual": "O motor de 2 decks não arrancou nesta placa gráfica: este output usa o motor clássico (sem transições compostas). Detalhe: {err}", "gpu_hwdec": "A placa gráfica não descodifica vídeo {codec} por hardware: este vídeo é descodificado pelo processador (mais carga; pode travar em resoluções altas).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Selecionar todos", "ss_remove_sel": "Remover selecionados ({n})", "rta_bars": "Barras", "rta_mountain": "Montanha", "sc_hdr_in": "Inputs (itens da lista)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Silenciar (ligar/desligar)", "sc_in_loo": "Loop (ligar/desligar)", "sc_in_pip": "PiP ", "sc_out_onoff": "Ligar / desligar", "sc_out_stop": "Stop", "sc_out_mute": "Silenciar (ligar/desligar)", "sc_out_ndi": "NDI Output (ligar/desligar)", "sc_out_rec": "Gravação (iniciar/parar)", "sc_out_vcam": "Câmara virtual (ligar/desligar)", "view_details": "Detalhes", "view_thumbs": "Miniaturas", "view_icons": "Ícones", "ctx_on": "Ligado", "ctx_fade_ms": "Duração (ms)", "ctx_pip_none": "Nenhum", "ctx_sched_time": "Hora (hh:mm:ss)",
+        "btn_clear": "Limpar lista", "btn_view": "Vista", "view_pp": "Preview/Program", "pp_hint": "Clique: item para PREVIEW · CUT ou duplo clique: vai para o PROGRAM · duplo clique num output da direita: passa a ser o PROGRAM", "pp_cut_tip": "Põe o item do PREVIEW no ar no output PROGRAM (com a transição desse output)", "pp_program_is": "Program:", "pp_outputs": "Outros outputs", "pp_pick_tip": "O output que está no PROGRAM", "pp_on_lbl": "Ligar / desligar", "pp_name_tip": "Nome do output (Enter para guardar)", "pp_small_name_tip": "Clique: mudar o nome deste output", "pp_items": "Itens", "pp_items_tip": "", "pp_tab_all": "Todos", "pp_tab_tip": "Clique: só os itens deste grupo · duplo clique: mudar o nome · botão direito: menu do grupo", "pp_no_outputs": "Sem outputs: adicione um output", "pp_small_tip": "Duplo clique na imagem: este output passa a ser o PROGRAM", "pp_next_tip": "Item seguinte da lista do PROGRAM", "wsrv_tip": "Web server: a app no browser de outro dispositivo (clica para configurar)", "wsrv_title": "Web server", "wsrv_hint": "Controla a app a partir de um browser na rede (telemóvel, tablet, outro PC): outputs, lista e a janela DMX completa. O nome .local é anunciado na rede por mDNS.", "wsrv_enable": "Ligar o web server", "wsrv_addr": "Endereço (mDNS)", "wsrv_addr_ex": "ex.: mmp.local:8080 ou nome-do-pc.local:8080", "wsrv_key": "Chave (opcional)", "wsrv_urls": "Abrir num browser:", "wsrv_running": "A funcionar · {n} ligado(s) agora", "wsrv_stopped": "Desligado", "wsrv_no_mdns": "Sem mDNS: falta o pacote zeroconf (pip install zeroconf). Usa o endereço IP.", "wsrv_mdns_err": "mDNS falhou: {err}", "wsrv_port_busy": "A porta {port} está ocupada ({err})", "wsrv_apply": "Aplicar", "wsrv_open": "Abrir no browser", "wsrv_on": "Ligar", "wsrv_off": "Desligar", "wsrv_items_hint": "Clique = selecionar · duplo clique = reproduzir", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Liga / desliga o timecode LTC deste output", "tc_edit_tip": "Definições do timecode (dispositivo, canal, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: posição na lista / tempo total de todos os itens da lista deste output", "tc_hint": "Envia timecode LTC (SMPTE) num canal de um dispositivo de áudio livre. O tempo é o da lista deste output: a soma dos itens já tocados + a posição do item atual (Σ).", "tc_dev": "Dispositivo", "about_deps_ok": "Todos os componentes estão instalados", "about_deps_missing": "Componentes em falta: {n}", "about_deps_install": "Instalar", "about_deps_done": "Instalação terminada.", "about_deps_restart": "Reinicie a app para usar as bibliotecas Python instaladas.", "about_deps_failed": "Não foi possível instalar:", "about_hw": "Este computador", "about_hw_wait": "a verificar…", "about_hw_again": "Verificar de novo", "about_hw_copy": "Copiar", "tc_grid_hint": "Como no Dante Controller: linhas = o timecode de cada output, colunas = os canais do dispositivo. Clique num cruzamento para enviar o LTC desse output para esse canal (outra vez: desliga). ♪ = canal já usado pelo som de um output.", "tc_grid_pick": "Escolha um dispositivo", "tc_grid_corner": "LTC ↓   canal →", "tp_tip": "Test pattern no ecrã (grelha, barras de cor; ou em movimento diagonal). Esc ou duplo clique no padrão desliga", "tp_static": "Padrão fixo (grelha + barras)", "tp_motion": "Padrão em movimento diagonal", "tp_sweep": "Linha diagonal com rasto (varrimento lento)", "tp_bars": "Barras de cor (ecrã inteiro)", "tp_ramp": "Rampas de cinzento / vermelho / verde / azul", "tp_checker": "Xadrez", "tp_white": "Branco", "tp_grey": "Cinzento 50 %", "tp_black": "Preto", "tp_red": "Vermelho", "tp_green": "Verde", "tp_blue": "Azul", "tp_off": "Desligar", "tp_no_screen": "Test pattern: escolhe primeiro um ecrã", "tp_err": "Test pattern: {err}", "tc_dev_none": "(nenhum)", "tc_route": "Saída de áudio", "tc_route_btn": "Opções de Áudio…", "tc_route_hint": "O dispositivo e o canal do timecode escolhem-se em Opções de Áudio › Hardware.", "tc_ch": "Canal", "tc_fps": "Frames por segundo", "tc_level": "Nível (dBFS)", "tc_start": "Timecode inicial", "tc_only_play": "Só enquanto o output está a reproduzir", "tc_auto": "Auto play", "cap_pv_grip_tip": "Arrasta para mudar a altura do preview (ou redimensiona a janela)", "stats_btn": "Statistics", "stats_tip": "Informação em tempo real por cima da imagem do output (janela do output e screens do composite): resolução, codec, descodificação, fps, frames perdidos / atrasados, sincronização A/V, cache e o ritmo do motor de 2 decks. Aparece também nas gravações / NDI enquanto estiver ligado", "cap_direct_mon": "Sinal direto (cru) no output · o dispositivo só pode ser aberto por um player", "ctx_cap_direct": "Sinal direto (cru, sem processamento)", "tc_auto_tip": "O timecode liga-se sozinho quando o output começa a reproduzir e desliga-se quando o output pára (em pausa continua ligado)", "tc_go": "Iniciar", "tc_stop_b": "Parar", "tc_running": "A enviar timecode.", "tc_stopped": "Timecode parado.", "tc_in_use": "em uso por {o}", "tc_need": "É preciso o sounddevice e o numpy (pip install sounddevice numpy).", "tc_no_dev": "Escolhe um dispositivo de áudio.", "tc_bad_ch": "Este dispositivo só tem {n} canais.", "dmx_tip": "DMX / Art-Net: iluminação com as cores do conteúdo deste output", "dmx_hint": "Arrasta os fixtures sobre a imagem do output (canto = redimensionar, Delete = remover). A cor média de cada célula é enviada por Art-Net para a iluminação.", "dmx_on": "Enviar Art-Net", "dmx_iface": "Placa de rede", "dmx_if_all": "Automática (todas)", "dmx_dest": "IP de destino", "dmx_port": "Porta", "dmx_master": "Master %", "dmx_full": "Pacotes de 512 canais", "dmx_stop": "Output sem imagem", "dmx_stop_black": "Apagar as luzes", "dmx_stop_hold": "Manter as últimas cores", "dmx_fixtures": "Fixtures", "dmx_name": "Nome", "dmx_univ": "Universo", "dmx_addr": "Endereço", "dmx_mode": "Modo", "dmx_cells": "Células", "dmx_cols": "Colunas", "dmx_rows": "Linhas", "dmx_gain": "Ganho %", "dmx_order": "Ordem das cores", "dmx_pix": "Ordem das células", "dmx_fx_on": "Ativo", "dmx_m_rgb": "RGB (3 canais)", "dmx_m_rgbw": "RGBW (4 canais)", "dmx_m_drgb": "Dimmer + RGB (4 canais)", "dmx_m_drgbw": "Dimmer + RGBW (5 canais)", "dmx_m_rgba": "RGBA (âmbar, 4 canais)", "dmx_m_rgbl": "RGBL (lima, 4 canais)", "dmx_m_rgbma": "RGBMA (menta + âmbar, 5 canais)", "dmx_m_rgbwa": "RGBWA (branco + âmbar, 5 canais)", "dmx_m_rgbwauv": "RGBWA+UV (6 canais)", "dmx_m_dim": "Intensidade (1 canal)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 canais)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 canais)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 canais)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Foco", "dmx_rb_iris": "Íris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Vel. pan/tilt", "dmx_rb_color": "Cor", "dmx_rb_cmy": "Cor da imagem (CMY) + dimmer", "dmx_rb_white": "Branco, dimmer = brilho da imagem", "dmx_p_lr": "Linhas, esquerda → direita", "dmx_p_snake": "Linhas em zigue-zague", "dmx_p_tb": "Colunas, cima → baixo", "dmx_p_tb_snake": "Colunas em zigue-zague", "dmx_add": "＋ Adicionar", "dmx_dup": "Duplicar", "dmx_del": "Remover", "dmx_none_sel": "Seleciona ou adiciona um fixture.", "dmx_uses": "Usa {n} canais: de {u}.{a} até {eu}.{ec}", "dmx_st_off": "Art-Net desligado.", "dmx_st_nonp": "Falta o numpy (pip install numpy).", "dmx_st_err": "Erro: {err}", "dmx_st_on": "A enviar {u} universo(s) para {d}:{p} · {n} pacotes", "gpu_texcodec_hap": "Este ficheiro é {codec} mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão com HAP/DXV (ex.: compilações shinchiro).", "gpu_texcodec_dxv": "Este ficheiro é {codec} (Resolume) mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão recente.", "gpu_title": "Placa gráfica", "gpu_gl": "A placa gráfica (ou o seu driver) não suporta o motor de 2 decks (OpenGL): transições suaves, PiPs compostos e o monitor do output usam o motor clássico. Detalhe: {err}", "gpu_dual": "O motor de 2 decks não arrancou nesta placa gráfica: este output usa o motor clássico (sem transições compostas). Detalhe: {err}", "gpu_hwdec": "A placa gráfica não descodifica vídeo {codec} por hardware: este vídeo é descodificado pelo processador (mais carga; pode travar em resoluções altas).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Selecionar todos", "ss_remove_sel": "Remover selecionados ({n})", "rta_bars": "Barras", "rta_mountain": "Montanha", "sc_hdr_in": "Inputs (itens da lista)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Silenciar (ligar/desligar)", "sc_in_loo": "Loop (ligar/desligar)", "sc_in_pip": "PiP ", "sc_out_onoff": "Ligar / desligar", "sc_out_stop": "Stop", "sc_out_mute": "Silenciar (ligar/desligar)", "sc_out_ndi": "NDI Output (ligar/desligar)", "sc_out_rec": "Gravação (iniciar/parar)", "sc_out_vcam": "Câmara virtual (ligar/desligar)", "view_details": "Detalhes", "view_thumbs": "Miniaturas", "view_icons": "Ícones", "ctx_on": "Ligado", "ctx_fade_ms": "Duração (s)", "ctx_pip_none": "Nenhum", "ctx_sched_time": "Hora (hh:mm:ss)",
         "btn_up": "▲ Subir",
         "btn_down": "▼ Descer",
         "col_pos": "#",
@@ -15947,7 +15966,7 @@ STR = {
         "btn_play": "Play",
         "btn_stop": "Stop",
         "btn_remove": "Remove",
-        "btn_clear": "Clear list", "btn_view": "View", "view_pp": "Preview/Program", "pp_hint": "Click: item to PREVIEW · CUT or double click: goes to PROGRAM · double click an output on the right: it becomes PROGRAM", "pp_cut_tip": "Puts the PREVIEW item on air on the PROGRAM output (with that output's transition)", "pp_program_is": "Program:", "pp_pick_tip": "The output that is on PROGRAM", "pp_on_lbl": "Turn on / off", "pp_name_tip": "The output's name (Enter to keep it)", "pp_small_name_tip": "Click: rename this output", "pp_items": "Items", "pp_items_tip": "", "pp_tab_all": "All", "pp_tab_tip": "Click: only this group's items · double click: rename · right click: the group's menu", "pp_outputs": "Other outputs", "pp_no_outputs": "No outputs: add an output", "pp_small_tip": "Double click: this output becomes PROGRAM", "pp_next_tip": "Next item of the PROGRAM's list", "wsrv_tip": "Web server: the app in a browser on another device (click to set it up)", "wsrv_title": "Web server", "wsrv_hint": "Control the app from a browser on the network (phone, tablet, another PC): outputs, the list and the full DMX window. The .local name is announced on the network with mDNS.", "wsrv_enable": "Turn the web server on", "wsrv_addr": "Address (mDNS)", "wsrv_addr_ex": "e.g. mmp.local:8080 or pc-name.local:8080", "wsrv_key": "Key (optional)", "wsrv_urls": "Open in a browser:", "wsrv_running": "Running · {n} connected now", "wsrv_stopped": "Off", "wsrv_no_mdns": "No mDNS: the zeroconf package is missing (pip install zeroconf). Use the IP address.", "wsrv_mdns_err": "mDNS failed: {err}", "wsrv_port_busy": "Port {port} is busy ({err})", "wsrv_apply": "Apply", "wsrv_open": "Open in the browser", "wsrv_on": "Turn on", "wsrv_off": "Turn off", "wsrv_items_hint": "Click = select · double-click = play", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Turns this output's LTC timecode on / off", "tc_edit_tip": "Timecode settings (device, channel, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: position in the list / total time of all the list items of this output", "tc_hint": "Sends LTC (SMPTE) timecode on one channel of a free audio device. The time is this output's list time: the items already played + the position in the current one (Σ).", "tc_dev": "Device", "about_deps_ok": "Every component is installed", "about_deps_missing": "Missing components: {n}", "about_deps_install": "Install", "about_deps_done": "Installation finished.", "about_deps_restart": "Restart the app to use the Python libraries just installed.", "about_deps_failed": "Could not install:", "about_hw": "This computer", "about_hw_wait": "checking…", "about_hw_copy": "Copy", "about_hw_again": "Check again", "tc_grid_hint": "As in Dante Controller: rows = each output's timecode, columns = the device's channels. Click a crossing to send that output's LTC to that channel (again: off). ♪ = channel already used by an output's sound.", "tc_grid_pick": "Pick a device", "tc_grid_corner": "LTC ↓   channel →", "tp_tip": "Test pattern on the screen (grid, colour bars; or diagonal motion). Esc or double click on the pattern turns it off", "tp_static": "Still pattern (grid + bars)", "tp_motion": "Diagonal motion pattern", "tp_sweep": "Diagonal line with trail (slow sweep)", "tp_bars": "Colour bars (full screen)", "tp_ramp": "Grey / red / green / blue ramps", "tp_checker": "Checkerboard", "tp_white": "White", "tp_grey": "Grey 50 %", "tp_black": "Black", "tp_red": "Red", "tp_green": "Green", "tp_blue": "Blue", "tp_off": "Off", "tp_no_screen": "Test pattern: pick a screen first", "tp_err": "Test pattern: {err}", "tc_dev_none": "(none)", "tc_route": "Audio output", "tc_route_btn": "Audio Options…", "tc_route_hint": "The timecode's device and channel are chosen in Audio Options › Hardware.", "tc_ch": "Channel", "tc_fps": "Frames per second", "tc_level": "Level (dBFS)", "tc_start": "Start timecode", "tc_only_play": "Only while the output is playing", "tc_auto": "Auto play", "cap_pv_grip_tip": "Drag to change the preview's height (or resize the window)", "stats_btn": "Statistics", "stats_tip": "Live figures over the output's picture (output window and composite screens): resolution, codec, decoding, fps, dropped / late frames, A/V sync, cache and the 2-deck engine's rate. Also shows in recordings / NDI while on", "cap_direct_mon": "Direct (raw) signal on the output · the device can be opened by one player only", "ctx_cap_direct": "Direct signal (raw, no processing)", "tc_auto_tip": "The timecode turns on by itself when the output starts playing and off when the output stops (it stays on while paused)", "tc_go": "Start", "tc_stop_b": "Stop", "tc_running": "Sending timecode.", "tc_stopped": "Timecode stopped.", "tc_in_use": "used by {o}", "tc_need": "sounddevice and numpy are needed (pip install sounddevice numpy).", "tc_no_dev": "Pick an audio device.", "tc_bad_ch": "This device has only {n} channels.", "dmx_tip": "DMX / Art-Net: lighting with the colours of this output's content", "dmx_hint": "Drag the fixtures over the output's picture (corner = resize, Delete = remove). The average colour of each cell goes to the lights as Art-Net.", "dmx_on": "Send Art-Net", "dmx_iface": "Network card", "dmx_if_all": "Automatic (all)", "dmx_dest": "Destination IP", "dmx_port": "Port", "dmx_master": "Master %", "dmx_full": "512-channel packets", "dmx_stop": "Output without picture", "dmx_stop_black": "Lights off", "dmx_stop_hold": "Keep the last colours", "dmx_fixtures": "Fixtures", "dmx_name": "Name", "dmx_univ": "Universe", "dmx_addr": "Address", "dmx_mode": "Mode", "dmx_cells": "Cells", "dmx_cols": "Columns", "dmx_rows": "Rows", "dmx_gain": "Gain %", "dmx_order": "Colour order", "dmx_pix": "Cell order", "dmx_fx_on": "Active", "dmx_m_rgb": "RGB (3 channels)", "dmx_m_rgbw": "RGBW (4 channels)", "dmx_m_drgb": "Dimmer + RGB (4 channels)", "dmx_m_drgbw": "Dimmer + RGBW (5 channels)", "dmx_m_rgba": "RGBA (amber, 4 channels)", "dmx_m_rgbl": "RGBL (lime, 4 channels)", "dmx_m_rgbma": "RGBMA (mint + amber, 5 channels)", "dmx_m_rgbwa": "RGBWA (white + amber, 5 channels)", "dmx_m_rgbwauv": "RGBWA+UV (6 channels)", "dmx_m_dim": "Intensity (1 channel)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 channels)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 channels)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 channels)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Focus", "dmx_rb_iris": "Iris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Pan/tilt speed", "dmx_rb_color": "Colour", "dmx_rb_cmy": "Picture colour (CMY) + dimmer", "dmx_rb_white": "White, dimmer = picture brightness", "dmx_p_lr": "Rows, left → right", "dmx_p_snake": "Rows, zig-zag", "dmx_p_tb": "Columns, top → bottom", "dmx_p_tb_snake": "Columns, zig-zag", "dmx_add": "＋ Add", "dmx_dup": "Duplicate", "dmx_del": "Remove", "dmx_none_sel": "Select or add a fixture.", "dmx_uses": "Uses {n} channels: from {u}.{a} to {eu}.{ec}", "dmx_st_off": "Art-Net off.", "dmx_st_nonp": "numpy is missing (pip install numpy).", "dmx_st_err": "Error: {err}", "dmx_st_on": "Sending {u} universe(s) to {d}:{p} · {n} packets", "gpu_texcodec_hap": "This file is {codec} but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a build with HAP/DXV (e.g. shinchiro builds).", "gpu_texcodec_dxv": "This file is {codec} (Resolume) but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a recent build.", "gpu_title": "Graphics card", "gpu_gl": "The graphics card (or its driver) does not support the 2-deck engine (OpenGL): smooth transitions, composed PiPs and the output monitor use the classic engine. Detail: {err}", "gpu_dual": "The 2-deck engine did not start on this graphics card: this output uses the classic engine (no composed transitions). Detail: {err}", "gpu_hwdec": "The graphics card cannot decode {codec} video in hardware: this video is decoded by the processor (more load; may stutter at high resolutions).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Select all", "ss_remove_sel": "Remove selected ({n})", "rta_bars": "Bars", "rta_mountain": "Mountain", "sc_hdr_in": "Inputs (list items)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Mute (on/off)", "sc_in_loo": "Loop (on/off)", "sc_in_pip": "PiP ", "sc_out_onoff": "Turn on / off", "sc_out_stop": "Stop", "sc_out_mute": "Mute (on/off)", "sc_out_ndi": "NDI Output (on/off)", "sc_out_rec": "Recording (start/stop)", "sc_out_vcam": "Virtual camera (on/off)", "view_details": "Details", "view_thumbs": "Thumbnails", "view_icons": "Icons", "ctx_on": "On", "ctx_fade_ms": "Duration (ms)", "ctx_pip_none": "None", "ctx_sched_time": "Time (hh:mm:ss)",
+        "btn_clear": "Clear list", "btn_view": "View", "view_pp": "Preview/Program", "pp_hint": "Click: item to PREVIEW · CUT or double click: goes to PROGRAM · double click an output on the right: it becomes PROGRAM", "pp_cut_tip": "Puts the PREVIEW item on air on the PROGRAM output (with that output's transition)", "pp_program_is": "Program:", "pp_pick_tip": "The output that is on PROGRAM", "pp_on_lbl": "Turn on / off", "pp_name_tip": "The output's name (Enter to keep it)", "pp_small_name_tip": "Click: rename this output", "pp_items": "Items", "pp_items_tip": "", "pp_tab_all": "All", "pp_tab_tip": "Click: only this group's items · double click: rename · right click: the group's menu", "pp_outputs": "Other outputs", "pp_no_outputs": "No outputs: add an output", "pp_small_tip": "Double click: this output becomes PROGRAM", "pp_next_tip": "Next item of the PROGRAM's list", "wsrv_tip": "Web server: the app in a browser on another device (click to set it up)", "wsrv_title": "Web server", "wsrv_hint": "Control the app from a browser on the network (phone, tablet, another PC): outputs, the list and the full DMX window. The .local name is announced on the network with mDNS.", "wsrv_enable": "Turn the web server on", "wsrv_addr": "Address (mDNS)", "wsrv_addr_ex": "e.g. mmp.local:8080 or pc-name.local:8080", "wsrv_key": "Key (optional)", "wsrv_urls": "Open in a browser:", "wsrv_running": "Running · {n} connected now", "wsrv_stopped": "Off", "wsrv_no_mdns": "No mDNS: the zeroconf package is missing (pip install zeroconf). Use the IP address.", "wsrv_mdns_err": "mDNS failed: {err}", "wsrv_port_busy": "Port {port} is busy ({err})", "wsrv_apply": "Apply", "wsrv_open": "Open in the browser", "wsrv_on": "Turn on", "wsrv_off": "Turn off", "wsrv_items_hint": "Click = select · double-click = play", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Turns this output's LTC timecode on / off", "tc_edit_tip": "Timecode settings (device, channel, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: position in the list / total time of all the list items of this output", "tc_hint": "Sends LTC (SMPTE) timecode on one channel of a free audio device. The time is this output's list time: the items already played + the position in the current one (Σ).", "tc_dev": "Device", "about_deps_ok": "Every component is installed", "about_deps_missing": "Missing components: {n}", "about_deps_install": "Install", "about_deps_done": "Installation finished.", "about_deps_restart": "Restart the app to use the Python libraries just installed.", "about_deps_failed": "Could not install:", "about_hw": "This computer", "about_hw_wait": "checking…", "about_hw_copy": "Copy", "about_hw_again": "Check again", "tc_grid_hint": "As in Dante Controller: rows = each output's timecode, columns = the device's channels. Click a crossing to send that output's LTC to that channel (again: off). ♪ = channel already used by an output's sound.", "tc_grid_pick": "Pick a device", "tc_grid_corner": "LTC ↓   channel →", "tp_tip": "Test pattern on the screen (grid, colour bars; or diagonal motion). Esc or double click on the pattern turns it off", "tp_static": "Still pattern (grid + bars)", "tp_motion": "Diagonal motion pattern", "tp_sweep": "Diagonal line with trail (slow sweep)", "tp_bars": "Colour bars (full screen)", "tp_ramp": "Grey / red / green / blue ramps", "tp_checker": "Checkerboard", "tp_white": "White", "tp_grey": "Grey 50 %", "tp_black": "Black", "tp_red": "Red", "tp_green": "Green", "tp_blue": "Blue", "tp_off": "Off", "tp_no_screen": "Test pattern: pick a screen first", "tp_err": "Test pattern: {err}", "tc_dev_none": "(none)", "tc_route": "Audio output", "tc_route_btn": "Audio Options…", "tc_route_hint": "The timecode's device and channel are chosen in Audio Options › Hardware.", "tc_ch": "Channel", "tc_fps": "Frames per second", "tc_level": "Level (dBFS)", "tc_start": "Start timecode", "tc_only_play": "Only while the output is playing", "tc_auto": "Auto play", "cap_pv_grip_tip": "Drag to change the preview's height (or resize the window)", "stats_btn": "Statistics", "stats_tip": "Live figures over the output's picture (output window and composite screens): resolution, codec, decoding, fps, dropped / late frames, A/V sync, cache and the 2-deck engine's rate. Also shows in recordings / NDI while on", "cap_direct_mon": "Direct (raw) signal on the output · the device can be opened by one player only", "ctx_cap_direct": "Direct signal (raw, no processing)", "tc_auto_tip": "The timecode turns on by itself when the output starts playing and off when the output stops (it stays on while paused)", "tc_go": "Start", "tc_stop_b": "Stop", "tc_running": "Sending timecode.", "tc_stopped": "Timecode stopped.", "tc_in_use": "used by {o}", "tc_need": "sounddevice and numpy are needed (pip install sounddevice numpy).", "tc_no_dev": "Pick an audio device.", "tc_bad_ch": "This device has only {n} channels.", "dmx_tip": "DMX / Art-Net: lighting with the colours of this output's content", "dmx_hint": "Drag the fixtures over the output's picture (corner = resize, Delete = remove). The average colour of each cell goes to the lights as Art-Net.", "dmx_on": "Send Art-Net", "dmx_iface": "Network card", "dmx_if_all": "Automatic (all)", "dmx_dest": "Destination IP", "dmx_port": "Port", "dmx_master": "Master %", "dmx_full": "512-channel packets", "dmx_stop": "Output without picture", "dmx_stop_black": "Lights off", "dmx_stop_hold": "Keep the last colours", "dmx_fixtures": "Fixtures", "dmx_name": "Name", "dmx_univ": "Universe", "dmx_addr": "Address", "dmx_mode": "Mode", "dmx_cells": "Cells", "dmx_cols": "Columns", "dmx_rows": "Rows", "dmx_gain": "Gain %", "dmx_order": "Colour order", "dmx_pix": "Cell order", "dmx_fx_on": "Active", "dmx_m_rgb": "RGB (3 channels)", "dmx_m_rgbw": "RGBW (4 channels)", "dmx_m_drgb": "Dimmer + RGB (4 channels)", "dmx_m_drgbw": "Dimmer + RGBW (5 channels)", "dmx_m_rgba": "RGBA (amber, 4 channels)", "dmx_m_rgbl": "RGBL (lime, 4 channels)", "dmx_m_rgbma": "RGBMA (mint + amber, 5 channels)", "dmx_m_rgbwa": "RGBWA (white + amber, 5 channels)", "dmx_m_rgbwauv": "RGBWA+UV (6 channels)", "dmx_m_dim": "Intensity (1 channel)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 channels)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 channels)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 channels)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Focus", "dmx_rb_iris": "Iris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Pan/tilt speed", "dmx_rb_color": "Colour", "dmx_rb_cmy": "Picture colour (CMY) + dimmer", "dmx_rb_white": "White, dimmer = picture brightness", "dmx_p_lr": "Rows, left → right", "dmx_p_snake": "Rows, zig-zag", "dmx_p_tb": "Columns, top → bottom", "dmx_p_tb_snake": "Columns, zig-zag", "dmx_add": "＋ Add", "dmx_dup": "Duplicate", "dmx_del": "Remove", "dmx_none_sel": "Select or add a fixture.", "dmx_uses": "Uses {n} channels: from {u}.{a} to {eu}.{ec}", "dmx_st_off": "Art-Net off.", "dmx_st_nonp": "numpy is missing (pip install numpy).", "dmx_st_err": "Error: {err}", "dmx_st_on": "Sending {u} universe(s) to {d}:{p} · {n} packets", "gpu_texcodec_hap": "This file is {codec} but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a build with HAP/DXV (e.g. shinchiro builds).", "gpu_texcodec_dxv": "This file is {codec} (Resolume) but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a recent build.", "gpu_title": "Graphics card", "gpu_gl": "The graphics card (or its driver) does not support the 2-deck engine (OpenGL): smooth transitions, composed PiPs and the output monitor use the classic engine. Detail: {err}", "gpu_dual": "The 2-deck engine did not start on this graphics card: this output uses the classic engine (no composed transitions). Detail: {err}", "gpu_hwdec": "The graphics card cannot decode {codec} video in hardware: this video is decoded by the processor (more load; may stutter at high resolutions).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Select all", "ss_remove_sel": "Remove selected ({n})", "rta_bars": "Bars", "rta_mountain": "Mountain", "sc_hdr_in": "Inputs (list items)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Mute (on/off)", "sc_in_loo": "Loop (on/off)", "sc_in_pip": "PiP ", "sc_out_onoff": "Turn on / off", "sc_out_stop": "Stop", "sc_out_mute": "Mute (on/off)", "sc_out_ndi": "NDI Output (on/off)", "sc_out_rec": "Recording (start/stop)", "sc_out_vcam": "Virtual camera (on/off)", "view_details": "Details", "view_thumbs": "Thumbnails", "view_icons": "Icons", "ctx_on": "On", "ctx_fade_ms": "Duration (s)", "ctx_pip_none": "None", "ctx_sched_time": "Time (hh:mm:ss)",
         "btn_up": "▲ Move up",
         "btn_down": "▼ Move down",
         "col_pos": "#",
@@ -16996,6 +17015,205 @@ STR["en"].update({
     "stream_bad": "That address does not look like a stream (e.g. https://…/index.m3u8, rtsp://…, srt://…)", "stream_added": "Stream added: {name}",
     # @@EN
 })
+
+# markers on the items' waveforms, the «Loop between markers» column, Triggers
+STR["pt"].update({
+    "col_mkloop": "Loop entre marcadores", "mk_add": "Adicionar marcador em {t}…", "mk_edit": "Editar o comentário do marcador {n}…",
+    "mk_del": "Remover o marcador {n}", "mk_go": "Ir para o marcador {n}", "mk_clear": "Remover todos os marcadores",
+    "mk_prompt": "Comentário do marcador (pode ficar vazio):", "mk_title": "Marcador", "mk_loop_off": "Sem loop",
+    "mk_loop_hint": "Sem marcadores: clica com o botão direito na waveform do item para os pôr.",
+    "mk_prev_tip": "Marcador anterior do item a tocar", "mk_next_tip": "Marcador seguinte do item a tocar",
+    "mk_loop_set": "Loop entre {a} e {b}", "mk_wf_tip": "Botão direito: marcadores", "mk_none": "Este item não tem marcadores.",
+    "btn_triggers": "Triggers",
+})
+STR["en"].update({
+    "col_mkloop": "Loop between markers", "mk_add": "Add a marker at {t}…", "mk_edit": "Edit marker {n}'s comment…",
+    "mk_del": "Remove marker {n}", "mk_go": "Go to marker {n}", "mk_clear": "Remove every marker",
+    "mk_prompt": "The marker's comment (may be empty):", "mk_title": "Marker", "mk_loop_off": "No loop",
+    "mk_loop_hint": "No markers: right-click the item's waveform to add them.",
+    "mk_prev_tip": "Previous marker of the playing item", "mk_next_tip": "Next marker of the playing item",
+    "mk_loop_set": "Loop between {a} and {b}", "mk_wf_tip": "Right click: markers", "mk_none": "This item has no markers.",
+    "btn_triggers": "Triggers",
+})
+
+
+def marks_clean(raw):
+    """An item's markers from a show file: [{"id": n, "t": seconds, "text": comment}] sorted by time (ids unique)."""
+    res, ids = [], set()
+    for m in raw if isinstance(raw, list) else []:
+        if not isinstance(m, dict):
+            continue
+        try:
+            t = max(0.0, float(m.get("t")))
+        except (TypeError, ValueError):
+            continue
+        try:
+            mid = int(m.get("id"))
+        except (TypeError, ValueError):
+            mid = 0
+        while mid <= 0 or mid in ids:
+            mid = max(ids | {0}) + 1
+        ids.add(mid)
+        res.append({"id": mid, "t": round(t, 3), "text": str(m.get("text") or "")[:200]})
+    res.sort(key=lambda m: m["t"])
+    return res
+
+
+def mkloop_clean(raw, marks):
+    """[id_a, id_b] of two of the item's markers (loop between them), or None."""
+    try:
+        a, b = int(raw[0]), int(raw[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    ids = {m["id"] for m in marks}
+    return [a, b] if a != b and a in ids and b in ids else None
+
+
+def mkloop_times(it):
+    """(start, end) in seconds of an item's «loop between markers», or None."""
+    marks = it.get("marks") or []
+    lp = mkloop_clean(it.get("mkloop"), marks)
+    if not lp:
+        return None
+    ts = sorted(m["t"] for m in marks if m["id"] in lp)
+    return (ts[0], ts[1]) if len(ts) == 2 and ts[1] - ts[0] > 0.05 else None
+
+# ==== Triggers (automations, vMix-like): WHEN <something> is in a STATE -> do an ACTION ===============================
+TRG_WHEN = ("time", "date", "interval", "start", "item", "output", "live", "trigger")
+TRG_STATES = {
+    "time": ("daily", "weekdays", "weekend", "mon", "tue", "wed", "thu", "fri", "sat", "sun"),
+    "date": ("once",),
+    "interval": ("always", "any_playing", "none_playing"),
+    "start": ("once",),
+    "item": ("playing", "stopped", "ended", "paused", "marker", "remaining"),
+    "output": ("on", "off", "playing", "stopped", "paused", "muted", "unmuted", "rec_on", "rec_off", "stream_on", "stream_off"),
+    "live": ("signal_on", "signal_off"),
+    "trigger": ("fired",),
+}
+TRG_ACTIONS = ("play_item", "stop_item", "preview_item", "out_play", "out_pause", "out_stop", "out_next", "out_prev",
+               "out_on", "out_off", "out_mute", "out_unmute", "out_volume", "out_seek", "rec_start", "rec_stop",
+               "stream_start", "stream_stop", "ndi_on", "ndi_off", "play_all", "pause_all", "stop_all", "blackout_on",
+               "blackout_off", "mv_on", "mv_off", "co_on", "co_off", "trigger_on", "trigger_off", "run", "http", "shortcut")
+TRG_ACT_REF = {"play_item": "item", "stop_item": "item", "preview_item": "item", "trigger_on": "trigger", "trigger_off": "trigger",
+               "shortcut": "shortcut"}
+TRG_ACT_VAL = {"out_volume": "0-100", "out_seek": "s", "run": "cmd", "http": "url"}
+for _a in TRG_ACTIONS:
+    if _a.startswith(("out_", "rec_", "stream_", "ndi_")):
+        TRG_ACT_REF.setdefault(_a, "output")
+TRG_TXT = {
+    "pt": {"title": "Triggers", "hint": "Automações: QUANDO alguma coisa está num ESTADO, faz uma AÇÃO (com atraso opcional). "
+           "Os triggers são guardados com o show; também podem ser guardados / carregados numa lista à parte.",
+           "c_on": "Ativo", "c_name": "Nome", "c_when": "Quando", "c_state": "Estado", "c_action": "Ação", "c_delay": "Atraso",
+           "c_last": "Último disparo", "add": "＋ Adicionar", "dup": "Duplicar", "del": "Remover", "test": "▶ Testar ação",
+           "save": "Guardar lista…", "load": "Carregar lista…", "close": "Fechar", "on": "Ativo", "name": "Nome",
+           "when": "Quando", "ref": "Qual", "state": "Estado", "value": "Valor", "action": "Ação", "aref": "Alvo",
+           "aval": "Valor", "delay": "Atraso (s)", "once": "Só dispara uma vez (depois desativa-se)", "none_sel": "Adiciona ou escolhe um trigger.",
+           "load_merge": "Juntar aos triggers atuais? (Não = substituir)", "loaded": "{n} trigger(s) carregado(s).",
+           "bad_file": "Este ficheiro não é uma lista de triggers.", "v_time": "hh:mm:ss", "v_date": "aaaa-mm-dd hh:mm:ss",
+           "v_interval": "segundos", "v_marker": "nº do marcador", "v_remaining": "segundos", "v_0-100": "0-100 %",
+           "v_s": "segundos", "v_cmd": "comando / programa", "v_url": "http://…",
+           "w_time": "Hora do dia", "w_date": "Data e hora", "w_interval": "A cada N segundos", "w_start": "Arranque da app",
+           "w_item": "Item", "w_output": "Output", "w_live": "Input em direto", "w_trigger": "Outro trigger",
+           "s_daily": "todos os dias", "s_weekdays": "dias úteis", "s_weekend": "fim de semana", "s_mon": "segunda", "s_tue": "terça",
+           "s_wed": "quarta", "s_thu": "quinta", "s_fri": "sexta", "s_sat": "sábado", "s_sun": "domingo", "s_once": "uma vez",
+           "s_always": "sempre", "s_any_playing": "se algum output estiver a reproduzir", "s_none_playing": "se nenhum output estiver a reproduzir",
+           "s_playing": "começa a reproduzir", "s_stopped": "parou", "s_ended": "chegou ao fim", "s_paused": "em pausa",
+           "s_marker": "chega ao marcador", "s_remaining": "faltam N segundos", "s_on": "ligado", "s_off": "desligado",
+           "s_muted": "silenciado (verdadeiro)", "s_unmuted": "silenciado (falso)", "s_rec_on": "a gravar", "s_rec_off": "gravação parada",
+           "s_stream_on": "Live Stream no ar", "s_stream_off": "Live Stream parado", "s_signal_on": "com sinal", "s_signal_off": "sem sinal",
+           "s_fired": "disparou",
+           "a_play_item": "Reproduzir item", "a_stop_item": "Parar item", "a_preview_item": "Item no preview",
+           "a_out_play": "Reproduzir / continuar output", "a_out_pause": "Pausar output", "a_out_stop": "Parar output",
+           "a_out_next": "Próximo item do output", "a_out_prev": "Item anterior do output", "a_out_on": "Ligar output",
+           "a_out_off": "Desligar output", "a_out_mute": "Silenciar output", "a_out_unmute": "Tirar o silêncio do output",
+           "a_out_volume": "Volume do output", "a_out_seek": "Ir para o tempo (output)", "a_rec_start": "Iniciar gravação",
+           "a_rec_stop": "Parar gravação", "a_stream_start": "Iniciar Live Stream (Start All)", "a_stream_stop": "Parar Live Stream",
+           "a_ndi_on": "Ligar NDI Output", "a_ndi_off": "Desligar NDI Output", "a_play_all": "Reproduzir todos",
+           "a_pause_all": "Pausar / continuar todos", "a_stop_all": "Parar todos", "a_blackout_on": "Blackout ligado",
+           "a_blackout_off": "Blackout desligado", "a_mv_on": "Ligar Multiview", "a_mv_off": "Desligar Multiview",
+           "a_co_on": "Ligar Output Composto", "a_co_off": "Desligar Output Composto", "a_trigger_on": "Ativar trigger",
+           "a_trigger_off": "Desativar trigger", "a_run": "Executar programa / comando", "a_http": "Pedido HTTP (URL)",
+           "a_shortcut": "Ação de atalho", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» falhou: {e}"},
+    "en": {"title": "Triggers", "hint": "Automations: WHEN something is in a STATE, do an ACTION (with an optional delay). "
+           "Triggers are saved with the show; they can also be saved / loaded as a list of their own.",
+           "c_on": "On", "c_name": "Name", "c_when": "When", "c_state": "State", "c_action": "Action", "c_delay": "Delay",
+           "c_last": "Last fired", "add": "＋ Add", "dup": "Duplicate", "del": "Remove", "test": "▶ Test action",
+           "save": "Save list…", "load": "Load list…", "close": "Close", "on": "On", "name": "Name",
+           "when": "When", "ref": "Which", "state": "State", "value": "Value", "action": "Action", "aref": "Target",
+           "aval": "Value", "delay": "Delay (s)", "once": "Fires only once (then turns itself off)", "none_sel": "Add or pick a trigger.",
+           "load_merge": "Add to the current triggers? (No = replace them)", "loaded": "{n} trigger(s) loaded.",
+           "bad_file": "This file is not a list of triggers.", "v_time": "hh:mm:ss", "v_date": "yyyy-mm-dd hh:mm:ss",
+           "v_interval": "seconds", "v_marker": "marker number", "v_remaining": "seconds", "v_0-100": "0-100 %",
+           "v_s": "seconds", "v_cmd": "command / program", "v_url": "http://…",
+           "w_time": "Time of day", "w_date": "Date and time", "w_interval": "Every N seconds", "w_start": "App start",
+           "w_item": "Item", "w_output": "Output", "w_live": "Live input", "w_trigger": "Another trigger",
+           "s_daily": "every day", "s_weekdays": "weekdays", "s_weekend": "weekend", "s_mon": "Monday", "s_tue": "Tuesday",
+           "s_wed": "Wednesday", "s_thu": "Thursday", "s_fri": "Friday", "s_sat": "Saturday", "s_sun": "Sunday", "s_once": "once",
+           "s_always": "always", "s_any_playing": "if any output is playing", "s_none_playing": "if no output is playing",
+           "s_playing": "starts playing", "s_stopped": "stopped", "s_ended": "reached its end", "s_paused": "paused",
+           "s_marker": "reaches the marker", "s_remaining": "N seconds left", "s_on": "on", "s_off": "off",
+           "s_muted": "muted (true)", "s_unmuted": "muted (false)", "s_rec_on": "recording", "s_rec_off": "recording stopped",
+           "s_stream_on": "Live Stream on air", "s_stream_off": "Live Stream stopped", "s_signal_on": "has signal", "s_signal_off": "no signal",
+           "s_fired": "fired",
+           "a_play_item": "Play item", "a_stop_item": "Stop item", "a_preview_item": "Item to preview",
+           "a_out_play": "Play / resume output", "a_out_pause": "Pause output", "a_out_stop": "Stop output",
+           "a_out_next": "Output's next item", "a_out_prev": "Output's previous item", "a_out_on": "Turn output on",
+           "a_out_off": "Turn output off", "a_out_mute": "Mute output", "a_out_unmute": "Unmute output",
+           "a_out_volume": "Output volume", "a_out_seek": "Go to time (output)", "a_rec_start": "Start recording",
+           "a_rec_stop": "Stop recording", "a_stream_start": "Start Live Stream (Start All)", "a_stream_stop": "Stop Live Stream",
+           "a_ndi_on": "NDI Output on", "a_ndi_off": "NDI Output off", "a_play_all": "Play all",
+           "a_pause_all": "Pause / resume all", "a_stop_all": "Stop all", "a_blackout_on": "Blackout on",
+           "a_blackout_off": "Blackout off", "a_mv_on": "Multiview on", "a_mv_off": "Multiview off",
+           "a_co_on": "Composite Output on", "a_co_off": "Composite Output off", "a_trigger_on": "Turn a trigger on",
+           "a_trigger_off": "Turn a trigger off", "a_run": "Run program / command", "a_http": "HTTP request (URL)",
+           "a_shortcut": "Shortcut action", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» failed: {e}"},
+}
+
+
+def trg_clean(raw, used=None):
+    """One trigger from a show / list file (anything missing gets its default)."""
+    used = used if used is not None else set()
+    r = raw if isinstance(raw, dict) else {}
+    try:
+        tid = int(r.get("id"))
+    except (TypeError, ValueError):
+        tid = 0
+    while tid <= 0 or tid in used:
+        tid = max(used | {0}) + 1
+    used.add(tid)
+    when = r.get("when") if r.get("when") in TRG_WHEN else "time"
+    state = r.get("state") if r.get("state") in TRG_STATES[when] else TRG_STATES[when][0]
+    action = r.get("action") if r.get("action") in TRG_ACTIONS else "play_item"
+    try:
+        delay = max(0.0, min(86400.0, float(r.get("delay") or 0)))
+    except (TypeError, ValueError):
+        delay = 0.0
+    return {"id": tid, "on": r.get("on", True) is not False, "name": str(r.get("name") or "")[:80], "when": when,
+            "ref": str(r.get("ref") or "")[:80], "state": state, "value": str(r.get("value") or "")[:200], "action": action,
+            "aref": str(r.get("aref") or "")[:80], "aval": str(r.get("aval") or "")[:500], "delay": delay, "once": bool(r.get("once"))}
+
+
+def trg_list_clean(raw):
+    used = set()
+    return [trg_clean(x, used) for x in (raw if isinstance(raw, list) else []) if isinstance(x, dict)][:500]
+
+
+def trg_parse_time(text):
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*", str(text or ""))
+    if not m:
+        return None
+    h, mi, se = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    return h * 3600 + mi * 60 + se if h < 24 and mi < 60 and se < 60 else None
+
+
+def trg_parse_date(text):
+    for fmt_ in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M"):
+        try:
+            return time.mktime(time.strptime(str(text or "").strip(), fmt_))
+        except ValueError:
+            pass
+    return None
+
 
 def load_config():
     try:
@@ -19404,7 +19622,7 @@ class LtcGen:
 # «/dmx?o=N» = the DMX / Art-Net window of output N (the output's picture, fixtures dragged over it, every setting). The pages use
 # the control API (/api/state, /api/<command>) and /web/... for the DMX and the output's picture. The host name (mmp.local) is
 # announced on the network with mDNS (zeroconf) when that library is installed.
-WEB_DEFAULT = {"on": False, "addr": "mmp.local:8080", "key": ""}
+WEB_DEFAULT = {"on": False, "addr": "mmp.local:8080", "key": "", "iface": ""}   # iface: the network card's IPv4 ("" = all)
 
 
 def web_cfg_clean(raw):
@@ -19415,6 +19633,8 @@ def web_cfg_clean(raw):
             c["addr"] = raw["addr"].strip()[:80]
         if isinstance(raw.get("key"), str):
             c["key"] = raw["key"].strip()[:64]
+        if isinstance(raw.get("iface"), str) and re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", raw["iface"].strip()):
+            c["iface"] = raw["iface"].strip()
     return c
 
 
@@ -19530,10 +19750,11 @@ class _WebHandler(http.server.BaseHTTPRequestHandler):
 
 
 class WebServer:
-    def __init__(self, app, port, key, host):
-        self.httpd = _ThreadingHTTP(("0.0.0.0", port), _WebHandler)
+    def __init__(self, app, port, key, host, iface=""):
+        # iface: listen (and announce the .local name) only on that network card; "" = every card
+        self.httpd = _ThreadingHTTP((iface or "0.0.0.0", port), _WebHandler)
         self.httpd.app, self.httpd.key, self.httpd.seen = app, key, {}
-        self.port, self.host, self.zc, self.zc_err = port, host, None, ""
+        self.port, self.host, self.zc, self.zc_err, self.iface = port, host, None, "", iface
         threading.Thread(target=self.httpd.serve_forever, daemon=True, name="web").start()
         threading.Thread(target=self._mdns, daemon=True, name="web-mdns").start()
 
@@ -19545,10 +19766,11 @@ class WebServer:
             self.zc_err = "zeroconf"
             return
         try:
-            ips = [socket.inet_aton(ip) for ip, _l, _m in local_ipv4() if not ip.startswith("127.") and not ip.startswith("169.254.")]
+            ips = [socket.inet_aton(ip) for ip, _l, _m in local_ipv4() if not ip.startswith("127.") and not ip.startswith("169.254.")
+                   and (not self.iface or ip == self.iface)]
             info = ServiceInfo("_http._tcp.local.", f"Multi-Monitor Player {self.host}._http._tcp.local.", addresses=ips,
                                port=self.port, properties={"path": "/"}, server=f"{self.host}.local.")
-            zc = Zeroconf()
+            zc = Zeroconf(interfaces=[self.iface]) if self.iface else Zeroconf()
             zc.register_service(info, allow_name_change=True)
             self.zc, self._zinfo = zc, info
             diag_log(f"web: {self.host}.local announced (mDNS) on {len(ips)} address(es)")
@@ -20744,14 +20966,54 @@ class FitLabel(ttk.Label):
             pass
 
 
+RULER_STEPS = (0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200)
+
+
+def ruler_txt(t, step):
+    t = max(0.0, t)
+    if t >= 3600:
+        return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{int(t % 60):02d}"
+    if step < 1:
+        return f"{int(t // 60):02d}:{t % 60:04.1f}"
+    return f"{int(t // 60):02d}:{int(round(t) % 60):02d}"
+
+
+def draw_time_ruler(cv, x0, x1, y, lo, hi, color, font, tag="ruler", h=14):
+    """A minutes:seconds ruler on a canvas, from x0 to x1 for the times lo..hi (s): a labelled tick every «nice» step that
+    leaves ~70 px per label, 4 short ticks between them, the base line at the top (y)."""
+    span = hi - lo
+    if span <= 0 or x1 - x0 < 20:
+        return
+    px = (x1 - x0) / span
+    step = next((st for st in RULER_STEPS if st * px >= 70), RULER_STEPS[-1])
+    sub = step / 5.0
+    cv.create_line(x0, y, x1, y, fill=color, tags=tag)
+    k = int(lo // sub)
+    while True:
+        t = k * sub
+        k += 1
+        if t < lo - 1e-6:
+            continue
+        if t > hi + 1e-6:
+            break
+        x = x0 + (t - lo) * px
+        major = abs(t / step - round(t / step)) < 1e-6
+        cv.create_line(x, y, x, y + (6 if major else 3), fill=color, tags=tag)
+        if major and x + 2 < x1 - 18:
+            cv.create_text(x + 2, y + 5, text=ruler_txt(t, step), anchor="nw", fill=color, font=font, tags=tag)
+
+
 class Timeline(tk.Canvas):
     PAD = 12
-    def __init__(self, parent, on_seek, on_marker, app, show_markers=True, windowed=False):
+    RULER_H = 16
+    def __init__(self, parent, on_seek, on_marker, app, show_markers=True, windowed=False, ruler=False):
         self.app = app
         self.show_markers = show_markers
         self.windowed = windowed        # True: the bar spans IN..OUT only (outputs), not the whole file
+        self.ruler = ruler              # True: a minutes:seconds ruler under the waveform (outputs)
+        self.marks = []                 # the item's markers [(t, text)]: drawn on the waveform (outputs)
         theme = THEMES[self.app.theme_name]
-        super().__init__(parent, height=48, bg=theme["PANEL"], highlightthickness=0, cursor="hand2")
+        super().__init__(parent, height=48 + (self.RULER_H if ruler else 0), bg=theme["PANEL"], highlightthickness=0, cursor="hand2")
         self.on_seek, self.on_marker = on_seek, on_marker
         self.dur, self.pos, self.t_in, self.t_out = 0.0, 0.0, 0.0, None
         self._drag = None
@@ -20776,7 +21038,8 @@ class Timeline(tk.Canvas):
             self.t_in = t_in
         if t_out is not _KEEP:
             self.t_out = t_out
-        key = (round(self.dur, 2), int(self._x(self.pos)), self.t_in, self.t_out, self._width(), self.app.theme_name, id(self.wave))
+        key = (round(self.dur, 2), int(self._x(self.pos)), self.t_in, self.t_out, self._width(), self.app.theme_name, id(self.wave),
+               tuple(self.marks))
         if key == self.__dict__.get("_rkey"):
             return                                      # same picture: no redraw
         self.redraw()
@@ -20824,6 +21087,15 @@ class Timeline(tk.Canvas):
             self.create_rectangle(self.PAD, ty - 3, w - self.PAD, ty + 3, fill=theme["LINE"], outline="")
         if self.dur <= 0:
             return
+        if self.ruler:
+            lo, hi = self._range()
+            draw_time_ruler(self, self.PAD, w - self.PAD, h + 1, lo, hi, theme["MUTED"], (UI_FONT, 7))
+        lo, hi = self._range()
+        for mt, _txt in self.marks:                     # the item's markers (comments: tooltip of the item's waveform)
+            if lo - 0.01 <= mt <= hi + 0.01:
+                xm = self._x(mt)
+                self.create_line(xm, 6, xm, h - 2, fill=theme["ORANGE"], width=1, dash=(3, 2))
+                self.create_polygon(xm, 2, xm + 7, 5, xm, 8, fill=theme["ORANGE"], outline="")
         if self.show_markers:
             xi = self._x(self.t_in)
             xo = self._x(self.t_out if self.t_out else self.dur)
@@ -25220,6 +25492,637 @@ class App:
                 it["pip"] = int(n)
                 self._refresh_row(it)
         self._schedule_fade_sync()
+
+    # ==== Triggers: the engine (every ~0.2 s), the actions and the window =============================================
+    def _tg(self, key, **kw):
+        txt = TRG_TXT.get(self.lang, TRG_TXT["en"]).get(key) or TRG_TXT["en"].get(key, key)
+        return txt.format(**kw) if kw else txt
+
+    def _trg_list(self):
+        return self.__dict__.setdefault("triggers", [])
+
+    def _trg_item(self, uid):
+        return next((x for x in self.items if not x.get("is_group") and str(x.get("uid") or "") == str(uid)), None) if uid else None
+
+    def _trg_out(self, num):
+        return next((o for o in self.outs if str(o.num) == str(num)), None)
+
+    def _trg_out_on(self, out):
+        return (out.m is not None and not getattr(out, "_hidden", False) and not out._headless) or \
+            (out.sw is not None and out.m is None and getattr(out, "_split_win", False))
+
+    def _trg_item_state(self, it):
+        """(playing, paused, pos, dur) of an item on the outputs (the first output that has it)."""
+        for o in self.outs:
+            if o.m is not None and self._cur_item(o) is it:
+                paused = bool(self._prop(o, "pause", False))
+                pos = float(self._prop(o, "time_pos", 0) or 0.0)
+                dur = float(it.get("out") or self._prop(o, "duration", 0) or it.get("dur") or 0.0)
+                eof = bool(self._prop(o, "eof_reached", False))
+                return (not paused and not eof), paused, pos, dur
+        return False, False, None, None
+
+    def _trg_conds(self, tr, now):
+        """The trigger's condition now (True / False) for the edge-based kinds; None when it has no edge state."""
+        w, st = tr["when"], tr["state"]
+        if w == "item":
+            it = self._trg_item(tr["ref"])
+            if it is None:
+                return False
+            playing, paused, pos, dur = self._trg_item_state(it)
+            mem = tr.setdefault("_mem", {})
+            ppos, pdur, was = mem.get("pos"), mem.get("dur"), mem.get("playing", False)
+            mem["pos"], mem["dur"], mem["playing"] = pos, dur, playing
+            if st == "playing":
+                return playing
+            if st == "paused":
+                return paused
+            if st == "stopped":
+                return not playing and not paused
+            if st == "ended":                           # it stopped playing right after being near its end
+                return bool(was and not playing and not paused and ppos is not None and pdur and ppos >= pdur - 1.5)
+            if st == "marker":
+                try:
+                    k = int(float(tr["value"])) - 1
+                    mt = (it.get("marks") or [])[k]["t"]
+                except (ValueError, IndexError, KeyError, TypeError):
+                    return False
+                return bool(playing and pos is not None and ppos is not None and ppos < mt <= pos and pos - ppos < 2.0)
+            if st == "remaining":
+                try:
+                    n = float(tr["value"])
+                except ValueError:
+                    return False
+                return bool(playing and pos is not None and dur and (dur - pos) <= n)
+            return False
+        if w == "output":
+            o = self._trg_out(tr["ref"])
+            if o is None:
+                return False
+            playing = o.m is not None and o.index >= 0 and not bool(self._prop(o, "pause", False)) \
+                and not bool(self._prop(o, "eof_reached", False))
+            paused = o.m is not None and o.index >= 0 and bool(self._prop(o, "pause", False))
+            muted = bool(getattr(o, "out_mute", None) and o.out_mute.get())
+            rec = getattr(o, "_rec", None) is not None
+            stream = self._rtmp_out_live(o)
+            return {"on": self._trg_out_on(o), "off": not self._trg_out_on(o), "playing": playing, "paused": paused,
+                    "stopped": not playing and not paused, "muted": muted, "unmuted": not muted, "rec_on": rec, "rec_off": not rec,
+                    "stream_on": stream, "stream_off": not stream}.get(st, False)
+        if w == "live":
+            it = self._trg_item(tr["ref"])
+            ls = self._rtmp.get(it["id"]) if it is not None else None
+            live = ls is not None and getattr(ls, "state", "") == "live"
+            return live if st == "signal_on" else (it is not None and not live)
+        return None
+
+    def _trg_tick(self):
+        trs = self._trg_list()
+        now = time.time()
+        prev = self.__dict__.get("_trg_t") or now
+        self._trg_t = now
+        if not trs:
+            return
+        lt_prev, lt_now = time.localtime(prev), time.localtime(now)
+        sod = lambda lt: lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec
+        for tr in list(trs):
+            if not tr.get("on"):
+                tr.pop("_last_c", None)
+                tr.pop("_next", None)
+                continue
+            w, st = tr["when"], tr["state"]
+            fire = False
+            try:
+                if w == "time":
+                    tgt = trg_parse_time(tr["value"])
+                    a, b = sod(lt_prev), sod(lt_now)
+                    crossed = tgt is not None and ((a < tgt <= b) if b >= a else (tgt > a or tgt <= b))
+                    wd = lt_now.tm_wday
+                    day_ok = {"daily": True, "weekdays": wd < 5, "weekend": wd >= 5}.get(st, st == TRG_STATES["time"][3 + wd])
+                    fire = crossed and day_ok
+                elif w == "date":
+                    ts = trg_parse_date(tr["value"])
+                    fire = ts is not None and prev < ts <= now
+                elif w == "interval":
+                    try:
+                        n = max(0.5, float(tr["value"]))
+                    except ValueError:
+                        n = 0
+                    if n:
+                        nxt = tr.get("_next")
+                        if nxt is None or nxt - now > n:
+                            tr["_next"] = now + n
+                        elif now >= nxt:
+                            tr["_next"] = nxt + n if now - nxt < n else now + n
+                            busy = any(o.m is not None and o.index >= 0 and not bool(self._prop(o, "pause", False)) for o in self.outs)
+                            fire = {"always": True, "any_playing": busy, "none_playing": not busy}.get(st, True)
+                else:
+                    c = self._trg_conds(tr, now)
+                    if c is not None:
+                        last = tr.get("_last_c")
+                        tr["_last_c"] = bool(c)
+                        fire = bool(c) and last is False     # (the first look only learns the state: no firing at load)
+            except Exception as exc:
+                diag_log(f"trigger {tr.get('name') or tr['id']}: {exc}")
+                fire = False
+            if fire:
+                self._trg_fire(tr)
+
+    def _trg_fire(self, tr, test=False):
+        """Runs the trigger's action (after its delay). «Fires only once» turns it off; other triggers that wait for this one
+        («Another trigger» → fired) follow."""
+        tr["_fired_at"] = time.time()
+        if tr.get("once") and not test:
+            tr["on"] = False
+        delay = float(tr.get("delay") or 0)
+        if delay > 0 and not test:
+            self.root.after(int(delay * 1000), lambda: self._trg_do(tr))
+        else:
+            self._trg_do(tr)
+        if not test:
+            for other in self._trg_list():
+                if other is not tr and other.get("on") and other["when"] == "trigger" and str(other["ref"]) == str(tr["id"]):
+                    self.root.after(1, lambda o=other: self._trg_fire(o))
+        self._trg_win_refresh()
+
+    def _trg_do(self, tr):
+        a, ref, val = tr["action"], tr["aref"], tr["aval"]
+        name = tr.get("name") or self._trg_desc(tr)
+        diag_log(f"trigger «{name}» -> {a} {ref} {val}".strip())
+        try:
+            o = self._trg_out(ref) if TRG_ACT_REF.get(a) == "output" else None
+            it = self._trg_item(ref) if TRG_ACT_REF.get(a) == "item" else None
+            if TRG_ACT_REF.get(a) == "output" and o is None:
+                raise ValueError("output?")
+            if TRG_ACT_REF.get(a) == "item" and it is None:
+                raise ValueError("item?")
+            if a == "play_item":
+                self.play_index(self._find(it["id"]))
+            elif a == "stop_item":
+                for x in self.outs:
+                    if self._cur_item(x) is it:
+                        self.stop(x)
+            elif a == "preview_item":
+                self.sel, self.anchor = [it["id"]], it["id"]
+                self._selection_changed()
+            elif a == "out_play":
+                if o.m is not None and o.index >= 0 and self._prop(o, "pause", False):
+                    o.m.pause = False
+                elif not (o.m is not None and o.index >= 0):
+                    self.toggle_pause(o)
+            elif a == "out_pause":
+                if o.m is not None and o.index >= 0:
+                    o.m.pause = True
+            elif a == "out_stop":
+                self.stop(o)
+            elif a in ("out_next", "out_prev"):
+                self.step(o, 1 if a == "out_next" else -1)
+            elif a in ("out_on", "out_off"):
+                if self._trg_out_on(o) != (a == "out_on"):
+                    self.toggle_output(o)
+            elif a in ("out_mute", "out_unmute"):
+                o.out_mute.set(a == "out_mute")
+                self._toggle_output_mute(o)
+            elif a == "out_volume":
+                o.vol.set(max(0.0, min(100.0, float(val.replace(",", ".").replace("%", "") or 0))))
+            elif a == "out_seek":
+                self._out_tl_seek(o, max(0.0, float(val.replace(",", ".") or 0)), True)
+            elif a == "rec_start":
+                if getattr(o, "_rec", None) is None:
+                    err = self._rec_start(o, rec_settings_clean(self.cfg.get("rec")))
+                    if err:
+                        raise RuntimeError(err)
+            elif a == "rec_stop":
+                if getattr(o, "_rec", None) is not None:
+                    self._rec_stop(o)
+            elif a == "stream_start":
+                tabs = o.rtmp_cfgs
+                for k in range(RTMP_TABS):
+                    if tabs[k].get("in_all", True) and rtmp_target(dict(tabs[k], kind=STREAM_KINDS[k])) and not self._rtmp_out_live(o, k):
+                        self._rtmp_out_start(o, k)
+            elif a == "stream_stop":
+                self._rtmp_out_stop(o)
+            elif a in ("ndi_on", "ndi_off"):
+                on = o.ndi_sender is not None
+                if on != (a == "ndi_on"):
+                    (self._ndi_out_stop if on else self._ndi_out_start)(o)
+                    try:
+                        o.ndi_var.set(a == "ndi_on")
+                    except Exception:
+                        pass
+            elif a == "play_all":
+                self.play_all()
+            elif a == "pause_all":
+                self.toggle_pause_all()
+            elif a == "stop_all":
+                self.stop_all()
+            elif a in ("blackout_on", "blackout_off"):
+                if bool(self.blackout.get()) != (a == "blackout_on"):
+                    self.blackout.set(a == "blackout_on")
+                    self.toggle_blackout()
+            elif a in ("mv_on", "mv_off"):
+                if bool(self._mvs()["on"]) != (a == "mv_on"):
+                    self.toggle_multiview()
+            elif a in ("co_on", "co_off"):
+                if bool(self._co_state()["on"]) != (a == "co_on"):
+                    self.toggle_composite()
+            elif a in ("trigger_on", "trigger_off"):
+                for t2 in self._trg_list():
+                    if str(t2["id"]) == str(ref):
+                        t2["on"] = a == "trigger_on"
+            elif a == "run":
+                if val.strip():
+                    subprocess.Popen(val, shell=True, **({"creationflags": 0x08000000} if IS_WIN else {}))
+            elif a == "http":
+                if val.strip():
+                    def get(u=val.strip()):
+                        try:
+                            urllib.request.urlopen(u, timeout=10).read(1024)
+                        except Exception as exc:
+                            diag_log(f"trigger «{name}»: HTTP {u} failed ({exc})")
+                    threading.Thread(target=get, daemon=True).start()
+            elif a == "shortcut":
+                fn = self._sc_fn(ref) if ref else None
+                if fn is None:
+                    raise ValueError("shortcut?")
+                fn()
+            self._status_raw(self._tg("fired", n=name, a=self._tg("a_" + a)))
+        except Exception as exc:
+            diag_log(f"trigger «{name}» failed: {exc}")
+            self._status_raw(self._tg("err", n=name, e=str(exc)[:80]))
+        self._trg_win_refresh()
+
+    # ---- names shown in the window
+    def _trg_ref_options(self, kind):
+        """[(value, label)] of what a «Which» / «Target» box offers for this kind."""
+        if kind in ("item", "live"):
+            res = []
+            for k, it in enumerate(self.items):
+                if it.get("is_group") or (kind == "live" and not is_live(it)):
+                    continue
+                if not it.get("uid"):
+                    it["uid"] = os.urandom(5).hex()
+                res.append((it["uid"], f"{k + 1}. {it.get('name') or os.path.basename(str(it.get('path') or ''))}"))
+            return res
+        if kind == "output":
+            return [(str(o.num), o.name) for o in self.outs]
+        if kind == "trigger":
+            return [(str(t["id"]), f"#{t['id']} {t.get('name') or self._trg_desc(t)}") for t in self._trg_list()]
+        if kind == "shortcut":
+            return [(a, self.t("sc_a_" + a)) for a in SC_ACTIONS]
+        return []
+
+    def _trg_ref_label(self, kind, ref):
+        return next((lab for v, lab in self._trg_ref_options(kind) if v == str(ref)), str(ref) if ref else "—")
+
+    def _trg_desc(self, tr):
+        w = tr["when"]
+        if w == "output":
+            what = self._trg_ref_label(w, tr["ref"])
+        elif w in ("item", "live", "trigger"):
+            what = self._tg("w_" + w) + " " + self._trg_ref_label(w, tr["ref"])
+        else:
+            what = self._tg("w_" + w) + (f" {tr['value']}" if tr["value"] and w != "start" else "")
+        return what
+
+    def _trg_state_txt(self, tr):
+        st = self._tg("s_" + tr["state"])
+        if tr["when"] == "item" and tr["state"] in ("marker", "remaining") and tr["value"]:
+            st += f" {tr['value']}"
+        return st
+
+    def _trg_action_txt(self, tr):
+        a = tr["action"]
+        txt = self._tg("a_" + a)
+        k = TRG_ACT_REF.get(a)
+        if k:
+            txt += " · " + self._trg_ref_label(k, tr["aref"])
+        if a in TRG_ACT_VAL and tr["aval"]:
+            txt += f" · {tr['aval'][:40]}"
+        return txt
+
+    def _trg_win_refresh(self):
+        fn = self.__dict__.get("_trg_refresh_fn")
+        if fn is not None:
+            try:
+                fn()
+            except tk.TclError:
+                self._trg_refresh_fn = None
+
+    def open_triggers(self):
+        old = self.__dict__.get("_trg_win")
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                return
+        except tk.TclError:
+            pass
+        theme = THEMES[self.theme_name]
+        w = tk.Toplevel(self.root)
+        self._trg_win = w
+        w.title(self._tg("title"))
+        w.configure(bg=theme["BG"])
+        w.geometry("1220x660")
+        w.minsize(980, 540)
+        b = ttk.Frame(w, padding=10)
+        b.pack(fill="both", expand=True)
+        ttk.Label(b, text=self._tg("hint"), style="Hint.TLabel", wraplength=1000, justify="left").pack(anchor="w", pady=(0, 8))
+        top = ttk.Frame(b)
+        top.pack(fill="both", expand=True)
+        cols = ("on", "name", "when", "state", "action", "delay", "last")
+        tv = ttk.Treeview(top, columns=cols, show="headings", selectmode="browse", height=10)
+        for c, wd in zip(cols, (60, 150, 230, 170, 290, 70, 110)):
+            tv.heading(c, text=self._tg("c_" + c))
+            tv.column(c, width=wd, anchor="center" if c in ("on", "delay", "last") else "w", stretch=c in ("when", "action"))
+        sb = ttk.Scrollbar(top, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        btns = ttk.Frame(b)
+        btns.pack(fill="x", pady=(6, 6))
+        ed = ttk.LabelFrame(b, text="", padding=8)
+        ed.pack(fill="x")
+        sel = {"id": None}
+        trs = self._trg_list()
+
+        def cur():
+            return next((t for t in trs if t["id"] == sel["id"]), None)
+
+        def refresh():
+            ids = []
+            for t in trs:
+                iid = str(t["id"])
+                ids.append(iid)
+                last = time.strftime("%H:%M:%S", time.localtime(t["_fired_at"])) if t.get("_fired_at") else ""
+                vals = ("☑" if t.get("on") else "☐", t.get("name") or "", self._trg_desc(t), self._trg_state_txt(t),
+                        self._trg_action_txt(t), f"{t['delay']:g} s" if t.get("delay") else "", last)
+                if tv.exists(iid):
+                    if tuple(tv.item(iid, "values")) != tuple(str(v) for v in vals):
+                        tv.item(iid, values=vals)
+                else:
+                    tv.insert("", "end", iid=iid, values=vals)
+            for iid in tv.get_children():
+                if iid not in ids:
+                    tv.delete(iid)
+            for k, iid in enumerate(ids):
+                if tv.index(iid) != k:
+                    tv.move(iid, "", k)
+        self._trg_refresh_fn = refresh
+
+        # ---- the editor of the selected trigger
+        v = {k: tk.StringVar(master=w) for k in ("name", "when", "ref", "state", "value", "action", "aref", "aval", "delay")}
+        v_on, v_once = tk.BooleanVar(master=w), tk.BooleanVar(master=w)
+        loading = {"on": False}
+        r0 = ttk.Frame(ed)
+        r0.pack(fill="x")
+        ttk.Checkbutton(r0, text=self._tg("on"), variable=v_on, takefocus=False, command=lambda: put()).pack(side="left")
+        ttk.Label(r0, text=self._tg("name")).pack(side="left", padx=(14, 4))
+        e_name = ttk.Entry(r0, textvariable=v["name"], width=28)
+        e_name.pack(side="left")
+        ttk.Checkbutton(r0, text=self._tg("once"), variable=v_once, takefocus=False, command=lambda: put()).pack(side="left", padx=(14, 0))
+        r1 = ttk.Frame(ed)
+        r1.pack(fill="x", pady=(8, 0))
+        ttk.Label(r1, text=self._tg("when"), width=8).pack(side="left")
+        cb_when = ttk.Combobox(r1, state="readonly", width=20, values=[self._tg("w_" + k) for k in TRG_WHEN])
+        cb_when.pack(side="left")
+        ttk.Label(r1, text=self._tg("ref")).pack(side="left", padx=(10, 4))
+        cb_ref = ttk.Combobox(r1, state="readonly", width=26)
+        cb_ref.pack(side="left")
+        ttk.Label(r1, text=self._tg("state")).pack(side="left", padx=(10, 4))
+        cb_state = ttk.Combobox(r1, state="readonly", width=24)
+        cb_state.pack(side="left")
+        lb_val = ttk.Label(r1, text=self._tg("value"))
+        lb_val.pack(side="left", padx=(10, 4))
+        e_val = ttk.Entry(r1, textvariable=v["value"], width=18)
+        e_val.pack(side="left")
+        r2 = ttk.Frame(ed)
+        r2.pack(fill="x", pady=(8, 0))
+        ttk.Label(r2, text=self._tg("action"), width=8).pack(side="left")
+        cb_act = ttk.Combobox(r2, state="readonly", width=28, values=[self._tg("a_" + k) for k in TRG_ACTIONS])
+        cb_act.pack(side="left")
+        ttk.Label(r2, text=self._tg("aref")).pack(side="left", padx=(10, 4))
+        cb_aref = ttk.Combobox(r2, state="readonly", width=24)
+        cb_aref.pack(side="left")
+        lb_aval = ttk.Label(r2, text=self._tg("aval"))
+        lb_aval.pack(side="left", padx=(10, 4))
+        e_aval = ttk.Entry(r2, textvariable=v["aval"], width=22)
+        e_aval.pack(side="left")
+        ttk.Label(r2, text=self._tg("delay")).pack(side="left", padx=(10, 4))
+        sp_delay = ttk.Spinbox(r2, textvariable=v["delay"], from_=0, to=86400, increment=0.5, width=6, command=lambda: put())
+        sp_delay.pack(side="left")
+        empty = ttk.Label(ed, text=self._tg("none_sel"), style="Hint.TLabel")
+        refs = {"ref": [], "aref": []}
+
+        def fill_combos(t):
+            when = t["when"]
+            cb_state.configure(values=[self._tg("s_" + s) for s in TRG_STATES[when]])
+            kind = when if when in ("item", "output", "live", "trigger") else None
+            refs["ref"] = self._trg_ref_options(kind) if kind else []
+            if kind == "trigger":
+                refs["ref"] = [r for r in refs["ref"] if r[0] != str(t["id"])]
+            cb_ref.configure(values=[lab for _v, lab in refs["ref"]], state="readonly" if kind else "disabled")
+            ak = TRG_ACT_REF.get(t["action"])
+            refs["aref"] = self._trg_ref_options(ak) if ak else []
+            cb_aref.configure(values=[lab for _v, lab in refs["aref"]], state="readonly" if ak else "disabled")
+            needs_val = when in ("time", "date", "interval") or (when == "item" and t["state"] in ("marker", "remaining"))
+            hint = {"time": "v_time", "date": "v_date", "interval": "v_interval"}.get(when) or \
+                ("v_" + t["state"] if when == "item" else "")
+            lb_val.configure(text=self._tg("value") + (f" ({self._tg(hint)})" if hint and needs_val else ""))
+            e_val.configure(state="normal" if needs_val else "disabled")
+            vk = TRG_ACT_VAL.get(t["action"])
+            lb_aval.configure(text=self._tg("aval") + (f" ({self._tg('v_' + vk)})" if vk else ""))
+            e_aval.configure(state="normal" if vk else "disabled")
+
+        def load(t):
+            loading["on"] = True
+            try:
+                if t is None:
+                    for child in ed.winfo_children():
+                        child.pack_forget()
+                    empty.pack(anchor="w")
+                    return
+                empty.pack_forget()
+                for fr in (r0, r1, r2):
+                    fr.pack(fill="x", pady=(0 if fr is r0 else 8, 0))
+                v_on.set(bool(t.get("on")))
+                v_once.set(bool(t.get("once")))
+                v["name"].set(t.get("name") or "")
+                cb_when.set(self._tg("w_" + t["when"]))
+                cb_state.set(self._tg("s_" + t["state"]))
+                cb_act.set(self._tg("a_" + t["action"]))
+                v["value"].set(t.get("value") or "")
+                v["aval"].set(t.get("aval") or "")
+                v["delay"].set(f"{float(t.get('delay') or 0):g}")
+                fill_combos(t)
+                cb_ref.set(next((lab for val, lab in refs["ref"] if val == str(t["ref"])), ""))
+                cb_aref.set(next((lab for val, lab in refs["aref"] if val == str(t["aref"])), ""))
+            finally:
+                loading["on"] = False
+
+        def put(_e=None):
+            """Every change in the editor goes to the trigger at once."""
+            t = cur()
+            if t is None or loading["on"]:
+                return
+            t["on"], t["once"] = bool(v_on.get()), bool(v_once.get())
+            t["name"] = v["name"].get().strip()[:80]
+            when = next((k for k in TRG_WHEN if self._tg("w_" + k) == cb_when.get()), t["when"])
+            act = next((k for k in TRG_ACTIONS if self._tg("a_" + k) == cb_act.get()), t["action"])
+            changed = when != t["when"] or act != t["action"]
+            if when != t["when"]:
+                t["when"], t["ref"], t["value"] = when, "", ""
+                t["state"] = TRG_STATES[when][0]
+                t.pop("_last_c", None)
+                t.pop("_next", None)
+            else:
+                st = next((s for s in TRG_STATES[when] if self._tg("s_" + s) == cb_state.get()), t["state"])
+                if st != t["state"]:
+                    t["state"] = st
+                    t.pop("_last_c", None)
+                    changed = True
+                rv = next((val for val, lab in refs["ref"] if lab == cb_ref.get()), t["ref"])
+                if rv != t["ref"]:
+                    t["ref"] = rv
+                    t.pop("_last_c", None)
+                t["value"] = v["value"].get().strip()[:200]
+            if act != t["action"]:
+                t["action"], t["aref"], t["aval"] = act, "", ""
+            else:
+                t["aref"] = next((val for val, lab in refs["aref"] if lab == cb_aref.get()), t["aref"])
+                t["aval"] = v["aval"].get().strip()[:500]
+            try:
+                t["delay"] = max(0.0, min(86400.0, float(v["delay"].get().replace(",", ".") or 0)))
+            except ValueError:
+                pass
+            if changed:
+                load(t)
+            refresh()
+
+        for cb in (cb_when, cb_ref, cb_state, cb_act, cb_aref):
+            cb.bind("<<ComboboxSelected>>", put)
+        for en in (e_name, e_val, e_aval, sp_delay):
+            en.bind("<KeyRelease>", put)
+            en.bind("<FocusOut>", put)
+
+        def on_select(_e=None):
+            s_ = tv.selection()
+            sel["id"] = int(s_[0]) if s_ else None
+            load(cur())
+        tv.bind("<<TreeviewSelect>>", on_select)
+
+        def toggle_on(e):
+            if tv.identify_column(e.x) == "#1":
+                iid = tv.identify_row(e.y)
+                t = next((x for x in trs if str(x["id"]) == iid), None)
+                if t is not None:
+                    t["on"] = not t.get("on")
+                    t.pop("_last_c", None)
+                    refresh()
+                    if t["id"] == sel["id"]:
+                        load(t)
+        tv.bind("<ButtonRelease-1>", toggle_on, add="+")
+
+        def pick(tid):
+            sel["id"] = tid
+            refresh()
+            if tid is not None and tv.exists(str(tid)):
+                tv.selection_set(str(tid))
+                tv.see(str(tid))
+            load(cur())
+
+        def add():
+            used = {t["id"] for t in trs}
+            t = trg_clean({"when": "item", "state": "ended", "action": "play_item", "on": True}, used)
+            trs.append(t)
+            pick(t["id"])
+
+        def dup():
+            t = cur()
+            if t is None:
+                return
+            used = {x["id"] for x in trs}
+            n = trg_clean(dict({k: x for k, x in t.items() if not k.startswith("_")}, id=0), used)
+            trs.insert(trs.index(t) + 1, n)
+            pick(n["id"])
+
+        def delete():
+            t = cur()
+            if t is None:
+                return
+            k = trs.index(t)
+            trs.remove(t)
+            pick(trs[min(k, len(trs) - 1)]["id"] if trs else None)
+
+        def move(d):
+            t = cur()
+            if t is None:
+                return
+            k = trs.index(t)
+            j = max(0, min(len(trs) - 1, k + d))
+            trs.insert(j, trs.pop(k))
+            pick(t["id"])
+
+        def test():
+            t = cur()
+            if t is not None:
+                self._trg_fire(t, test=True)
+
+        def save_list():
+            path = filedialog.asksaveasfilename(parent=w, title=self._tg("save"), defaultextension=".mmptriggers",
+                                                filetypes=[("Triggers", "*.mmptriggers"), ("JSON", "*.json")])
+            if not path:
+                return
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"app": APP_ID, "triggers": [{k: x for k, x in t.items() if not k.startswith("_")} for t in trs]},
+                              f, ensure_ascii=False, indent=1)
+            except OSError as exc:
+                messagebox.showerror(self._tg("title"), str(exc), parent=w)
+
+        def load_list():
+            path = filedialog.askopenfilename(parent=w, title=self._tg("load"),
+                                              filetypes=[("Triggers", "*.mmptriggers *.json"), ("*", "*.*")])
+            if not path:
+                return
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                new = trg_list_clean(data.get("triggers") if isinstance(data, dict) else data)
+            except Exception:
+                new = None
+            if not new:
+                messagebox.showerror(self._tg("title"), self._tg("bad_file"), parent=w)
+                return
+            if trs and messagebox.askyesno(self._tg("title"), self._tg("load_merge"), parent=w):
+                used = {t["id"] for t in trs}
+                for t in new:
+                    trs.append(trg_clean(dict(t, id=0) if t["id"] in used else t, used))
+            else:
+                trs[:] = new
+            self._status_raw(self._tg("loaded", n=len(new)))
+            pick(trs[0]["id"] if trs else None)
+
+        for txt, cmd in ((self._tg("add"), add), (self._tg("dup"), dup), (self._tg("del"), delete), ("▲", lambda: move(-1)),
+                         ("▼", lambda: move(1)), (self._tg("test"), test)):
+            ttk.Button(btns, text=txt, takefocus=False, command=cmd,
+                       style="Accent.TButton" if cmd is add else "TButton").pack(side="left", padx=(0, 4))
+        ttk.Button(btns, text=self._tg("close"), takefocus=False, command=w.destroy).pack(side="right")
+        ttk.Button(btns, text=self._tg("load"), takefocus=False, command=load_list).pack(side="right", padx=(0, 4))
+        ttk.Button(btns, text=self._tg("save"), takefocus=False, command=save_list).pack(side="right", padx=(0, 4))
+
+        def closed(_e=None):
+            if _e is None or _e.widget is w:
+                self._trg_refresh_fn = None
+        w.bind("<Destroy>", closed)
+
+        def tick():                                  # «Last fired» and the states of a list that changed elsewhere
+            try:
+                if w.winfo_exists():
+                    refresh()
+                    w.after(1000, tick)
+            except tk.TclError:
+                pass
+        pick(trs[0]["id"] if trs else None)
+        tick()
 
     def open_pip_settings(self):
         """«PiP Settings»: per output, the 4 PiP layers on a simulated screen with the output's aspect. Full screen or manual size and
@@ -30647,6 +31550,7 @@ class App:
         self.pp_view_btn.pack(side="left", padx=(0, 4))
         self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()).pack(side="left", padx=(0, 4))
         self._btn(bar, "btn_pip", self.open_pip_settings).pack(side="left", padx=(0, 4))
+        self._btn(bar, "btn_triggers", self.open_triggers).pack(side="left", padx=(0, 4))
         self._btn(bar, "btn_vcall_opts", self.open_vcall_room).pack(side="left", padx=(0, 4))
         self._btn(bar, "btn_about", self._show_hint).pack(side="left", padx=(0, 4))
         for text, key, d in (("▲", "btn_up", -1), ("▼", "btn_down", 1)):        # move the selected items (as in the other views)
@@ -31385,17 +32289,20 @@ class App:
     # by comparing snapshots (so every way of changing the list is covered: menus, drag & drop, dialogs, the web server…).
     UR_KEYS = ("path", "name", "output", "also", "next", "repeat", "fade_in", "fade_out", "fade_in_on", "fade_out_on", "mute",
                "gain_db", "eq", "agc", "vst", "ms", "f1", "fl", "wn", "sim", "in", "out", "aspect", "xf", "sched", "sched_on",
-               "sched_dow", "pip", "is_group", "group", "collapsed", "cap", "ss", "cd", "ytdl_format", "yt_hw", "hw", "yt_audio")
+               "sched_dow", "pip", "is_group", "group", "collapsed", "cap", "ss", "cd", "ytdl_format", "yt_hw", "hw", "yt_audio",
+               "marks", "mkloop")
     UR_NAMES = {"pt": {"name": "nome", "output": "output", "also": "também em", "next": "next", "repeat": "loop", "mute": "mute",
                        "gain_db": "volume", "eq": "EQ", "agc": "AGC", "vst": "VST", "in": "IN", "out": "OUT", "aspect": "aspeto",
                        "xf": "transformação", "sched": "horário", "sched_on": "horário", "sched_dow": "dias", "pip": "PiP",
                        "group": "grupo", "collapsed": "grupo", "cap": "captura", "ss": "slideshow", "cd": "countdown",
                        "ytdl_format": "qualidade", "fade_in": "fade in", "fade_out": "fade out", "fade_in_on": "fade in",
-                       "fade_out_on": "fade out", "sim": "simultâneo", "hw": "aceleração", "yt_hw": "aceleração", "path": "ficheiro"},
+                       "fade_out_on": "fade out", "sim": "simultâneo", "hw": "aceleração", "yt_hw": "aceleração", "path": "ficheiro",
+                       "marks": "marcadores", "mkloop": "loop entre marcadores"},
                 "en": {"name": "name", "also": "also on", "repeat": "loop", "gain_db": "volume", "aspect": "aspect",
                        "xf": "transform", "sched": "schedule", "sched_on": "schedule", "sched_dow": "days", "group": "group",
                        "collapsed": "group", "cap": "capture", "ytdl_format": "quality", "sim": "simultaneous",
-                       "hw": "acceleration", "yt_hw": "acceleration", "path": "file"}}
+                       "hw": "acceleration", "yt_hw": "acceleration", "path": "file", "marks": "markers",
+                       "mkloop": "loop between markers"}}
 
     def _log_action(self, text):
         log = self.__dict__.setdefault("_act_log", [])
@@ -34037,6 +34944,191 @@ class App:
         self.status_t("st_marks_cleared")
         self._marks_changed(it, seek=0.0, final=True)
 
+    # ---- Markers on an item's waveform (with comments), jumps between them, «Loop between markers» ----
+    def _mkloop_text(self, it):
+        marks = it.get("marks") or []
+        lp = mkloop_clean(it.get("mkloop"), marks)
+        if lp:
+            n = {m["id"]: k + 1 for k, m in enumerate(marks)}
+            a, b = sorted((n[lp[0]], n[lp[1]]))
+            return f"⟲ {a} ↔ {b}"
+        return f"◆ {len(marks)}" if marks else ""
+
+    def _mkloop_menu(self, it, widget_x=None, widget_y=None):
+        """Click on the «Loop between markers» cell: which two markers the item loops between (or none)."""
+        marks = it.get("marks") or []
+        m = self._make_menu(self.root)
+        cur = mkloop_clean(it.get("mkloop"), marks)
+
+        def set_(v):
+            it["mkloop"] = v
+            self._refresh_row(it)
+            self._wf_redraw(it["id"])
+        m.add_command(label=("● " if not cur else "     ") + self.t("mk_loop_off"), command=lambda: set_(None))
+        if len(marks) < 2:
+            m.add_separator()
+            m.add_command(label=self.t("mk_loop_hint"), state="disabled")
+        else:
+            m.add_separator()
+            for i in range(len(marks)):
+                for j in range(i + 1, len(marks)):
+                    a, b = marks[i], marks[j]
+                    on = cur is not None and set(cur) == {a["id"], b["id"]}
+                    lab = f"{i + 1} ↔ {j + 1}   ({fmt_ms(a['t'])} → {fmt_ms(b['t'])})"
+                    extra = " · ".join(x for x in (a["text"], b["text"]) if x)
+                    m.add_command(label=("● " if on else "     ") + lab + (f"   {extra[:40]}" if extra else ""),
+                                  command=lambda v=[a["id"], b["id"]]: set_(v))
+        x = widget_x if widget_x is not None else self.root.winfo_pointerx()
+        y = widget_y if widget_y is not None else self.root.winfo_pointery()
+        try:
+            m.tk_popup(x, y)
+        finally:
+            m.grab_release()
+
+    def _marks_of(self, it):
+        return [(m["t"], m["text"]) for m in (it.get("marks") or [])] if it is not None else []
+
+    def _wf_redraw(self, iid):
+        ent = (self.__dict__.get("_wf_cv") or {}).get(iid)
+        if ent is not None:
+            ent["key"] = None
+            self._wf_place()
+
+    def _marker_seek(self, it, t):
+        """Moves the time cursor of an item to t: the outputs playing it, else its preview (selecting it first)."""
+        outs = [o for o in self.outs if o.m is not None and self._cur_item(o) is it]
+        if outs:
+            for o in outs:
+                self._out_tl_seek(o, t, True)
+            return
+        if self.ip_item is not it:
+            self.sel, self.anchor = [it["id"]], it["id"]
+            self._selection_changed()
+        if self.ip_item is it:
+            try:
+                self._tl_seek(t, True)
+            except Exception:
+                pass
+
+    def _out_marker_jump(self, out, d):
+        """⇤◆ / ◆⇥ on an output: the previous / next marker of the item it plays."""
+        it = self._cur_item(out)
+        if it is None or not it.get("marks"):
+            self.status_t("mk_none")
+            return
+        pos = float(self._prop(out, "time_pos", 0) or 0.0)
+        ts = [m["t"] for m in it["marks"]]
+        if d < 0:
+            cand = [t for t in ts if t < pos - 0.6]            # (a short way past a marker: the one before it)
+            t = cand[-1] if cand else ts[0]
+        else:
+            cand = [t for t in ts if t > pos + 0.05]
+            if not cand:
+                return
+            t = cand[0]
+        self._out_tl_seek(out, t, True)
+
+    def _wf_menu(self, iid, e):
+        """Right click on an item's waveform: add a marker there / edit / remove / go to the marker under the mouse."""
+        it = next((x for x in self.items if x["id"] == iid), None)
+        data = self._wave_channels(it)
+        if it is None or not data or not float(data.get("secs") or 0):
+            return
+        secs = float(data["secs"])
+        try:
+            ww = max(10, e.widget.winfo_width() - 40)
+        except tk.TclError:
+            return
+        t = max(0.0, min(secs, (e.x - 34) / ww * secs))
+        marks = list(it.get("marks") or [])
+        near = None
+        for k, mk in enumerate(marks):
+            if abs(34 + ww * mk["t"] / secs - e.x) <= 6:
+                near = (k, mk)
+        m = self._make_menu(self.root)
+
+        def ask(initial=""):
+            return simpledialog.askstring(self.t("mk_title"), self.t("mk_prompt"), initialvalue=initial, parent=self.root)
+
+        def add():
+            txt = ask()
+            if txt is None:
+                return
+            nid = max([x["id"] for x in marks] + [0]) + 1
+            it["marks"] = marks_clean(marks + [{"id": nid, "t": t, "text": txt}])
+            self._refresh_row(it)
+            self._wf_redraw(iid)
+
+        def edit(k):
+            txt = ask(marks[k]["text"])
+            if txt is None:
+                return
+            new = [dict(x) for x in marks]
+            new[k]["text"] = txt[:200]
+            it["marks"] = new
+            self._wf_redraw(iid)
+
+        def delete(k):
+            new = [x for j, x in enumerate(marks) if j != k]
+            it["marks"] = new
+            it["mkloop"] = mkloop_clean(it.get("mkloop"), new)
+            self._refresh_row(it)
+            self._wf_redraw(iid)
+
+        def clear():
+            it["marks"], it["mkloop"] = [], None
+            self._refresh_row(it)
+            self._wf_redraw(iid)
+        if near is not None:
+            k, mk = near
+            m.add_command(label=self.t("mk_go", n=k + 1), command=lambda: self._marker_seek(it, mk["t"]))
+            m.add_command(label=self.t("mk_edit", n=k + 1), command=lambda: edit(k))
+            m.add_command(label=self.t("mk_del", n=k + 1), command=lambda: delete(k))
+            m.add_separator()
+        m.add_command(label=self.t("mk_add", t=fmt_ms(t)), command=add)
+        if marks:
+            m.add_separator()
+            for k, mk in enumerate(marks):
+                m.add_command(label=f"◆ {k + 1}   {fmt_ms(mk['t'])}   {mk['text'][:40]}", command=lambda tt=mk["t"]: self._marker_seek(it, tt))
+            m.add_separator()
+            m.add_command(label=self.t("col_mkloop") + "…", command=lambda: self._mkloop_menu(it, e.x_root, e.y_root))
+            m.add_command(label=self.t("mk_clear"), command=clear)
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+
+    def _mk_loop_tick(self, out):
+        """«Loop between markers»: mpv's own A-B loop on the player on air (exact, no app timing), set again when the item /
+        the deck on air / the loop changes; switched off when it is gone."""
+        pl = out.m
+        it = self._cur_item(out) if pl is not None else None
+        want = mkloop_times(it) if it is not None and not is_live(it) else None
+        key = (id(pl), it["id"] if it is not None else None, want)
+        if getattr(out, "_mkl_key", None) == key:
+            return
+        old_pl = getattr(out, "_mkl_pl", None)
+        if old_pl is not None and (old_pl is not pl or want is None):
+            try:
+                self._setp(old_pl, "ab_loop_a", "no")
+                self._setp(old_pl, "ab_loop_b", "no")
+            except Exception:
+                pass
+        out._mkl_key, out._mkl_pl = key, None
+        if pl is None or want is None:
+            return
+        a, b = want
+        try:
+            self._setp(pl, "ab_loop_a", f"{a:.3f}")
+            self._setp(pl, "ab_loop_b", f"{b:.3f}")
+            out._mkl_pl = pl
+            pos = float(self._prop(out, "time_pos", 0) or 0.0)
+            if pos > b + 0.2:                                   # already past the loop's end: back into it
+                self._out_tl_seek(out, a, True)
+            diag_log(f"{out.name}: loop between markers {fmt_ms(a)} -> {fmt_ms(b)}")
+        except Exception as exc:
+            diag_log(f"{out.name}: loop between markers failed ({exc})")
+
     def _trecho_text(self, it):
         if it["in"] <= 0 and not it["out"]:
             return "—"
@@ -34138,7 +35230,8 @@ class App:
             "sched": sched_str,
             "dow": self._dow_text(it),
             "dur": self._dur_text(it),
-            "trecho": self._trecho_text(it)
+            "trecho": self._trecho_text(it),
+            "mkloop": self._mkloop_text(it),
         }
         return tuple(row_map[cid] for cid, _ in COLUMNS)
 
@@ -44237,6 +45330,8 @@ class App:
         
         if name in FADE_COLS:
             pass        # handled by the checkbox / ms widgets placed over the cell
+        elif name == "mkloop":
+            self._mkloop_menu(it)
         elif name == "dow":
             self._edit_dow(it)
         elif name == "sched":
@@ -44568,8 +45663,8 @@ class App:
             ms = int((one or its[0]).get(col, 0) or 0)
             fm = self._make_menu(menu)
             fm.add_command(label=mk(on) + self.t("ctx_on"), command=lambda c=col, v=not on: self._ctx_set_fade(its, c, v))
-            fm.add_command(label=self.t("ctx_fade_ms") + f"  ({ms} ms)…", command=lambda c=col: self._ctx_fade_ms(its, c))
-            menu.add_cascade(label=mk(on) + self.t("col_" + col) + (f"  {ms} ms" if on and ms else ""), menu=fm)
+            fm.add_command(label=self.t("ctx_fade_ms") + f"  ({fade_s_txt(ms)} s)…", command=lambda c=col: self._ctx_fade_ms(its, c))
+            menu.add_cascade(label=mk(on) + self.t("col_" + col) + (f"  {fade_s_txt(ms)} s" if on and ms else ""), menu=fm)
         pm = self._make_menu(menu)
         pips = {int(it.get("pip") or 0) for it in its}
         pm.add_command(label=mk(pips == {0}) + self.t("ctx_pip_none"), command=lambda: self._set_pip({i["id"] for i in its}, 0))
@@ -44609,10 +45704,11 @@ class App:
             self._refresh_row(it)
 
     def _ctx_fade_ms(self, its, col):
-        v = simpledialog.askinteger(self.t("col_" + col), self.t("ctx_fade_ms"), initialvalue=int(its[0].get(col, 0) or 1000),
-                                    minvalue=0, maxvalue=60000, parent=self.root)
+        v = simpledialog.askfloat(self.t("col_" + col), self.t("ctx_fade_ms"), initialvalue=(int(its[0].get(col, 0) or 1000)) / 1000.0,
+                                  minvalue=0, maxvalue=60, parent=self.root)
         if v is None:
             return
+        v = int(round(v * 1000))
         for it in its:
             it[col] = int(v)
             it[col + "_on"] = v > 0
@@ -45420,7 +46516,7 @@ class App:
         on_key = col + "_on"
         frame = tk.Frame(self.tree, bg=bg, bd=0, highlightthickness=0)
         on = tk.BooleanVar(value=bool(it.get(on_key)))
-        ms = tk.StringVar(value=str(int(it.get(col, 0) or 0)))
+        ms = tk.StringVar(value=fade_s_txt(it.get(col, 0)))          # shown in seconds (kept in ms)
         cb = tk.Checkbutton(frame, variable=on, bg=bg, fg=theme["FG"], activebackground=bg, activeforeground=theme["FG"],
                             selectcolor=theme["ENTRY_BG"], bd=0, highlightthickness=0, takefocus=0, cursor="hand2")
         ent = tk.Entry(frame, textvariable=ms, width=6, justify="center", font=(UI_FONT, 10),
@@ -45428,7 +46524,7 @@ class App:
                        selectbackground=theme["ACCENT"], selectforeground="white", disabledbackground=theme["PICKER_BG"], disabledforeground=theme["MUTED"],
                        relief="flat", highlightthickness=1, highlightbackground=theme["LINE"],
                        highlightcolor=theme["ACCENT"])
-        lbl = tk.Label(frame, text="ms", bg=bg, fg=theme["MUTED"], font=(UI_FONT, 9))
+        lbl = tk.Label(frame, text="s", bg=bg, fg=theme["MUTED"], font=(UI_FONT, 9))
         cb.pack(side="left", padx=(6, 6))
         ent.pack(side="left", padx=(0, 4), pady=3, fill="y")
         lbl.pack(side="left")
@@ -45440,20 +46536,17 @@ class App:
             idx = self._find(i)
             if idx is not None:
                 self.items[idx][c + "_on"] = bool(v.get())
-                w["last"] = (bool(v.get()), str(int(self.items[idx].get(c, 0) or 0)))
+                w["last"] = (bool(v.get()), fade_s_txt(self.items[idx].get(c, 0)))
             self.root.focus_set()
 
         def commit(_e=None, i=iid, c=col, var=ms):
             idx = self._find(i)
             if idx is None:
                 return
-            try:
-                val = max(0, min(int(float(var.get().strip().replace(",", ".") or 0)), 60000))
-            except ValueError:
-                val = int(self.items[idx].get(c, 0) or 0)
+            val = fade_s_parse(var.get(), self.items[idx].get(c, 0))
             self.items[idx][c] = val
-            var.set(str(val))
-            w["last"] = (bool(on.get()), str(val))
+            var.set(fade_s_txt(val))
+            w["last"] = (bool(on.get()), fade_s_txt(val))
 
         def done(_e=None):
             commit()
@@ -45463,7 +46556,7 @@ class App:
         def revert(_e=None, i=iid, c=col, var=ms):
             idx = self._find(i)
             if idx is not None:
-                var.set(str(int(self.items[idx].get(c, 0) or 0)))
+                var.set(fade_s_txt(self.items[idx].get(c, 0)))
             self.root.focus_set()
             return "break"
 
@@ -45543,7 +46636,7 @@ class App:
                     for part in ("frame", "cb", "lbl"):
                         w[part].configure(bg=bg)
                     w["cb"].configure(activebackground=bg)
-                state = (bool(it.get(col + "_on")), str(int(it.get(col, 0) or 0)))
+                state = (bool(it.get(col + "_on")), fade_s_txt(it.get(col, 0)))
                 if w["last"] != state and focused is not w["ent"]:
                     w["on"].set(state[0])
                     w["ms"].set(state[1])
@@ -45665,10 +46758,8 @@ class App:
         x, y, w, h = box
         theme = THEMES[self.theme_name]
         ent = ttk.Entry(self.tree, justify="center")
-        if col == "fade_in":
-            ent.insert(0, str(it.get("fade_in", "")) if it.get("fade_in") else "")
-        elif col == "fade_out":
-            ent.insert(0, str(it.get("fade_out", "")) if it.get("fade_out") else "")
+        if col in ("fade_in", "fade_out"):
+            ent.insert(0, fade_s_txt(it.get(col)) if it.get(col) else "")
         elif col == "sched":
             ent.insert(0, it.get("sched", ""))
         else:
@@ -45711,11 +46802,7 @@ class App:
             if text == "" or text == "—":
                 it[col] = 0
             else:
-                try:
-                    ms = max(0, min(int(text or 0), 60000))
-                except ValueError:
-                    ms = 0
-                it[col] = ms
+                it[col] = fade_s_parse(text, 0)
         self._refresh_row(it)
         self.root.focus_set()
 
@@ -45840,6 +46927,7 @@ class App:
                 "ms": it["ms"], "freeze_first": it["f1"],
                 "freeze_last": it["fl"], "with_next": it["wn"], "sim": sim,
                 "in": it["in"], "out": it["out"],
+                "marks": marks_clean(it.get("marks")), "mkloop": mkloop_clean(it.get("mkloop"), marks_clean(it.get("marks"))),
                 "aspect": it["aspect"], "transform": (None if xf_is_default(it.get("xf")) else dict(it["xf"])),
                 "schedule": it.get("sched", "00:00:00"),
                 "schedule_on": it.get("sched_on", False),
@@ -45855,6 +46943,7 @@ class App:
                 "multiview": self._mv_data(),
                 "composite": self._co_data(),
                 "shortcuts": dict(self.__dict__.get("shortcuts") or {}),
+                "triggers": [{k: v for k, v in t.items() if not k.startswith("_")} for t in self._trg_list()],
                 "columns": [c[0] for c in COLUMNS],
                 "col_widths": {c[0]: c[1] for c in COLUMNS},
                 "items": items}
@@ -46116,6 +47205,9 @@ class App:
         keep=True: outputs and views that did not change are left running."""
         theme = THEMES[self.theme_name]
         self.clear_list()
+        if isinstance(data.get("triggers"), list):
+            self._trg_list()[:] = trg_list_clean(data["triggers"])      # (in place: an open Triggers window keeps it)
+            self._trg_win_refresh()
         if isinstance(data.get("columns"), list):
             self._apply_column_order(data["columns"])
         self._apply_col_widths(data.get("col_widths"))
@@ -46205,6 +47297,8 @@ class App:
             it["agc"] = agc_level(raw.get("agc")) or False
             it["vst"] = vst_clean(raw.get("vst"))
             it["ms"] = int(num(raw.get("ms"), 0, 0, 600000))
+            it["marks"] = marks_clean(raw.get("marks"))
+            it["mkloop"] = mkloop_clean(raw.get("mkloop"), it["marks"])
             it["f1"] = raw.get("freeze_first") is True
             it["fl"] = raw.get("freeze_last") is True
             it["wn"] = raw.get("with_next") is True
@@ -46373,9 +47467,9 @@ class App:
         if not data or not data.get("ch"):
             return 1
         ch = data["ch"]
-        n = ch * 2 if ch <= 2 else ch
+        n = (ch * 2 if ch <= 2 else ch) + 1                     # (+1: the minutes:seconds ruler under the waveform)
         if self.__dict__.get("view_mode") == "thumbs":          # (taller rows: about the same height of waveform)
-            n = max(1, round(n * 32 / (THUMB_H + 8)))
+            n = max(2, round(n * 32 / (THUMB_H + 8)))
         return n
 
     def _wf_toggle(self, iid):
@@ -46470,6 +47564,8 @@ class App:
                 cv.bind("<Button-1>", lambda e, i=iid: self._wf_click(i, e))
                 cv.bind("<B1-Motion>", lambda e, i=iid: self._wf_drag(i, e, False))       # drag the time cursor (as on the
                 cv.bind("<ButtonRelease-1>", lambda e, i=iid: self._wf_drag(i, e, True))  # output's waveform)
+                for seq in ("<Button-3>", "<Button-2>" if IS_MAC else "<Control-Button-3>"):
+                    cv.bind(seq, lambda e, i=iid: self._wf_menu(i, e))                    # markers
             ent["cv"].place(x=2, y=y0, width=w, height=y1 - y0)
             self._wf_draw(iid, ent, w, full_h)
             try:
@@ -46504,6 +47600,10 @@ class App:
         if secs <= 0:
             return
         t = max(0.0, min(1.0, (e.x - 34) / w)) * secs
+        for mk in it.get("marks") or []:                      # a click on (or close to) a marker: exactly there
+            if abs(34 + w * mk["t"] / secs - e.x) <= 5:
+                t = mk["t"]
+                break
         now = time.time()
         if not (final or force) and now - self.__dict__.get("_wf_drag_t", 0) < 0.06:
             return
@@ -46530,7 +47630,7 @@ class App:
                 x = 34 + max(10, cv.winfo_width() - 40) * min(1.0, t / secs)
                 cv.create_line(x, 0, x, cv.winfo_height() * 50, fill="#ffffff" if self.theme_name == "dark" else "#000000",
                                width=2, tags="ph")
-                ent["key"] = None if ent["key"] is None else ent["key"][:4] + (round(t, 1),)
+                ent["key"] = None if ent["key"] is None else ent["key"][:5] + (round(t, 1),)
             except tk.TclError:
                 pass
 
@@ -46644,10 +47744,12 @@ class App:
                 pos = float(self.ip.time_pos) if self.ip is not None and self.ip.time_pos is not None else None
             except Exception:
                 pos = None
-        key = (w, h, id(data) if data else None, self.theme_name, None if pos is None else round(pos, 1))
+        mk_sig = (tuple((m["t"], m["text"]) for m in (it.get("marks") or [])), str(it.get("mkloop"))) if it is not None else ()
+        key = (w, h, id(data) if data else None, self.theme_name, mk_sig, None if pos is None else round(pos, 1))
         if ent["key"] == key:
             return
-        redraw = ent["key"] is None or ent["key"][:4] != key[:4]
+        RUL = 16 if h >= 40 else 0                       # the ruler's strip at the bottom
+        redraw = ent["key"] is None or ent["key"][:5] != key[:5]
         ent["key"] = key
         cv = ent["cv"]
         if redraw:
@@ -46659,7 +47761,7 @@ class App:
                 cv.create_text(40, h / 2, text=self.t("wf_none"), fill=theme["MUTED"], anchor="w", font=(UI_FONT, 9))
             else:
                 ch = data["ch"]
-                lane = h / ch
+                lane = (h - RUL) / ch
                 x0, ww = 34, max(10, w - 40)
                 cols = ["#42a5f5", "#2fbf71", "#ff9f1c", "#ab47bc", "#ef5350", "#1fb5c9", "#e6a700", "#8d99ae"]
                 for c in range(ch):
@@ -46685,18 +47787,27 @@ class App:
                     if len(poly) >= 6:
                         cv.create_polygon(poly, fill=cols[c % len(cols)], outline="")
                 secs = float(data.get("secs") or 0)
-                if secs > 0:                                   # minute marks
-                    stp = 60 if secs > 240 else (30 if secs > 90 else 10)
-                    t = stp
-                    while t < secs:
-                        x = x0 + ww * t / secs
-                        cv.create_line(x, 0, x, 4, fill=theme["MUTED"])
-                        t += stp
+                if secs > 0 and RUL:                           # minutes:seconds ruler under the waveform
+                    draw_time_ruler(cv, x0, x0 + ww, h - RUL + 1, 0.0, secs, theme["MUTED"], (UI_FONT, 7))
+                if secs > 0 and it is not None:                # the markers (number + comment) and the loop between two of them
+                    lt = mkloop_times(it)
+                    if lt:
+                        cv.create_rectangle(x0 + ww * lt[0] / secs, 0, x0 + ww * lt[1] / secs, h - RUL, fill=theme["ORANGE"],
+                                            outline=theme["ORANGE"], stipple="gray25")
+                    for k, mk in enumerate(it.get("marks") or []):
+                        x = x0 + ww * min(1.0, mk["t"] / secs)
+                        cv.create_line(x, 0, x, h - RUL, fill=theme["ORANGE"], width=2)
+                        lab = f"{k + 1}" + (f"  {mk['text']}" if mk["text"] else "")
+                        tid = cv.create_text(x + 4, 2, text=lab[:60], anchor="nw", fill="white", font=(UI_FONT, 8, "bold"))
+                        bb = cv.bbox(tid)
+                        if bb:
+                            rid = cv.create_rectangle(bb[0] - 2, bb[1] - 1, bb[2] + 2, bb[3], fill=theme["ORANGE"], outline="")
+                            cv.tag_lower(rid, tid)
         cv.delete("ph")
         if data and data.get("ch") and pos is not None and float(data.get("secs") or 0) > 0:
             x = 34 + max(10, w - 40) * min(1.0, pos / float(data["secs"]))
             col = "#ffffff" if self.theme_name == "dark" else "#000000"
-            cv.create_line(x, 0, x, h, fill=col, width=2, tags="ph")      # the play cursor only (no shading of what has played)
+            cv.create_line(x, 0, x, h - RUL, fill=col, width=2, tags="ph")      # the play cursor only (no shading of what has played)
 
     def _wave_channels(self, item):
         """Per-channel peaks of an item: {"ch": n, "names": [...], "peaks": [[0..1]...], "secs": s}, {"ch": 0} when it has
@@ -47104,6 +48215,7 @@ class App:
         elif self._n % UI_EVERY == 0:
             out._live_ui = None
             if out.timeline:
+                out.timeline.marks = self._marks_of(item)
                 out.timeline.set(dur=max(dur, 1), pos=pos, t_in=out.cur_in if item is not None else 0.0,
                                  t_out=out.cur_out if item is not None else None)
             if item is not None and (out.cur_in > 0 or out.cur_out):
@@ -47740,7 +48852,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.187", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.188", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -49676,7 +50788,8 @@ class App:
             return ""
         host, port = web_parse_addr(c["addr"])
         try:
-            self._web = WebServer(self, port, c["key"], host)
+            iface = c["iface"] if c["iface"] in [ip for ip, _l, _m in local_ipv4()] else ""   # (card gone: every card)
+            self._web = WebServer(self, port, c["key"], host, iface)
             if self.__dict__.get("_api") is None:
                 self._api_snapshot()
             diag_log(f"web: http://{host}.local:{port}/ (port {port})")
@@ -49738,12 +50851,20 @@ class App:
         ttk.Label(b, text=self.t("wsrv_key")).grid(row=4, column=0, sticky="w", pady=4)
         v_key = tk.StringVar(master=w, value=c["key"])
         ttk.Entry(b, textvariable=v_key, width=20).grid(row=4, column=1, sticky="w")
+        ifs = [r for r in local_ipv4() if not r[0].startswith("169.254.")]
+        if_labels = [self.t("dmx_if_all")] + [lab for _ip, lab, _m in ifs]
+        ttk.Label(b, text=self.t("dmx_iface")).grid(row=5, column=0, sticky="w", pady=4)
+        v_if = tk.StringVar(master=w, value=next((lab for ip, lab, _m in ifs if ip == c["iface"]), if_labels[0]))
+        ttk.Combobox(b, textvariable=v_if, values=if_labels, state="readonly", width=34).grid(row=5, column=1, columnspan=2, sticky="w")
+
+        def if_ip():
+            return next((ip for ip, lab, _m in ifs if lab == v_if.get()), "")
         urls = ttk.Label(b, text="", style="Hint.TLabel", justify="left")
-        urls.grid(row=5, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        urls.grid(row=6, column=0, columnspan=3, sticky="w", pady=(10, 0))
         msg = ttk.Label(b, text="", style="Hint.TLabel", wraplength=480, justify="left")
-        msg.grid(row=6, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        msg.grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
         row = ttk.Frame(b)
-        row.grid(row=7, column=0, columnspan=3, sticky="we", pady=(12, 0))
+        row.grid(row=8, column=0, columnspan=3, sticky="we", pady=(12, 0))
 
         def show():
             host, port = web_parse_addr(v_addr.get())
@@ -49751,7 +50872,8 @@ class App:
             k = v_key.get().strip()
             sfx = f"/?key={k}" if k else "/"
             lines = [f"http://{host}.local:{port}{sfx}"]
-            lines += [f"http://{ip}:{port}{sfx}" for ip, _l, _m in local_ipv4() if not ip.startswith(("127.", "169.254."))]
+            lines += [f"http://{ip}:{port}{sfx}" for ip, _l, _m in local_ipv4() if not ip.startswith(("127.", "169.254."))
+                      and (not if_ip() or ip == if_ip())]
             st = self.t("wsrv_running", n=len(ws.clients())) if ws is not None else self.t("wsrv_stopped")
             if ws is not None and ws.zc_err:
                 st += "\n" + (self.t("wsrv_no_mdns") if ws.zc_err == "zeroconf" else self.t("wsrv_mdns_err", err=ws.zc_err))
@@ -49760,7 +50882,7 @@ class App:
                 msg.configure(text=st)
 
         def apply():
-            self.cfg["web"] = web_cfg_clean({"on": v_on.get(), "addr": v_addr.get(), "key": v_key.get()})
+            self.cfg["web"] = web_cfg_clean({"on": v_on.get(), "addr": v_addr.get(), "key": v_key.get(), "iface": if_ip()})
             try:
                 save_config(self.cfg)
             except Exception:
@@ -49773,7 +50895,9 @@ class App:
             host, port = web_parse_addr(v_addr.get())
             import webbrowser
             k = v_key.get().strip()
-            webbrowser.open(f"http://127.0.0.1:{port}/" + (f"?key={k}" if k else ""))
+            ws = self.__dict__.get("_web")
+            ip = (ws.iface if ws is not None else "") or "127.0.0.1"   # (bound to one card: 127.0.0.1 does not answer)
+            webbrowser.open(f"http://{ip}:{port}/" + (f"?key={k}" if k else ""))
         ttk.Button(row, text=self.t("wsrv_apply"), style="Accent.TButton", takefocus=False, command=apply).pack(side="left")
         ttk.Button(row, text=self.t("wsrv_open"), takefocus=False, command=open_browser).pack(side="left", padx=(6, 0))
         ttk.Button(row, text=self.t("btn_close"), takefocus=False, command=w.destroy).pack(side="right")
@@ -51586,6 +52710,13 @@ class App:
         if _MPV_LOGQ and self._n % 5 == 0:
             flush_mpv_log()
         for out in self.outs:
+            if self._n % 4 == 1 and (out.m is not None or getattr(out, "_mkl_pl", None) is not None):
+                try:
+                    self._mk_loop_tick(out)
+                except SHUTDOWN:
+                    raise
+                except Exception:
+                    pass
             if out.m:
                 try:
                     self._tick_output(out)
@@ -51602,6 +52733,23 @@ class App:
 
         if self._n % SCHED_EVERY == 0:
             self._check_schedule()
+        if self._n % 7 == 3:                                   # Triggers (automations): every ~0.2 s
+            boot = self.__dict__.setdefault("_trg_boot", time.time())
+            if not self.__dict__.get("_trg_started") and time.time() - boot > 3.0:
+                self._trg_started = True                       # «App start»: once the app (and the show it opens) is ready
+                for tr in list(self._trg_list()):
+                    if tr.get("on") and tr["when"] == "start":
+                        self._trg_fire(tr)
+            try:
+                self._trg_tick()
+            except SHUTDOWN:
+                raise
+            except Exception:
+                msg = traceback.format_exc()
+                seen = self.__dict__.setdefault("_tick_errs", set())
+                if msg not in seen and len(seen) < 20:
+                    seen.add(msg)
+                    diag_log("ERROR in the triggers:\n" + msg)
         if self._n % 8 == 4 and (self.__dict__.get("_api") is not None or self.__dict__.get("_web") is not None):
             self._api_snapshot()
         if self._n % 30 == 7:
@@ -52060,13 +53208,18 @@ class App:
         out.name_lbl.pack(fill="both", expand=True)
         self._tip(out.name_lbl, "")
         out._nm_shown = None
-        out.timeline = Timeline(left, lambda t, f, o=out: self._out_tl_seek(o, t, f), lambda w, t, f, o=out: self._out_tl_marker(o, w, t, f), self, show_markers=False, windowed=True)
-        out.timeline.configure(width=PV_W)              # (fills the card when expanded; a collapsed card stays as small as its monitor)
+        # the waveform / progress bar spans the whole card (not only the monitor's width), with its minutes:seconds ruler under
+        # it; the times and the transport buttons under that
+        bot = out._bot = ttk.Frame(col, style="Panel.TFrame")
+        bot.pack(fill="x", after=row)
+        out.timeline = Timeline(bot, lambda t, f, o=out: self._out_tl_seek(o, t, f), lambda w, t, f, o=out: self._out_tl_marker(o, w, t, f),
+                                self, show_markers=False, windowed=True, ruler=True)
+        out.timeline.configure(width=PV_W)              # (a collapsed card stays as small as its monitor)
         out.timeline.pack(fill="x", pady=(4, 0))
 
         self._update_output_frame_aspect(out)
 
-        trow = ttk.Frame(left, style="Panel.TFrame")
+        trow = ttk.Frame(bot, style="Panel.TFrame")
         trow.pack(pady=(2, 0))
         out.time_lbl = ttk.Label(trow, text="00:00 / 00:00", style="Time.TLabel")
         out.time_lbl.configure(background=theme["PANEL"])
@@ -52079,7 +53232,7 @@ class App:
         out.tot_lbl.pack(side="left", padx=(10, 0))
         self._tip(out.tot_lbl, "tip_list_total")
 
-        btns = ttk.Frame(left, style="Panel.TFrame")
+        btns = ttk.Frame(bot, style="Panel.TFrame")
         btns.pack(pady=(4, 0))
         for text, cmd, tip in (("⏮", lambda o=out: self.step(o, -1), "tip_prev"), ("▶", lambda o=out: self.toggle_pause(o), "tip_play"),
                                ("⏹", lambda o=out: self.stop(o), "tip_stop"), ("⏭", lambda o=out: self.step(o, 1), "tip_next")):
@@ -52088,6 +53241,11 @@ class App:
             self._tip(b, tip)
             if text == "▶":
                 out.play_btn = b
+        for text, d, tip in (("⇤◆", -1, "mk_prev_tip"), ("◆⇥", 1, "mk_next_tip")):          # jump between the item's markers
+            b = ttk.Button(btns, text=text, style="Small.TButton", takefocus=False, width=3,
+                           command=lambda o=out, d_=d: self._out_marker_jump(o, d_))
+            b.pack(side="left", padx=(6 if d < 0 else 1, 1))
+            self._tip(b, tip)
 
         out.preview_on = tk.BooleanVar(value=True)
         chkrow = right_side
@@ -52241,7 +53399,7 @@ class App:
                 out.sel_x.pack(side="left")
                 out.arow.pack(fill="x", pady=(0, 4), before=out.frame)
                 cx = out._cx
-                cx["nm"].pack(fill="x", pady=(3, 0), before=cx["tl"])
+                cx["nm"].pack(fill="x", pady=(3, 0))
                 cx["xrow"].pack(pady=(4, 0), before=cx["nm"])
                 cx["fmt"].pack(side="left", anchor="n", padx=(0, 6), before=out._left_main)
                 cx["btns"].pack(pady=(4, 0), after=cx["trow"])
@@ -52979,6 +54137,7 @@ class App:
         self._vsep(bar).pack(side="left", fill="y", padx=8, pady=3)
         self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()).pack(side="left")
         self._btn(bar, "btn_pip", self.open_pip_settings).pack(side="left", padx=(4, 0))
+        self._btn(bar, "btn_triggers", self.open_triggers).pack(side="left", padx=(4, 0))
         help_btn = self._btn(bar, "btn_about", self._show_hint)
         help_btn.pack(side="right", padx=(8, 0))
         for text, key, d in (("▼", "btn_down", 1), ("▲", "btn_up", -1)):       # icon only; the full text is the tooltip

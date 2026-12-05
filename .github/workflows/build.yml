@@ -6,7 +6,7 @@ name: Build
 on:
   push:
     branches: [main]
-    paths: [player.py, requirements.txt, .github/workflows/build.yml]
+    paths: [player.py, requirements.txt, .github/workflows/build.yml, "release-notes/**"]
   workflow_dispatch:
 
 permissions:
@@ -388,6 +388,7 @@ jobs:
           {
             echo "**Multi-Monitor Player $ver** — build $build"
             echo
+            if [ -f "release-notes/$tag.md" ]; then cat "release-notes/$tag.md"; echo; fi
             echo "| Sistema | Ficheiro |"
             echo "|---|---|"
             for f in art/*; do
@@ -404,6 +405,7 @@ jobs:
             done
             echo
             echo "Última alteração:"
+            echo
             echo "$msg"
             missing=""
             [ "${{ needs.macos.result }}" = success ] || missing="$missing macOS"

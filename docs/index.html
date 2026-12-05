@@ -153,6 +153,7 @@ footer nav{display:flex;gap:24px;flex-wrap:wrap}
 .rv.in{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
 @media (max-width:640px){.wrap{padding-left:20px;padding-right:20px}.hero{padding-top:48px;padding-bottom:64px}.sec{padding-top:80px}.panel{padding:28px}.links a.hide-s{display:none}}
+html[lang=en] .l-pt,html:not([lang=en]) .l-en{display:none}
 </style>
 </head>
 <body>
@@ -162,10 +163,10 @@ footer nav{display:flex;gap:24px;flex-wrap:wrap}
 <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#FFB547" stroke-width="2" aria-hidden="true"><rect x="2" y="6" width="12" height="9" rx="1.5"/><rect x="18" y="6" width="12" height="9" rx="1.5"/><rect x="10" y="19" width="12" height="9" rx="1.5"/></svg>
 Multi-Monitor Player</a>
 <nav class="links" aria-label="Principal">
-<a class="hide-s" href="#vistas" data-en="Screenshots">Imagens</a>
-<a class="hide-s" href="#funcionalidades" data-en="Features">Funcionalidades</a>
-<a class="hide-s" href="#faq" data-en="FAQ">Perguntas</a>
-<a href="#transferir" data-en="Download">Transferir</a>
+<a class="hide-s" href="#vistas"><span class="l-pt">Imagens</span><span class="l-en">Screenshots</span></a>
+<a class="hide-s" href="#funcionalidades"><span class="l-pt">Funcionalidades</span><span class="l-en">Features</span></a>
+<a class="hide-s" href="#faq"><span class="l-pt">Perguntas</span><span class="l-en">FAQ</span></a>
+<a href="#transferir"><span class="l-pt">Transferir</span><span class="l-en">Download</span></a>
 <a class="hide-s" href="https://github.com/tiagoventura7/multi-monitor-player">GitHub</a>
 <span class="lang" role="group" aria-label="Idioma / Language"><button type="button" data-l="pt" aria-pressed="true">PT</button><button type="button" data-l="en" aria-pressed="false">EN</button></span>
 </nav>
@@ -176,13 +177,13 @@ Multi-Monitor Player</a>
 <section class="wrap hero">
 <div class="hero-txt">
 <div class="pill"><span class="dot"></span><span><span class="ver">Beta V0.4</span> · Windows · macOS · Linux</span></div>
-<h1 data-en="One control.<br><em>Every screen.</em>">Um controlo.<br><em>Todos os ecrãs.</em></h1>
-<p class="lead" data-en="The media player for shows, events and AV installations. One control window and several independent fullscreen outputs, each on its own monitor.">O leitor multimédia para espetáculos, eventos e instalações audiovisuais. Uma janela de controlo e vários outputs independentes em ecrã inteiro, cada um no seu monitor.</p>
+<h1><span class="l-pt">Um controlo.<br><em>Todos os ecrãs.</em></span><span class="l-en">One control.<br><em>Every screen.</em></span></h1>
+<p class="lead"><span class="l-pt">O leitor multimédia para espetáculos, eventos e instalações audiovisuais. Uma janela de controlo e vários outputs independentes em ecrã inteiro, cada um no seu monitor.</span><span class="l-en">The media player for shows, events and AV installations. One control window and several independent fullscreen outputs, each on its own monitor.</span></p>
 <div class="ctas">
-<a class="btn btn-pri" id="hero-dl" href="#transferir"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg><span id="hero-dl-t" data-en="Download for free">Transferir grátis</span></a>
-<a class="btn btn-sec" href="https://github.com/tiagoventura7/multi-monitor-player"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.5a3 3 0 0 0-.8-2.3c2.8-.3 5.8-1.4 5.8-6.2a4.8 4.8 0 0 0-1.3-3.3 4.5 4.5 0 0 0-.1-3.3s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.1 5.4 2.4 5.4 2.4a4.5 4.5 0 0 0-.1 3.3A4.8 4.8 0 0 0 4 9c0 4.8 3 5.9 5.8 6.2a3 3 0 0 0-.8 2.3V21"/></svg><span data-en="Source code">Código-fonte</span></a>
+<a class="btn btn-pri" id="hero-dl" href="#transferir"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg><span id="hero-dl-t"><span class="l-pt">Transferir grátis</span><span class="l-en">Download for free</span></span></a>
+<a class="btn btn-sec" href="https://github.com/tiagoventura7/multi-monitor-player"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.5a3 3 0 0 0-.8-2.3c2.8-.3 5.8-1.4 5.8-6.2a4.8 4.8 0 0 0-1.3-3.3 4.5 4.5 0 0 0-.1-3.3s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.1 5.4 2.4 5.4 2.4a4.5 4.5 0 0 0-.1 3.3A4.8 4.8 0 0 0 4 9c0 4.8 3 5.9 5.8 6.2a3 3 0 0 0-.8 2.3V21"/></svg><span><span class="l-pt">Código-fonte</span><span class="l-en">Source code</span></span></a>
 </div>
-<p class="sub" id="hero-sub" data-en="Free and open source · MIT licence">Grátis e de código aberto · licença MIT</p>
+<p class="sub" id="hero-sub"><span class="l-pt">Grátis e de código aberto · licença MIT</span><span class="l-en">Free and open source · MIT licence</span></p>
 </div>
 <div class="mock">
 <div class="win">
@@ -193,18 +194,18 @@ Multi-Monitor Player</a>
 </section>
 
 <div class="strip"><div class="wrap">
-<span data-en="<b>Several outputs</b>, all independent"><b>Vários outputs</b> independentes</span>
-<span data-en="<b>Low latency</b> with libmpv"><b>Baixa latência</b> com libmpv</span>
-<span data-en="<b>PT / EN</b> switch live"><b>PT / EN</b> mudam em direto</span>
-<span data-en="<b>Open source</b> · MIT licence"><b>Open source</b> · licença MIT</span>
+<span><span class="l-pt"><b>Vários outputs</b> independentes</span><span class="l-en"><b>Several outputs</b>, all independent</span></span>
+<span><span class="l-pt"><b>Baixa latência</b> com libmpv</span><span class="l-en"><b>Low latency</b> with libmpv</span></span>
+<span><span class="l-pt"><b>PT / EN</b> mudam em direto</span><span class="l-en"><b>PT / EN</b> switch live</span></span>
+<span><span class="l-pt"><b>Open source</b> · licença MIT</span><span class="l-en"><b>Open source</b> · MIT licence</span></span>
 </div></div>
 
 <section id="vistas" class="wrap sec" style="padding-bottom:0">
-<p class="eyebrow" data-en="A look inside">A app por dentro</p>
-<h2 style="margin-bottom:28px" data-en="Three ways to see your show.">Três formas de ver o teu show.</h2>
+<p class="eyebrow"><span class="l-pt">A app por dentro</span><span class="l-en">A look inside</span></p>
+<h2 style="margin-bottom:28px"><span class="l-pt">Três formas de ver o teu show.</span><span class="l-en">Three ways to see your show.</span></h2>
 <div class="tabs" role="tablist" aria-label="Vistas">
-<button type="button" role="tab" class="tab" data-tab="main" aria-selected="true" data-en="Details">Detalhes</button>
-<button type="button" role="tab" class="tab" data-tab="thumbs" aria-selected="false" data-en="Thumbnails">Miniaturas</button>
+<button type="button" role="tab" class="tab" data-tab="main" aria-selected="true"><span class="l-pt">Detalhes</span><span class="l-en">Details</span></button>
+<button type="button" role="tab" class="tab" data-tab="thumbs" aria-selected="false"><span class="l-pt">Miniaturas</span><span class="l-en">Thumbnails</span></button>
 <button type="button" role="tab" class="tab" data-tab="pp" aria-selected="false">Preview / Program</button>
 </div>
 <div class="stage">
@@ -214,14 +215,14 @@ Multi-Monitor Player</a>
 </section>
 
 <section id="ferramentas" class="wrap sec" style="padding-bottom:0">
-<p class="eyebrow" data-en="Tools">Ferramentas</p>
-<h2 data-en="Every tool has its own window.">Cada ferramenta tem a sua janela.</h2>
+<p class="eyebrow"><span class="l-pt">Ferramentas</span><span class="l-en">Tools</span></p>
+<h2><span class="l-pt">Cada ferramenta tem a sua janela.</span><span class="l-en">Every tool has its own window.</span></h2>
 <div class="tools" id="tools"></div>
 </section>
 
 <section id="funcionalidades" class="wrap sec">
-<p class="eyebrow" data-en="Features">Funcionalidades</p>
-<h2 data-en="Everything an operator needs, in one app.">Tudo o que um operador precisa, numa só app.</h2>
+<p class="eyebrow"><span class="l-pt">Funcionalidades</span><span class="l-en">Features</span></p>
+<h2><span class="l-pt">Tudo o que um operador precisa, numa só app.</span><span class="l-en">Everything an operator needs, in one app.</span></h2>
 <div class="grid" id="features"></div>
 </section>
 
@@ -229,43 +230,43 @@ Multi-Monitor Player</a>
 <div class="panel rv">
 <div>
 <p class="eyebrow">Preview / Program</p>
-<h2 data-en="Set it up in Preview. Cut to Program.">Prepara no Preview. Corta para o Program.</h2>
-<p data-en="A vMix / OBS style view with CUT, mini-windows, rubber-band selection and drag to reorder. Undo and redo with action history, web control and a Bitfocus Companion API.">Uma vista ao estilo vMix e OBS, com CUT, mini-janelas, seleção por retângulo e reordenação por arrastar. Anular e refazer com histórico de ações, controlo web e API para Bitfocus Companion.</p>
+<h2><span class="l-pt">Prepara no Preview. Corta para o Program.</span><span class="l-en">Set it up in Preview. Cut to Program.</span></h2>
+<p><span class="l-pt">Uma vista ao estilo vMix e OBS, com CUT, mini-janelas, seleção por retângulo e reordenação por arrastar. Anular e refazer com histórico de ações, controlo web e API para Bitfocus Companion.</span><span class="l-en">A vMix / OBS style view with CUT, mini-windows, rubber-band selection and drag to reorder. Undo and redo with action history, web control and a Bitfocus Companion API.</span></p>
 </div>
 <div class="stats">
-<div class="stat"><b>RTMP ×3</b><span data-en="+ SRT, MPEG2-TS and LAN">+ SRT, MPEG2-TS e LAN</span></div>
-<div class="stat"><b>NDI</b><span data-en="input and output">entrada e saída</span></div>
-<div class="stat"><b>Art-Net</b><span data-en="DMX pixel mapping">pixel mapping DMX</span></div>
+<div class="stat"><b>RTMP ×3</b><span><span class="l-pt">+ SRT, MPEG2-TS e LAN</span><span class="l-en">+ SRT, MPEG2-TS and LAN</span></span></div>
+<div class="stat"><b>NDI</b><span><span class="l-pt">entrada e saída</span><span class="l-en">input and output</span></span></div>
+<div class="stat"><b>Art-Net</b><span><span class="l-pt">pixel mapping DMX</span><span class="l-en">DMX pixel mapping</span></span></div>
 <div class="stat"><b>Failover</b><span>Main / Backup</span></div>
 </div>
 </div>
 </section>
 
 <section id="transferir" class="wrap sec">
-<p class="eyebrow"><span data-en="Download">Transferir</span> · <span class="ver">Beta V0.4</span></p>
-<h2 style="margin-bottom:16px" data-en="Pick your system.">Escolhe o teu sistema.</h2>
-<p style="margin:0 0 48px;font-size:17px;color:var(--mut);max-width:680px"><span data-en="Built automatically by GitHub Actions for every new build.">Compilado automaticamente pelo GitHub Actions em cada novo build.</span> <span id="build-info"></span></p>
+<p class="eyebrow"><span><span class="l-pt">Transferir</span><span class="l-en">Download</span></span> · <span class="ver">Beta V0.4</span></p>
+<h2 style="margin-bottom:16px"><span class="l-pt">Escolhe o teu sistema.</span><span class="l-en">Pick your system.</span></h2>
+<p style="margin:0 0 48px;font-size:17px;color:var(--mut);max-width:680px"><span><span class="l-pt">Compilado automaticamente pelo GitHub Actions em cada novo build.</span><span class="l-en">Built automatically by GitHub Actions for every new build.</span></span> <span id="build-info"></span></p>
 <div class="dl-grid" id="downloads"></div>
-<p class="note" data-en="<b>macOS:</b> the app is not signed by Apple — the first time, right-click the app → Open. On macOS 11–13 drag &amp; drop of files is not available. <b>Linux:</b> install with <code>sudo apt install ./file.deb</code> (it also installs libmpv and ffmpeg). <b>Windows:</b> unzip and run <code>Multi-Monitor Player.exe</code>."><b>macOS:</b> a app não está assinada pela Apple — da primeira vez, botão direito na app → Abrir. No macOS 11–13 o arrastar e largar de ficheiros não está disponível. <b>Linux:</b> instala com <code>sudo apt install ./ficheiro.deb</code> (instala também a libmpv e o ffmpeg). <b>Windows:</b> descompacta e abre o <code>Multi-Monitor Player.exe</code>.</p>
-<p class="note"><a href="https://github.com/tiagoventura7/multi-monitor-player/releases" data-en="All versions and release notes →">Todas as versões e notas de lançamento →</a></p>
+<p class="note"><span class="l-pt"><b>macOS:</b> a app não está assinada pela Apple — da primeira vez, botão direito na app → Abrir. No macOS 11–13 o arrastar e largar de ficheiros não está disponível. <b>Linux:</b> instala com <code>sudo apt install ./ficheiro.deb</code> (instala também a libmpv e o ffmpeg). <b>Windows:</b> descompacta e abre o <code>Multi-Monitor Player.exe</code>.</span><span class="l-en"><b>macOS:</b> the app is not signed by Apple — the first time, right-click the app → Open. On macOS 11–13 drag & drop of files is not available. <b>Linux:</b> install with <code>sudo apt install ./file.deb</code> (it also installs libmpv and ffmpeg). <b>Windows:</b> unzip and run <code>Multi-Monitor Player.exe</code>.</span></p>
+<p class="note"><a href="https://github.com/tiagoventura7/multi-monitor-player/releases"><span class="l-pt">Todas as versões e notas de lançamento →</span><span class="l-en">All versions and release notes →</span></a></p>
 </section>
 
 <section id="faq" class="wrap sec" style="padding-bottom:0">
-<p class="eyebrow" data-en="FAQ">Perguntas</p>
-<h2 style="margin-bottom:24px" data-en="Frequently asked questions">Perguntas frequentes</h2>
-<details><summary data-en="Is it free?">É grátis?</summary><p data-en="Yes. The code is open source under the MIT licence and every build is free to download.">Sim. O código é aberto, sob a licença MIT, e todas as versões são gratuitas.</p></details>
-<details><summary data-en="Do I need OBS or vMix?">Preciso do OBS ou do vMix?</summary><p data-en="No. Multi-Monitor Player is independent: playback, outputs, streaming, recording and the virtual camera are all built in.">Não. O Multi-Monitor Player é independente: a reprodução, os outputs, o streaming, a gravação e a câmara virtual estão todos incluídos.</p></details>
-<details><summary data-en="Does everything work on macOS and Linux?">Funciona tudo no macOS e no Linux?</summary><p data-en="Most of the app does. For now Media Foundation capture, screen/window capture, the virtual camera and the NVENC / AMF / QuickSync encoders are Windows-only. The macOS and Linux builds are new and still being tested.">Quase tudo. Por agora, a captura por Media Foundation, a captura de ecrã e de janela, a câmara virtual e os codificadores NVENC / AMF / QuickSync são só de Windows. As versões macOS e Linux são novas e ainda estão a ser testadas.</p></details>
-<details><summary data-en="Where are the logs if something fails?">Onde ficam os registos se algo falhar?</summary><p data-en="Windows: <code>player_logs</code> next to the program. macOS: <code>~/Library/Application Support/Multi-Monitor Player/player_logs</code>. Linux: <code>~/.local/share/multi-monitor-player/player_logs</code>. Open an Issue on GitHub and attach <code>player.log</code>.">Windows: <code>player_logs</code> junto ao programa. macOS: <code>~/Library/Application Support/Multi-Monitor Player/player_logs</code>. Linux: <code>~/.local/share/multi-monitor-player/player_logs</code>. Abre um Issue no GitHub e anexa o <code>player.log</code>.</p></details>
-<details><summary data-en="Is NDI included?">O NDI vem incluído?</summary><p data-en="NDI input and output are built in, but the NDI runtime has to be installed separately from ndi.video.">A entrada e a saída NDI fazem parte da app, mas o runtime NDI tem de ser instalado à parte, a partir de ndi.video.</p></details>
+<p class="eyebrow"><span class="l-pt">Perguntas</span><span class="l-en">FAQ</span></p>
+<h2 style="margin-bottom:24px"><span class="l-pt">Perguntas frequentes</span><span class="l-en">Frequently asked questions</span></h2>
+<details><summary><span class="l-pt">É grátis?</span><span class="l-en">Is it free?</span></summary><p><span class="l-pt">Sim. O código é aberto, sob a licença MIT, e todas as versões são gratuitas.</span><span class="l-en">Yes. The code is open source under the MIT licence and every build is free to download.</span></p></details>
+<details><summary><span class="l-pt">Preciso do OBS ou do vMix?</span><span class="l-en">Do I need OBS or vMix?</span></summary><p><span class="l-pt">Não. O Multi-Monitor Player é independente: a reprodução, os outputs, o streaming, a gravação e a câmara virtual estão todos incluídos.</span><span class="l-en">No. Multi-Monitor Player is independent: playback, outputs, streaming, recording and the virtual camera are all built in.</span></p></details>
+<details><summary><span class="l-pt">Funciona tudo no macOS e no Linux?</span><span class="l-en">Does everything work on macOS and Linux?</span></summary><p><span class="l-pt">Quase tudo. Por agora, a captura por Media Foundation, a captura de ecrã e de janela, a câmara virtual e os codificadores NVENC / AMF / QuickSync são só de Windows. As versões macOS e Linux são novas e ainda estão a ser testadas.</span><span class="l-en">Most of the app does. For now Media Foundation capture, screen/window capture, the virtual camera and the NVENC / AMF / QuickSync encoders are Windows-only. The macOS and Linux builds are new and still being tested.</span></p></details>
+<details><summary><span class="l-pt">Onde ficam os registos se algo falhar?</span><span class="l-en">Where are the logs if something fails?</span></summary><p><span class="l-pt">Windows: <code>player_logs</code> junto ao programa. macOS: <code>~/Library/Application Support/Multi-Monitor Player/player_logs</code>. Linux: <code>~/.local/share/multi-monitor-player/player_logs</code>. Abre um Issue no GitHub e anexa o <code>player.log</code>.</span><span class="l-en">Windows: <code>player_logs</code> next to the program. macOS: <code>~/Library/Application Support/Multi-Monitor Player/player_logs</code>. Linux: <code>~/.local/share/multi-monitor-player/player_logs</code>. Open an Issue on GitHub and attach <code>player.log</code>.</span></p></details>
+<details><summary><span class="l-pt">O NDI vem incluído?</span><span class="l-en">Is NDI included?</span></summary><p><span class="l-pt">A entrada e a saída NDI fazem parte da app, mas o runtime NDI tem de ser instalado à parte, a partir de ndi.video.</span><span class="l-en">NDI input and output are built in, but the NDI runtime has to be installed separately from ndi.video.</span></p></details>
 </section>
 </main>
 
 <dialog id="lb" aria-label="Imagem"><button type="button" class="lb-x" aria-label="Fechar / Close">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></dialog>
 
 <footer><div class="wrap">
-<span data-en="Created by Tiago Ventura · MIT licence">Criado por Tiago Ventura · Licença MIT</span>
-<nav aria-label="Rodapé"><a href="https://github.com/tiagoventura7/multi-monitor-player">GitHub</a><a href="https://github.com/tiagoventura7/multi-monitor-player/issues" data-en="Report a problem">Reportar um problema</a><a href="#top" data-en="Back to top ↑">Voltar ao topo ↑</a></nav>
+<span><span class="l-pt">Criado por Tiago Ventura · Licença MIT</span><span class="l-en">Created by Tiago Ventura · MIT licence</span></span>
+<nav aria-label="Rodapé"><a href="https://github.com/tiagoventura7/multi-monitor-player">GitHub</a><a href="https://github.com/tiagoventura7/multi-monitor-player/issues"><span class="l-pt">Reportar um problema</span><span class="l-en">Report a problem</span></a><a href="#top"><span class="l-pt">Voltar ao topo ↑</span><span class="l-en">Back to top ↑</span></a></nav>
 </div></footer>
 
 <script>
@@ -318,7 +319,6 @@ observe();
 }
 function applyLang(){
 document.documentElement.lang=lang;
-document.querySelectorAll('[data-en]').forEach(function(el){if(!el.hasAttribute('data-pt'))el.setAttribute('data-pt',el.innerHTML);el.innerHTML=lang==='en'?el.getAttribute('data-en'):el.getAttribute('data-pt')});
 document.querySelectorAll('.lang button').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.l===lang?'true':'false')});
 renderFeatures();renderDownloads();renderBuild();renderShots();
 }

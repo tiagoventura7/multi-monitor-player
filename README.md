@@ -6,7 +6,7 @@
 
 A media player for Windows, macOS and Linux built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
 
-Current version: **Beta V0.3** (each release also shows its internal build number, e.g. build v5.38.188).
+Current version: **Beta V0.4** (each release also shows its internal build number, e.g. build v5.38.189).
 
 The interface is available in Portuguese and English (switch live, remembered between sessions).
 
@@ -26,6 +26,7 @@ The interface is available in Portuguese and English (switch live, remembered be
 - **Live Stream**: RTMP (×3), SRT, MPEG2-TS (MPEG-2 video) and *Stream to LAN* (HLS page on the local network), each tab with an editable name and its own Start/Stop; one Start All / Stop All button. Encoders: x264 / x265, plus NVENC / AMF / QuickSync on Windows.
 - **DMX / Art-Net pixel mapping**, including moving heads (Ayrton Diablo modes).
 - **Triggers**: vMix-style automations (When → State → Action: time, date, interval, app start, items, outputs, live inputs; play, stop, outputs, recording, Live Stream, NDI, Multiview, run a program, HTTP…), saved with the show or as a list of their own.
+- **Stems input**: several files of any kind (video, audio, pictures) on coloured lanes, each starting when you choose, played together as one item.
 - **Markers with comments** on the items' waveforms, jump between them, and **Loop between markers**; waveforms with a minutes:seconds ruler.
 - **Google account** sign-in (YouTube and **Google Drive** input: play from the cloud or download).
 - Recording, virtual camera ("MMP - Virtual Camera", Windows), video call, undo / redo with action history, web control and a Bitfocus Companion API.
@@ -88,7 +89,7 @@ Created by Tiago Ventura.
 
 Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
 
-Versão atual: **Beta V0.3** (cada release indica também o número de build interno, p. ex. build v5.38.188).
+Versão atual: **Beta V0.4** (cada release indica também o número de build interno, p. ex. build v5.38.189).
 
 A interface está disponível em português e inglês (muda-se em qualquer momento e fica guardada entre sessões).
 
@@ -108,6 +109,7 @@ A interface está disponível em português e inglês (muda-se em qualquer momen
 - **Live Stream**: RTMP (×3), SRT, MPEG2-TS (vídeo MPEG-2) e *Stream to LAN* (página HLS na rede local), cada separador com nome editável e Start/Stop próprio; um só botão Start All / Stop All. Codificadores: x264 / x265 e, no Windows, NVENC / AMF / QuickSync.
 - **Pixel mapping DMX / Art-Net**, incluindo robots (modos Ayrton Diablo).
 - **Triggers**: automações estilo vMix (Quando → Estado → Ação: hora, data, intervalo, arranque, itens, outputs, inputs em direto; reproduzir, parar, outputs, gravação, Live Stream, NDI, Multiview, executar um programa, HTTP…), guardados com o show ou numa lista à parte.
+- **Input Stems**: vários ficheiros de qualquer tipo (vídeo, áudio, imagem) em linhas coloridas, cada um a começar quando quiseres, tocados juntos como um só item.
 - **Marcadores com comentários** na waveform dos itens, saltar entre eles e **Loop entre marcadores**; waveforms com régua de minutos e segundos.
 - Sessão com a **Conta Google** (YouTube e input **Google Drive**: reproduzir da nuvem ou transferir).
 - Gravação, câmara virtual ("MMP - Virtual Camera", Windows), videochamada, anular / refazer com histórico de ações, controlo web e API para Bitfocus Companion.

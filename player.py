@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.188)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.189)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3161,7 +3161,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.188":
+            if fh.read().strip() == "v5.38.189":
                 return
     except OSError:
         pass
@@ -3170,7 +3170,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.188")
+                fh.write("v5.38.189")
         except OSError:
             pass
         try:
@@ -3318,7 +3318,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.188")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.189")}
     except OSError:
         skipped = set()
 
@@ -3362,7 +3362,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.188\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.189\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3445,7 +3445,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.188\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.189\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3806,7 +3806,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.188 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.189 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7515,12 +7515,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.188 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.189 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.188)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.189)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15025,7 +15025,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.188 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.189 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15288,8 +15288,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.188"
-APP_VERSION = "Beta V0.3"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.189"
+APP_VERSION = "Beta V0.4"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -17025,6 +17025,14 @@ STR["pt"].update({
     "mk_prev_tip": "Marcador anterior do item a tocar", "mk_next_tip": "Marcador seguinte do item a tocar",
     "mk_loop_set": "Loop entre {a} e {b}", "mk_wf_tip": "Botão direito: marcadores", "mk_none": "Este item não tem marcadores.",
     "btn_triggers": "Triggers",
+    "btn_stems": "Stems", "stm_added": "Stems: abre a seta do item e usa «＋ Adicionar stem».", "stm_add": "Adicionar stem",
+    "stm_ready": "Stems prontos: «{name}».", "stm_failed": "A mistura dos stems falhou: {e}", "stm_no_ffmpeg": "Os Stems precisam do ffmpeg.",
+    "stm_reading": "A ler os ficheiros…", "stm_unreadable": "Não consegui ler «{name}».", "stm_rendering": "A preparar a mistura… {p}%",
+    "stm_pending": "A preparar a mistura…", "stm_total": "Total {t}", "stm_empty": "Sem stems: usa «＋ Adicionar stem».",
+    "stm_title": "Stem", "stm_name": "Nome do stem:", "stm_rename": "Mudar o nome…", "stm_replace": "Trocar o ficheiro…",
+    "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
+    "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
+    "stm_size": "Resolução da mistura",
 })
 STR["en"].update({
     "col_mkloop": "Loop between markers", "mk_add": "Add a marker at {t}…", "mk_edit": "Edit marker {n}'s comment…",
@@ -17034,6 +17042,14 @@ STR["en"].update({
     "mk_prev_tip": "Previous marker of the playing item", "mk_next_tip": "Next marker of the playing item",
     "mk_loop_set": "Loop between {a} and {b}", "mk_wf_tip": "Right click: markers", "mk_none": "This item has no markers.",
     "btn_triggers": "Triggers",
+    "btn_stems": "Stems", "stm_added": "Stems: open the item's arrow and use «＋ Add stem».", "stm_add": "Add stem",
+    "stm_ready": "Stems ready: «{name}».", "stm_failed": "Mixing the stems failed: {e}", "stm_no_ffmpeg": "Stems need ffmpeg.",
+    "stm_reading": "Reading the files…", "stm_unreadable": "Could not read «{name}».", "stm_rendering": "Preparing the mix… {p}%",
+    "stm_pending": "Preparing the mix…", "stm_total": "Total {t}", "stm_empty": "No stems: use «＋ Add stem».",
+    "stm_title": "Stem", "stm_name": "Stem name:", "stm_rename": "Rename…", "stm_replace": "Replace the file…",
+    "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
+    "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
+    "stm_size": "Mix resolution",
 })
 
 
@@ -17213,6 +17229,191 @@ def trg_parse_date(text):
         except ValueError:
             pass
     return None
+
+
+# ==== «Stems» input: several files of any kind that play together (a mix rendered in the background) ===================
+STEM_COLORS = ("#e8590c", "#1c7ed6", "#2f9e44", "#ae3ec9", "#f08c00", "#0ca678", "#d6336c", "#5c7cfa", "#868e96", "#fab005")
+STEMS_SIZES = ("1280x720", "1920x1080", "2560x1440", "3840x2160", "1080x1920")
+STEMS_FPS = ("25", "30", "50", "60")
+STEM_IMG_DUR = 10.0
+
+
+def stems_clean(raw):
+    """An item's stems: [{"id", "name", "path", "start" (s), "dur" (s), "color", "has_v", "has_a", "img", "mute"}]."""
+    res, ids = [], set()
+    for s_ in raw if isinstance(raw, list) else []:
+        if not isinstance(s_, dict):
+            continue
+        p = str(s_.get("path") or "")
+        try:
+            sid = int(s_.get("id"))
+        except (TypeError, ValueError):
+            sid = 0
+        while sid <= 0 or sid in ids:
+            sid = max(ids | {0}) + 1
+        ids.add(sid)
+
+        def f(k, d, lo=0.0, hi=86400.0):
+            try:
+                return max(lo, min(hi, float(s_.get(k))))
+            except (TypeError, ValueError):
+                return d
+        col = str(s_.get("color") or "")
+        res.append({"id": sid, "name": str(s_.get("name") or os.path.splitext(os.path.basename(p))[0] or "Stem")[:60], "path": p,
+                    "start": round(f("start", 0.0), 2), "dur": f("dur", 0.0), "img": bool(s_.get("img")),
+                    "color": col if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else STEM_COLORS[(sid - 1) % len(STEM_COLORS)],
+                    "has_v": bool(s_.get("has_v")), "has_a": bool(s_.get("has_a")), "mute": bool(s_.get("mute"))})
+    return res[:32]
+
+
+def stems_fmt_clean(raw):
+    r = raw if isinstance(raw, dict) else {}
+    return {"size": r.get("size") if r.get("size") in STEMS_SIZES else "1920x1080",
+            "fps": str(r.get("fps")) if str(r.get("fps")) in STEMS_FPS else "30"}
+
+
+def stems_total(stems):
+    return max([s_["start"] + s_["dur"] for s_ in stems if s_["dur"] > 0 and not s_["mute"]] or [0.0])
+
+
+def stems_sig(stems, fmt):
+    key = json.dumps([[s_["path"], s_["start"], s_["dur"], s_["mute"], s_["has_v"], s_["has_a"], s_["img"]] for s_ in stems]
+                     + [fmt], sort_keys=True)
+    try:
+        key += "".join(f"|{os.path.getmtime(s_['path']):.0f}" for s_ in stems if os.path.isfile(s_["path"]))
+    except OSError:
+        pass
+    return hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
+
+
+def stem_probe(ffmpeg, path):
+    """(duration s, has video, has audio, is a picture) of a file, read from what ffmpeg prints about it."""
+    if is_image(path):
+        return STEM_IMG_DUR, True, False, True
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, timeout=30, creationflags=flags)
+        txt = (res.stderr or b"").decode("utf-8", "replace")
+    except Exception:
+        txt = ""
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", txt)
+    dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+    has_v = any("attached pic" not in ln for ln in re.findall(r"Stream #.*Video:.*", txt))
+    has_a = bool(re.search(r"Stream #.*Audio:", txt))
+    return dur, has_v, has_a, False
+
+
+def stems_cmd(ffmpeg, stems, fmt, out):
+    """The ffmpeg command that mixes the stems into one file: pictures / videos laid over each other (the first stem on top,
+    centred, fitted), sounds mixed, each from its own start; the length is the stems' total."""
+    use = [s_ for s_ in stems if not s_["mute"] and s_["dur"] > 0 and os.path.isfile(s_["path"])]
+    total = max(0.1, stems_total(use))
+    w, h = fmt["size"].split("x")
+    fps = fmt["fps"]
+    vids = [s_ for s_ in use if s_["has_v"]]
+    auds = [s_ for s_ in use if s_["has_a"]]
+    args = [ffmpeg, "-hide_banner", "-nostdin", "-y"]
+    n = 0
+    if vids:
+        args += ["-f", "lavfi", "-i", f"color=c=black:s={w}x{h}:r={fps}:d={total:.3f}"]
+        n += 1
+    args += ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={total:.3f}"]
+    a_base = n
+    n += 1
+    idx = {}
+    for s_ in use:
+        if s_["img"]:
+            args += ["-loop", "1", "-t", f"{s_['dur']:.3f}", "-i", s_["path"]]
+        else:
+            args += ["-t", f"{s_['dur']:.3f}", "-i", s_["path"]]
+        idx[s_["id"]] = n
+        n += 1
+    fc, last = [], None
+    if vids:
+        last = "[0:v]"
+        for k, s_ in enumerate(reversed(vids)):            # the last stem at the bottom, the first one on top
+            i = idx[s_["id"]]
+            fc.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,setsar=1,fps={fps},format=yuva420p,"
+                      f"setpts=PTS-STARTPTS+{s_['start']:.3f}/TB[v{k}]")
+            fc.append(f"{last}[v{k}]overlay=(W-w)/2:(H-h)/2:eof_action=pass:format=auto[o{k}]")
+            last = f"[o{k}]"
+        fc.append(f"{last}format=yuv420p[vout]")
+    amix = [f"[{a_base}:a]"]
+    for k, s_ in enumerate(auds):
+        i = idx[s_["id"]]
+        ms = int(round(s_["start"] * 1000))
+        fc.append(f"[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay={ms}:all=1[a{k}]")
+        amix.append(f"[a{k}]")
+    fc.append("".join(amix) + f"amix=inputs={len(amix)}:duration=first:normalize=0:dropout_transition=0[aout]")
+    args += ["-filter_complex", ";".join(fc)]
+    if vids:
+        args += ["-map", "[vout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", str(int(fps) * 2),
+                 "-pix_fmt", "yuv420p"]
+    args += ["-map", "[aout]"]
+    args += (["-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart"] if vids else ["-c:a", "flac"])
+    args += ["-t", f"{total:.3f}", "-progress", "pipe:1", "-nostats", out]
+    return args, total
+
+
+class StemsRender:
+    """Renders an item's stems into one file (thread + ffmpeg); progress 0..1, done(ok, path, total, error) on the Tk thread."""
+
+    def __init__(self, app, it, out):
+        self.app, self.iid, self.out = app, it["id"], out
+        self.stems, self.fmt = [dict(s_) for s_ in it["stems"]], dict(it.get("stems_fmt") or stems_fmt_clean(None))
+        self.progress, self.error, self.proc, self.cancelled = 0.0, "", None, False
+        threading.Thread(target=self._run, daemon=True, name="stems").start()
+
+    def cancel(self):
+        self.cancelled = True
+        try:
+            if self.proc is not None:
+                self.proc.kill()
+        except Exception:
+            pass
+
+    def _run(self):
+        ok = False
+        total = 0.0
+        tmp = self.out + ".part" + os.path.splitext(self.out)[1]
+        try:
+            os.makedirs(os.path.dirname(self.out), exist_ok=True)
+            args, total = stems_cmd(self.app._ffmpeg_path(), self.stems, self.fmt, tmp)
+            diag_log("stems render: " + " ".join(f'"{a}"' if " " in a else a for a in args[:4]) + " …")
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
+            err = []
+            threading.Thread(target=lambda: err.extend((self.proc.stderr.read() or b"").decode("utf-8", "replace").splitlines()[-6:]),
+                             daemon=True).start()
+            for line in self.proc.stdout:
+                ln = line.decode("utf-8", "replace").strip()
+                if ln.startswith("out_time_us=") or ln.startswith("out_time_ms="):
+                    try:
+                        self.progress = max(0.0, min(1.0, int(ln.split("=")[1]) / 1e6 / max(0.1, total)))
+                    except ValueError:
+                        pass
+            rc = self.proc.wait()
+            if self.cancelled:
+                return
+            if rc == 0 and os.path.isfile(tmp):
+                os.replace(tmp, self.out)
+                ok = True
+            else:
+                time.sleep(0.2)
+                self.error = (err[-1] if err else f"ffmpeg {rc}")[:160]
+        except Exception as exc:
+            self.error = str(exc)[:160]
+        finally:
+            if not ok:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+        if not self.cancelled:
+            try:
+                self.app._uiq.put(lambda: self.app._stems_done(self, ok, total))
+            except Exception:
+                pass
 
 
 def load_config():
@@ -18187,11 +18388,33 @@ class Compositor:
                 pass
 
     def hide(self):
-        if self.win:
-            self._release_monitor()
-            _glfw.hide_window(self.win)
+        """«Turn Off»: the window leaves its screen. The render thread stops presenting FIRST (it used to present one more frame
+        into the window being hidden: on Windows the screen could then stay black), then the window is shrunk off the screen
+        and hidden."""
         with self.lock:
             self.main_visible = False
+        n0, t0 = getattr(self, "loops", 0), time.monotonic()
+        while getattr(self, "loops", 0) - n0 < 2 and time.monotonic() - t0 < 0.2 and getattr(self, "_thread", None) is not None and self._thread.is_alive():
+            time.sleep(0.005)                           # (the frame in flight is over: nothing more is swapped into the window)
+        if not self.win:
+            return
+        self._release_monitor()
+        try:
+            if not IS_MAC:
+                _glfw.set_window_monitor(self.win, None, -32000, -32000, 16, 16, 0)
+        except Exception:
+            pass
+        _glfw.hide_window(self.win)
+        if IS_WIN:
+            try:
+                hwnd = _glfw.get_win32_window(self.win)
+                u32 = ctypes.windll.user32
+                u32.ShowWindow(ctypes.c_void_p(hwnd), 0)                     # SW_HIDE (also for the window manager)
+                vis = bool(u32.IsWindowVisible(ctypes.c_void_p(hwnd)))
+                u32.RedrawWindow(None, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)   # the desktop / windows under it repaint
+                diag_log(f"{self.name}: window hidden (visible={vis})")
+            except Exception as exc:
+                diag_log(f"{self.name}: hide: {exc}")
 
     def windowed(self, on, geo=None):
         """«Windowed» / «Fullscreen» (screen menu of the output, key F): a normal window on its screen, or back to fullscreen."""
@@ -18625,6 +18848,7 @@ class Compositor:
             if spent < 1 / 150.0:                       # a driver that ignores vsync must not spin a CPU core
                 time.sleep(1 / 150.0 - spent)
             frames += 1
+            self.loops = getattr(self, "loops", 0) + 1          # (hide(): waits for the frame in flight)
             now = time.monotonic()
             dt_ = now - t_loop
             ema = getattr(self, "_dt_ema", dt_)
@@ -32290,7 +32514,7 @@ class App:
     UR_KEYS = ("path", "name", "output", "also", "next", "repeat", "fade_in", "fade_out", "fade_in_on", "fade_out_on", "mute",
                "gain_db", "eq", "agc", "vst", "ms", "f1", "fl", "wn", "sim", "in", "out", "aspect", "xf", "sched", "sched_on",
                "sched_dow", "pip", "is_group", "group", "collapsed", "cap", "ss", "cd", "ytdl_format", "yt_hw", "hw", "yt_audio",
-               "marks", "mkloop")
+               "marks", "mkloop", "stems", "stems_fmt")
     UR_NAMES = {"pt": {"name": "nome", "output": "output", "also": "também em", "next": "next", "repeat": "loop", "mute": "mute",
                        "gain_db": "volume", "eq": "EQ", "agc": "AGC", "vst": "VST", "in": "IN", "out": "OUT", "aspect": "aspeto",
                        "xf": "transformação", "sched": "horário", "sched_on": "horário", "sched_dow": "dias", "pip": "PiP",
@@ -33941,6 +34165,13 @@ class App:
         if out.split is not None and _out is None:   # no input is assigned to a split: it plays what its source plays
             self.status_t("st_split_blocked", theme["RED"], name=out.name)
             return
+        if item.get("stems") is not None and not self._stems_ready(item):          # Stems: the mix is not made yet
+            job = self.__dict__.get("_stems_jobs", {}).get(item["id"])
+            if job is None:
+                self._stems_render(item)
+                job = self.__dict__.get("_stems_jobs", {}).get(item["id"])
+            self._status_raw(self.t("stm_rendering", p=int(job.progress * 100)) if job is not None else self.t("stm_empty"))
+            return
         is_remote = (item.get("is_youtube") or is_live(item)
                      or item["path"].startswith(("http://", "https://", "ytdl://")))
         exists = True if is_remote else os.path.exists(item["path"])
@@ -35031,6 +35262,9 @@ class App:
     def _wf_menu(self, iid, e):
         """Right click on an item's waveform: add a marker there / edit / remove / go to the marker under the mouse."""
         it = next((x for x in self.items if x["id"] == iid), None)
+        if it is not None and it.get("stems") is not None:
+            self._stems_menu(it, e)
+            return
         data = self._wave_channels(it)
         if it is None or not data or not float(data.get("secs") or 0):
             return
@@ -35128,6 +35362,355 @@ class App:
             diag_log(f"{out.name}: loop between markers {fmt_ms(a)} -> {fmt_ms(b)}")
         except Exception as exc:
             diag_log(f"{out.name}: loop between markers failed ({exc})")
+
+    # ==== Stems input: the item, its editor under the row (instead of the waveform), the mix render ====================
+    def add_stems(self):
+        """Import > Stems: an empty Stems item, opened, with its «＋ Add stem» row."""
+        it = self._new_item("")
+        it.update(name="Stems", stems=[], stems_fmt=stems_fmt_clean(None), uid=os.urandom(5).hex(), dur=0.0)
+        it["path"] = self._stems_out_path(it)
+        self.items.append(it)
+        self.tree.insert("", "end", iid=it["id"], values=self._row(it))
+        self.sel, self.anchor = [it["id"]], it["id"]
+        self._selection_changed()
+        self._highlight()
+        self.__dict__.setdefault("_wf_open", set()).add(it["id"])
+        self._wf_sync()
+        self.tree.see(it["id"])
+        self._status_raw(self.t("stm_added"))
+
+    def _stems_out_path(self, it):
+        stems = it.get("stems") or []
+        fmt = stems_fmt_clean(it.get("stems_fmt"))
+        ext = ".mp4" if any(s_["has_v"] and not s_["mute"] for s_ in stems) else ".flac"
+        if not it.get("uid"):
+            it["uid"] = os.urandom(5).hex()
+        return os.path.join(app_data_dir(), "stems_cache", f"stems_{it['uid']}_{stems_sig(stems, fmt)}{ext}")
+
+    def _stems_changed(self, it, render=True):
+        """Any change of the stems: the length, the row, the editor, and (after a short pause) a new mix."""
+        it["stems"] = stems_clean(it.get("stems"))
+        it["dur"] = stems_total(it["stems"])
+        it["path"] = self._stems_out_path(it)
+        it["missing"] = False
+        self._refresh_row(it)
+        self._wf_sync()
+        self._wf_redraw(it["id"])
+        if render:
+            jobs = self.__dict__.setdefault("_stems_after", {})
+            if jobs.get(it["id"]):
+                try:
+                    self.root.after_cancel(jobs[it["id"]])
+                except tk.TclError:
+                    pass
+            jobs[it["id"]] = self.root.after(700, lambda i=it: self._stems_render(i))
+
+    def _stems_ready(self, it):
+        return bool(it.get("stems")) and os.path.isfile(str(it.get("path") or ""))
+
+    def _stems_render(self, it):
+        """Starts the mix (unless the same mix is already on disk / being made)."""
+        self.__dict__.setdefault("_stems_after", {}).pop(it["id"], None)
+        jobs = self.__dict__.setdefault("_stems_jobs", {})
+        out = self._stems_out_path(it)
+        it["path"] = out
+        old = jobs.get(it["id"])
+        if old is not None:
+            if old.out == out:
+                return
+            old.cancel()
+            jobs.pop(it["id"], None)
+        use = [s_ for s_ in it.get("stems") or [] if not s_["mute"] and s_["dur"] > 0]
+        if not use or os.path.isfile(out):
+            self._wf_redraw(it["id"])
+            return
+        if not self._ffmpeg_path():
+            self._status_raw(self.t("stm_no_ffmpeg"))
+            return
+        jobs[it["id"]] = StemsRender(self, it, out)
+        self._stems_poll(it["id"])
+
+    def _stems_poll(self, iid):
+        job = self.__dict__.get("_stems_jobs", {}).get(iid)
+        if job is None:
+            return
+        self._wf_redraw(iid)
+        self.root.after(400, lambda: self._stems_poll(iid))
+
+    def _stems_done(self, job, ok, total):
+        jobs = self.__dict__.setdefault("_stems_jobs", {})
+        if jobs.get(job.iid) is job:
+            jobs.pop(job.iid, None)
+        it = next((x for x in self.items if x["id"] == job.iid), None)
+        if it is None:
+            return
+        if ok:
+            it["missing"] = False
+            self._refresh_row(it)
+            self._status_raw(self.t("stm_ready", name=it.get("name") or "Stems"))
+            self._stems_gc(it)
+        else:
+            it["stems_err"] = job.error
+            diag_log(f"stems render failed: {job.error}")
+            self._status_raw(self.t("stm_failed", e=job.error))
+        self._wf_redraw(it["id"])
+
+    def _stems_gc(self, it):
+        """Older mixes of this item go (only the current one is kept)."""
+        d = os.path.join(app_data_dir(), "stems_cache")
+        keep = os.path.basename(it["path"])
+        try:
+            for f in os.listdir(d):
+                if f.startswith(f"stems_{it['uid']}_") and f != keep and ".part" not in f:
+                    try:
+                        os.remove(os.path.join(d, f))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    def _stems_add_files(self, it, paths=None):
+        paths = paths or filedialog.askopenfilenames(parent=self.root, title=self.t("stm_add"))
+        if not paths:
+            return
+        stems = list(it.get("stems") or [])
+
+        def probe(ps=list(paths)):
+            res = []
+            for p in ps:
+                d, v, a, img = stem_probe(self._ffmpeg_path(), p) if self._ffmpeg_path() else (STEM_IMG_DUR if is_image(p) else 0.0, True, True, is_image(p))
+                res.append((p, d, v, a, img))
+            self._uiq.put(lambda: done(res))
+
+        def done(res):
+            cur = list(it.get("stems") or [])
+            for p, d, v, a, img in res:
+                if d <= 0 and not img:
+                    self._status_raw(self.t("stm_unreadable", name=os.path.basename(p)))
+                    continue
+                nid = max([x["id"] for x in cur] + [0]) + 1
+                cur.append({"id": nid, "name": os.path.splitext(os.path.basename(p))[0], "path": p, "start": 0.0, "dur": d,
+                            "img": img, "has_v": v, "has_a": a, "color": STEM_COLORS[(nid - 1) % len(STEM_COLORS)]})
+            it["stems"] = cur
+            self._stems_changed(it)
+        self._status_raw(self.t("stm_reading"))
+        del stems
+        threading.Thread(target=probe, daemon=True).start()
+
+    # ---- the editor (drawn in the item's expanded rows)
+    def _stems_rows(self, it):
+        return len(it.get("stems") or []) + 2                 # one lane per stem + the ruler + «＋ Add stem»
+
+    def _stems_geom(self, it, w, h):
+        stems = it.get("stems") or []
+        n = len(stems) + 2
+        lh = h / max(1, n)
+        x0, ww = 34, max(10, w - 40)
+        total = stems_total(stems)
+        scale = max(10.0, total * 1.25, *(s_["start"] + s_["dur"] + 2 for s_ in stems)) if stems else 10.0
+        return stems, lh, x0, ww, total, scale
+
+    def _stems_draw(self, it, ent, w, h, pos):
+        theme = THEMES[self.theme_name]
+        cv = ent["cv"]
+        job = self.__dict__.get("_stems_jobs", {}).get(it["id"])
+        drag = self.__dict__.get("_stm_drag")
+        key = ("stems", w, h, self.theme_name, json.dumps(it.get("stems"), sort_keys=True), round(job.progress, 2) if job else None,
+               None if pos is None else round(pos, 1), str(drag), self._stems_ready(it), it.get("stems_err"),
+               (self.__dict__.get("_stm_sel") or {}).get(it["id"]))
+        if ent["key"] == key:
+            return
+        ent["key"] = key
+        stems, lh, x0, ww, total, scale = self._stems_geom(it, w, h)
+        cv.delete("all")
+        cv.configure(bg=theme["TREE_BG"])
+        sel = (self.__dict__.get("_stm_sel") or {}).get(it["id"])
+        for k, s_ in enumerate(stems):
+            y0, y1 = k * lh + 2, (k + 1) * lh - 2
+            cv.create_rectangle(x0, y0, x0 + ww, y1, fill=theme["PANEL"], outline="")
+            cv.create_text(4, (y0 + y1) / 2, text=str(k + 1), fill=theme["MUTED"], anchor="w", font=(UI_FONT, 8))
+            if s_["dur"] <= 0:
+                continue
+            xa, xb = x0 + ww * s_["start"] / scale, x0 + ww * (s_["start"] + s_["dur"]) / scale
+            col = s_["color"] if not s_["mute"] else theme["MUTED"]
+            cv.create_rectangle(xa, y0, max(xa + 3, xb), y1, fill=col, outline="white" if sel == s_["id"] else col,
+                                width=2 if sel == s_["id"] else 1, stipple="" if not s_["mute"] else "gray50")
+            icon = "🖼" if s_["img"] else ("🎬" if s_["has_v"] else "♪")
+            lab = f"{icon} {s_['name']}   {ruler_txt(s_['start'], 0.5)} → {ruler_txt(s_['start'] + s_['dur'], 0.5)}" + \
+                ("   (mute)" if s_["mute"] else "") + ("" if os.path.isfile(s_["path"]) else "   ⚠")
+            tid = cv.create_text(xa + 6, (y0 + y1) / 2, text=lab, fill="white", anchor="w", font=(UI_FONT, 8, "bold"))
+            bb = cv.bbox(tid)
+            if bb and bb[2] > xb - 2:                         # (a short block: the name stays readable, clipped by the lane)
+                cv.itemconfigure(tid, text=f"{icon} {s_['name']}")
+        yr = len(stems) * lh
+        draw_time_ruler(cv, x0, x0 + ww, yr + 1, 0.0, scale, theme["MUTED"], (UI_FONT, 7))
+        if total > 0:
+            xt = x0 + ww * total / scale
+            cv.create_line(xt, 0, xt, yr, fill=theme["ACCENT"], dash=(4, 3))
+        ya = yr + lh * 1.5
+        cv.create_text(x0, ya, text="＋ " + self.t("stm_add"), fill=theme["ACCENT"], anchor="w", font=(UI_FONT, 9, "bold"),
+                       tags="add")
+        if job is not None:
+            info = self.t("stm_rendering", p=int(job.progress * 100))
+        elif it.get("stems_err") and not self._stems_ready(it):
+            info = self.t("stm_failed", e=it["stems_err"])
+        elif stems and not self._stems_ready(it):
+            info = self.t("stm_pending")
+        else:
+            info = self.t("stm_total", t=ruler_txt(total, 0.5)) if stems else self.t("stm_empty")
+        cv.create_text(x0 + ww, ya, text=info, fill=theme["MUTED"], anchor="e", font=(UI_FONT, 8))
+        if pos is not None and scale > 0:
+            x = x0 + ww * min(1.0, pos / scale)
+            cv.create_line(x, 0, x, yr, fill="#ffffff" if self.theme_name == "dark" else "#000000", width=2)
+
+    def _stems_hit(self, it, e):
+        """(lane, stem or None, time) under the mouse in the editor."""
+        try:
+            w, h = e.widget.winfo_width(), e.widget.winfo_height()
+        except tk.TclError:
+            return None, None, 0.0
+        stems, lh, x0, ww, total, scale = self._stems_geom(it, w, h)
+        lane = int(e.y // max(1, lh))
+        t = max(0.0, (e.x - x0) / ww * scale)
+        s_ = stems[lane] if 0 <= lane < len(stems) else None
+        if s_ is not None and not (s_["start"] - 0.05 * scale / 10 <= t <= s_["start"] + s_["dur"]):
+            s_ = None
+        return lane, s_, t
+
+    def _stems_press(self, it, e):
+        stems, lh, x0, ww, total, scale = self._stems_geom(it, e.widget.winfo_width(), e.widget.winfo_height())
+        lane, s_, t = self._stems_hit(it, e)
+        if lane == len(stems) + 1 or (lane >= len(stems) and e.x < x0 + 140):
+            if lane == len(stems) + 1:
+                self._stems_add_files(it)
+            return
+        if s_ is not None:
+            self.__dict__.setdefault("_stm_sel", {})[it["id"]] = s_["id"]
+            self._stm_drag = {"iid": it["id"], "sid": s_["id"], "x": e.x, "y": e.y, "start": s_["start"], "lane": lane,
+                              "moved": False, "scale": scale, "ww": ww, "lh": lh}
+            self._wf_redraw(it["id"])
+            return
+        if lane < len(stems) or lane == len(stems):            # empty space / ruler: the time cursor goes there
+            self._marker_seek(it, min(t, total)) if self._stems_ready(it) and total > 0 else None
+
+    def _stems_motion(self, it, e):
+        d = self.__dict__.get("_stm_drag")
+        if not d or d["iid"] != it["id"]:
+            return
+        stems = it["stems"]
+        s_ = next((x for x in stems if x["id"] == d["sid"]), None)
+        if s_ is None:
+            return
+        if abs(e.x - d["x"]) > 2 or abs(e.y - d["y"]) > 3:
+            d["moved"] = True
+        new = max(0.0, d["start"] + (e.x - d["x"]) / d["ww"] * d["scale"])
+        snap = 0.1 if d["scale"] < 120 else 0.5
+        s_["start"] = round(round(new / snap) * snap, 2)
+        for o in stems:                                         # snap to the other stems' starts / ends (8 px)
+            for edge in (o["start"], o["start"] + o["dur"]):
+                if o is not s_ and abs((s_["start"] - edge) / d["scale"] * d["ww"]) < 8:
+                    s_["start"] = round(edge, 2)
+        lane = max(0, min(len(stems) - 1, int(e.y // max(1, d["lh"]))))
+        k = stems.index(s_)
+        if lane != k:
+            stems.insert(lane, stems.pop(k))
+        ent = (self.__dict__.get("_wf_cv") or {}).get(it["id"])
+        if ent is not None:
+            ent["key"] = None
+            self._wf_place()
+
+    def _stems_release(self, it, e):
+        d = self.__dict__.pop("_stm_drag", None)
+        if not d or d["iid"] != it["id"]:
+            return
+        if d["moved"]:
+            self._stems_changed(it)
+
+    def _stems_rename(self, it, s_):
+        name = simpledialog.askstring(self.t("stm_title"), self.t("stm_name"), initialvalue=s_["name"], parent=self.root)
+        if name is not None and name.strip():
+            s_["name"] = name.strip()[:60]
+            self._stems_changed(it, render=False)
+
+    def _stems_double(self, it, e):
+        _lane, s_, _t = self._stems_hit(it, e)
+        self.__dict__.pop("_stm_drag", None)
+        if s_ is not None:
+            self._stems_rename(it, s_)
+
+    def _stems_menu(self, it, e):
+        _lane, s_, t = self._stems_hit(it, e)
+        m = self._make_menu(self.root)
+        fmt = stems_fmt_clean(it.get("stems_fmt"))
+        if s_ is not None:
+            stems = it["stems"]
+            k = stems.index(s_)
+
+            def set_(**kw):
+                s_.update(kw)
+                self._stems_changed(it)
+
+            def replace():
+                p = filedialog.askopenfilename(parent=self.root, title=self.t("stm_replace"))
+                if p:
+                    d, v, a, img = stem_probe(self._ffmpeg_path(), p) if self._ffmpeg_path() else (STEM_IMG_DUR, True, True, is_image(p))
+                    set_(path=p, dur=d, has_v=v, has_a=a, img=img)
+
+            def start_at():
+                v = simpledialog.askfloat(self.t("stm_title"), self.t("stm_start_q"), initialvalue=s_["start"], minvalue=0,
+                                          maxvalue=86400, parent=self.root)
+                if v is not None:
+                    set_(start=round(v, 2))
+
+            def img_dur():
+                v = simpledialog.askfloat(self.t("stm_title"), self.t("stm_dur_q"), initialvalue=s_["dur"], minvalue=0.1,
+                                          maxvalue=86400, parent=self.root)
+                if v is not None:
+                    set_(dur=round(v, 2))
+
+            def move(d):
+                j = max(0, min(len(stems) - 1, k + d))
+                stems.insert(j, stems.pop(k))
+                self._stems_changed(it)
+
+            def dup():
+                nid = max(x["id"] for x in stems) + 1
+                stems.insert(k + 1, dict(s_, id=nid, color=STEM_COLORS[(nid - 1) % len(STEM_COLORS)]))
+                self._stems_changed(it)
+
+            def remove():
+                stems.pop(k)
+                self._stems_changed(it)
+            m.add_command(label=self.t("stm_rename"), command=lambda: self._stems_rename(it, s_))
+            m.add_command(label=self.t("stm_replace"), command=replace)
+            m.add_command(label=self.t("stm_start_q").rstrip(":") + f"  ({fmt_ms(s_['start'])})…", command=start_at)
+            if s_["img"]:
+                m.add_command(label=self.t("stm_dur_q").rstrip(":") + f"  ({fmt_ms(s_['dur'])})…", command=img_dur)
+            m.add_command(label=("✓ " if s_["mute"] else "     ") + self.t("stm_mute"), command=lambda: set_(mute=not s_["mute"]))
+            cm = self._make_menu(m)
+            for c in STEM_COLORS:
+                cm.add_command(label=("● " if c == s_["color"] else "     ") + c, foreground=c, command=lambda c_=c: set_(color=c_))
+            m.add_cascade(label=self.t("stm_color"), menu=cm)
+            m.add_command(label="▲ " + self.t("stm_up"), command=lambda: move(-1), state="normal" if k > 0 else "disabled")
+            m.add_command(label="▼ " + self.t("stm_down"), command=lambda: move(1), state="normal" if k < len(stems) - 1 else "disabled")
+            m.add_command(label=self.t("stm_dup"), command=dup)
+            m.add_command(label=self.t("stm_remove"), command=remove)
+            m.add_separator()
+        m.add_command(label="＋ " + self.t("stm_add") + "…", command=lambda: self._stems_add_files(it))
+        sm = self._make_menu(m)
+        for sz in STEMS_SIZES:
+            sm.add_command(label=("● " if sz == fmt["size"] else "     ") + sz,
+                           command=lambda z=sz: (it.__setitem__("stems_fmt", dict(fmt, size=z)), self._stems_changed(it)))
+        m.add_cascade(label=self.t("stm_size"), menu=sm)
+        fm = self._make_menu(m)
+        for f_ in STEMS_FPS:
+            fm.add_command(label=("● " if f_ == fmt["fps"] else "     ") + f_ + " fps",
+                           command=lambda z=f_: (it.__setitem__("stems_fmt", dict(fmt, fps=z)), self._stems_changed(it)))
+        m.add_cascade(label="FPS", menu=fm)
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
 
     def _trecho_text(self, it):
         if it["in"] <= 0 and not it["out"]:
@@ -39692,6 +40275,7 @@ class App:
         menu.add_command(label=self.t("btn_web"), command=self.open_web_dialog)
         menu.add_command(label=self.t("btn_stream"), command=self.add_stream)
         menu.add_command(label=self.t("btn_isf"), command=self.add_isf)
+        menu.add_command(label=self.t("btn_stems"), command=self.add_stems)
         menu.add_command(label=self.t("btn_gdrive"), command=self.open_gdrive)
         cap = self._make_menu(menu)
         for k in ("video", "audio", "screen") + (() if IS_MAC else ("window",)):      # macOS: no window capture (avfoundation)
@@ -46928,6 +47512,8 @@ class App:
                 "freeze_last": it["fl"], "with_next": it["wn"], "sim": sim,
                 "in": it["in"], "out": it["out"],
                 "marks": marks_clean(it.get("marks")), "mkloop": mkloop_clean(it.get("mkloop"), marks_clean(it.get("marks"))),
+                **({"stems": stems_clean(it.get("stems")), "stems_fmt": stems_fmt_clean(it.get("stems_fmt"))}
+                   if it.get("stems") is not None else {}),
                 "aspect": it["aspect"], "transform": (None if xf_is_default(it.get("xf")) else dict(it["xf"])),
                 "schedule": it.get("sched", "00:00:00"),
                 "schedule_on": it.get("sched_on", False),
@@ -47299,6 +47885,13 @@ class App:
             it["ms"] = int(num(raw.get("ms"), 0, 0, 600000))
             it["marks"] = marks_clean(raw.get("marks"))
             it["mkloop"] = mkloop_clean(raw.get("mkloop"), it["marks"])
+            if isinstance(raw.get("stems"), list):              # Stems: the mix comes from the stems (made again when needed)
+                it["stems"] = stems_clean(raw["stems"])
+                it["stems_fmt"] = stems_fmt_clean(raw.get("stems_fmt"))
+                it["dur"] = stems_total(it["stems"])
+                it["path"] = self._stems_out_path(it)
+                it["missing"] = False
+                self.root.after(1500, lambda i=it: self._stems_render(i))
             it["f1"] = raw.get("freeze_first") is True
             it["fl"] = raw.get("freeze_last") is True
             it["wn"] = raw.get("with_next") is True
@@ -47401,6 +47994,8 @@ class App:
         """Items that get the expand arrow: files / YouTube videos with sound (not live inputs, groups, pictures, web pages)."""
         if not it or it.get("is_group") or is_live(it) or it.get("spotify"):
             return False
+        if it.get("stems") is not None:                 # Stems: the arrow opens the stems' editor
+            return True
         if it.get("is_youtube"):
             return True
         ext = os.path.splitext(str(it.get("path") or ""))[1].lower()
@@ -47463,6 +48058,11 @@ class App:
             diag_log(f"list expand arrow: default one ({exc})")
 
     def _wf_rows(self, it):
+        if it is not None and it.get("stems") is not None:
+            return self._stems_rows(it)
+        return self._wf_rows_wave(it)
+
+    def _wf_rows_wave(self, it):
         data = self._wave_channels(it)
         if not data or not data.get("ch"):
             return 1
@@ -47566,6 +48166,8 @@ class App:
                 cv.bind("<ButtonRelease-1>", lambda e, i=iid: self._wf_drag(i, e, True))  # output's waveform)
                 for seq in ("<Button-3>", "<Button-2>" if IS_MAC else "<Control-Button-3>"):
                     cv.bind(seq, lambda e, i=iid: self._wf_menu(i, e))                    # markers
+                cv.bind("<Double-Button-1>", lambda e, i=iid: self._stems_double(next(x for x in self.items if x["id"] == i), e)
+                        if next((x for x in self.items if x["id"] == i), {}).get("stems") is not None else None)
             ent["cv"].place(x=2, y=y0, width=w, height=y1 - y0)
             self._wf_draw(iid, ent, w, full_h)
             try:
@@ -47579,6 +48181,12 @@ class App:
         it = next((x for x in self.items if x["id"] == iid), None)
         if it is None:
             return
+        if it.get("stems") is not None:
+            if iid not in self.sel:
+                self.sel, self.anchor = [iid], iid
+                self._selection_changed()
+            self._stems_press(it, e)
+            return
         if iid not in self.sel:
             self.sel, self.anchor = [iid], iid
             self._selection_changed()
@@ -47590,6 +48198,11 @@ class App:
         item's preview. The cursor follows the mouse at once."""
         it = next((x for x in self.items if x["id"] == iid), None)
         if it is None:
+            return
+        if it.get("stems") is not None:
+            if force:
+                return
+            (self._stems_release if final else self._stems_motion)(it, e)
             return
         data = self._wave_channels(it)
         try:
@@ -47736,6 +48349,15 @@ class App:
 
     def _wf_draw(self, iid, ent, w, h):
         it = next((x for x in self.items if x["id"] == iid), None)
+        if it is not None and it.get("stems") is not None:
+            pos = (self.__dict__.get("_pp_cache") or {}).get(iid, (None, None))[0]
+            if pos is None and self.ip_item is it:
+                try:
+                    pos = float(self.ip.time_pos) if self.ip is not None and self.ip.time_pos is not None else None
+                except Exception:
+                    pos = None
+            self._stems_draw(it, ent, w, h, pos)
+            return
         data = self._wave_channels(it)
         theme = THEMES[self.theme_name]
         pos = (self.__dict__.get("_pp_cache") or {}).get(iid, (None, None))[0]     # (output or PiP: see _play_positions)
@@ -48852,7 +49474,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.188", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.189", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

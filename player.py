@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.190)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.191)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -309,6 +309,31 @@ if IS_MAC:
         + [d for d in MAC_LIB_DIRS if os.path.isdir(d)] + [os.environ.get("DYLD_FALLBACK_LIBRARY_PATH", ""), "/usr/lib"])
 
 UI_FONT = "Segoe UI" if IS_WIN else ("Helvetica Neue" if IS_MAC else "DejaVu Sans")
+
+
+def _ui_scale():
+    """Windows «text size» 125 % / 150 % …: Tk makes the fonts bigger by itself (the app is DPI-aware), but sizes given in pixels
+    (row heights, the monitors, the waveforms…) did not grow with them: rows cut the text, panels overlapped. px() scales them."""
+    try:
+        if os.environ.get("MMP_UI_SCALE"):                 # (tests / a manual override)
+            return max(1.0, min(3.0, float(os.environ["MMP_UI_SCALE"])))
+    except ValueError:
+        pass
+    if not IS_WIN:
+        return 1.0
+    try:
+        import ctypes as _ct
+        dpi = _ct.windll.user32.GetDpiForSystem()
+        return max(1.0, min(3.0, dpi / 96.0)) if dpi else 1.0
+    except Exception:
+        return 1.0
+
+
+UI_SCALE = _ui_scale()
+
+
+def px(n):
+    return int(round(n * UI_SCALE))
 SYM_FONT = "Segoe UI Symbol" if IS_WIN else UI_FONT                          # ▶ ⏹ ⇤ …: the system falls back to a symbol font itself
 MONO_FONT = "Consolas" if IS_WIN else ("Menlo" if IS_MAC else "DejaVu Sans Mono")
 
@@ -3161,7 +3186,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.190":
+            if fh.read().strip() == "v5.38.191":
                 return
     except OSError:
         pass
@@ -3170,7 +3195,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.190")
+                fh.write("v5.38.191")
         except OSError:
             pass
         try:
@@ -3318,7 +3343,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.190")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.191")}
     except OSError:
         skipped = set()
 
@@ -3362,7 +3387,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.190\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.191\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3445,7 +3470,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.190\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.191\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3806,7 +3831,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.190 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.191 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -6874,8 +6899,35 @@ void main() {
 WEB_FPS = ("25", "30", "50", "60", "15")      # lavfi: a synthetic source, used by the tests only
 _NOWIN = 0x08000000 if sys.platform == "win32" else 0            # CREATE_NO_WINDOW
 
-_KILL_TOOLS = re.compile(r"^(ffmpeg|ffprobe|ffplay|yt-dlp[\w.-]*|deno|node|cloudflared[\w.-]*|mmp[\w.-]*|powershell|pwsh|cmd|ping|"
-                         r"python|pythonw|regsvr32|conhost)\.exe$", re.I)
+_KILL_TOOLS = re.compile(r"^(ffmpeg|ffprobe|ffplay|yt-dlp[\w.-]*|deno|node|bun|cloudflared[\w.-]*|mmp[\w.-]*|powershell|pwsh|cmd|ping|"
+                         r"python|pythonw|regsvr32|conhost|netsh|curl|tar|wmic|timeout|findstr|tasklist|7za?|whisper[\w.-]*)\.exe$", re.I)
+_SPAWNED = set()                                   # every process this app started (Windows: ended with it, see kill_child_tools)
+if sys.platform == "win32":
+    _Popen_init = subprocess.Popen.__init__
+
+    def _popen_track(self, *a, **kw):
+        _Popen_init(self, *a, **kw)
+        try:
+            _SPAWNED.add(int(self.pid))
+        except Exception:
+            pass
+    subprocess.Popen.__init__ = _popen_track
+
+
+def _proc_ctime(k32, pid):
+    """A process's creation time (Windows FILETIME as an int), or None."""
+    import ctypes
+    from ctypes import wintypes as wt
+    h = k32.OpenProcess(0x1000, False, pid)                 # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        c, e_, k_, u_ = wt.FILETIME(), wt.FILETIME(), wt.FILETIME(), wt.FILETIME()
+        if k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e_), ctypes.byref(k_), ctypes.byref(u_)):
+            return (c.dwHighDateTime << 32) | c.dwLowDateTime
+        return None
+    finally:
+        k32.CloseHandle(h)
 
 
 def kill_child_tools():
@@ -6911,7 +6963,20 @@ def kill_child_tools():
         if pid != ppid:
             kids.setdefault(ppid, []).append((pid, name))
     me = os.getpid()
-    todo, seen, found = [me], {me}, []
+    # the walk starts at this process AND at every process it started: a tool whose parent already ended (e.g. ffmpeg started
+    # through cmd / PowerShell / a launcher that exited) is no longer under this process in the tree and used to stay running.
+    # A recorded number now used by an unrelated program is skipped: only the tools' names are ended, and only when the process
+    # was created after this app started.
+    alive = {pid: name for pid, _pp, name in procs}
+    t_me = _proc_ctime(k32, me)
+    def mine(p_):
+        c_ = _proc_ctime(k32, p_)
+        return c_ is None or t_me is None or c_ >= t_me
+    roots = [me] + [p_ for p_ in _SPAWNED if p_ != me and (p_ not in alive or mine(p_))]
+    todo, seen, found = list(roots), set(roots), []
+    for p_ in roots[1:]:
+        if p_ in alive:
+            found.append((p_, alive[p_]))
     while todo:
         for pid, name in kids.get(todo.pop(), ()):
             if pid not in seen:
@@ -6920,7 +6985,7 @@ def kill_child_tools():
                 todo.append(pid)
     n = 0
     for pid, name in reversed(found):                       # (the deepest first)
-        if not _KILL_TOOLS.match(name):
+        if not _KILL_TOOLS.match(name) or not mine(pid):
             continue
         h = k32.OpenProcess(0x0001, False, pid)             # PROCESS_TERMINATE
         if h:
@@ -7515,12 +7580,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.190 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.191 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.190)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.191)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15025,7 +15090,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.190 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.191 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15288,7 +15353,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.190"
+APP_BUILD = "v5.38.191"
 APP_VERSION = "Beta V0.4"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -15326,8 +15391,8 @@ UI_EVERY = 5
 PREVIEW_EVERY = 5       
 MONITOR_POLL_MS = 2000  
 SCHED_EVERY = 7         
-OUT_PANEL_W = 440       
-VIEW_W, VIEW_H = 200, 112      
+OUT_PANEL_W = px(440)    
+VIEW_W, VIEW_H = px(200), px(112)      
 PV_W, PV_H = VIEW_W, VIEW_H    
 IP_W, IP_H = VIEW_W, VIEW_H
 XF_LOAD_LAT = 0.35          # first guess of the time between «load the next file» and its first picture (learned per output)
@@ -15340,6 +15405,7 @@ MIN_GAP = 0.04
 COLUMNS = [("pos", 44), ("nome", 180), ("out", 110), ("pips", 96), ("next", 140), ("rep", 70), ("mute", 60),
            ("fade_in", 140), ("fade_out", 140),
            ("f1", 80), ("fl", 90), ("sim", 150), ("sched", 140), ("dow", 150), ("dur", 110), ("trecho", 160), ("mkloop", 150)]
+COLUMNS = [(c_, px(w_)) for c_, w_ in COLUMNS]          # (Windows text at 125 % / 150 %: wider columns)
 
 ASPECTS = ["fit", "fill", "stretch", "orig", "a169", "a43"]
 FADE_COLS = ("fade_in", "fade_out")
@@ -17025,6 +17091,8 @@ STR["pt"].update({
     "mk_prev_tip": "Marcador anterior do item a tocar", "mk_next_tip": "Marcador seguinte do item a tocar",
     "mk_loop_set": "Loop entre {a} e {b}", "mk_wf_tip": "Botão direito: marcadores", "mk_none": "Este item não tem marcadores.",
     "btn_triggers": "Triggers",
+    "loop_off": "Sem loop", "loop_inf": "Infinito", "loop_n": "{n} vezes", "loop_other": "Outro número de vezes…",
+    "loop_times_q": "Quantas vezes toca o item:",
     "btn_stems": "Stems", "stm_added": "Stems: abre a seta do item e usa «＋ Adicionar stem».", "stm_add": "Adicionar stem",
     "stm_ready": "Stems prontos: «{name}».", "stm_failed": "A mistura dos stems falhou: {e}", "stm_no_ffmpeg": "Os Stems precisam do ffmpeg.",
     "stm_reading": "A ler os ficheiros…", "stm_unreadable": "Não consegui ler «{name}».", "stm_rendering": "A preparar a mistura… {p}%",
@@ -17042,6 +17110,8 @@ STR["en"].update({
     "mk_prev_tip": "Previous marker of the playing item", "mk_next_tip": "Next marker of the playing item",
     "mk_loop_set": "Loop between {a} and {b}", "mk_wf_tip": "Right click: markers", "mk_none": "This item has no markers.",
     "btn_triggers": "Triggers",
+    "loop_off": "No loop", "loop_inf": "Infinite", "loop_n": "{n} times", "loop_other": "Another number of times…",
+    "loop_times_q": "How many times the item plays:",
     "btn_stems": "Stems", "stm_added": "Stems: open the item's arrow and use «＋ Add stem».", "stm_add": "Add stem",
     "stm_ready": "Stems ready: «{name}».", "stm_failed": "Mixing the stems failed: {e}", "stm_no_ffmpeg": "Stems need ffmpeg.",
     "stm_reading": "Reading the files…", "stm_unreadable": "Could not read «{name}».", "stm_rendering": "Preparing the mix… {p}%",
@@ -17051,6 +17121,24 @@ STR["en"].update({
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
 })
+
+
+def loop_file_val(it, marked=False):
+    """mpv's loop-file for an item: «Loop» off -> no; Infinite -> inf; N times (the item plays N times) -> N-1 repeats."""
+    if not it or not it.get("repeat") or marked:
+        return "no"
+    try:
+        n = int(it.get("rep_n") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return "inf" if n <= 0 else str(max(0, n - 1))
+
+
+def loop_finite(it):
+    try:
+        return bool(it and it.get("repeat") and int(it.get("rep_n") or 0) > 0)
+    except (TypeError, ValueError):
+        return False
 
 
 def marks_clean(raw):
@@ -18706,6 +18794,21 @@ class Compositor:
         with self.lock:
             if deck not in self.decks:
                 self.decks.append(deck)
+        self.wait_decks([deck])
+
+    def wait_decks(self, decks, timeout=2.0):
+        """Waits (a frame or two) until the render thread has given these decks their mpv render context. A file loaded
+        BEFORE that has no video output in libmpv: the sound played and the picture stayed black until the next file."""
+        th = getattr(self, "_thread", None)
+        if th is None or not th.is_alive():
+            return True
+        t0 = time.monotonic()
+        while any(d.ctx is None and not d.dead for d in decks):
+            if time.monotonic() - t0 > timeout or self.failed:
+                diag_log(f"{self.name}: render context not ready after {timeout:g} s (failed={self.failed or 'no'})")
+                return False
+            time.sleep(0.005)
+        return True
 
     def remove_deck(self, deck):
         with self.lock:
@@ -21265,7 +21368,7 @@ class Timeline(tk.Canvas):
         self.ruler = ruler              # True: a minutes:seconds ruler under the waveform (outputs)
         self.marks = []                 # the item's markers [(t, text)]: drawn on the waveform (outputs)
         theme = THEMES[self.app.theme_name]
-        super().__init__(parent, height=48 + (self.RULER_H if ruler else 0), bg=theme["PANEL"], highlightthickness=0, cursor="hand2")
+        super().__init__(parent, height=48 + (self.RULER_H + (px(16) - 16) if ruler else 0), bg=theme["PANEL"], highlightthickness=0, cursor="hand2")
         self.on_seek, self.on_marker = on_seek, on_marker
         self.dur, self.pos, self.t_in, self.t_out = 0.0, 0.0, 0.0, None
         self._drag = None
@@ -23003,7 +23106,7 @@ class SsListView:
         self.box = ttk.Frame(parent)
         self.images, self.paths, self.on_move, self._src = {}, [], on_move, None
         if thumbs:
-            ttk.Style().configure("Thumb.Treeview", rowheight=SS_THUMB[1] + 8)
+            ttk.Style().configure("Thumb.Treeview", rowheight=SS_THUMB[1] + px(8))
         self.tv = ttk.Treeview(self.box, columns=("n", "name"), show="tree", selectmode="extended", height=8,
                                style="Thumb.Treeview" if thumbs else "Treeview")
         self.tv.column("#0", width=(SS_THUMB[0] + 14) if thumbs else 2, stretch=False)
@@ -25000,6 +25103,7 @@ class App:
         out._dual_tr = None
         self._comp_canvas_update(out)
         comp.start()
+        comp.wait_decks(decks)                       # (nothing is loaded before the decks can draw: see wait_decks)
         self._dual_failed = False
         if self.cfg.pop("dual_failed", None):
             save_config(self.cfg)
@@ -25363,7 +25467,7 @@ class App:
         try:
             self._setp(pl, "start", f"{item['in']:.3f}" if item["in"] > 0 else "none")
             self._setp(pl, "end", f"{item['out']:.3f}" if item["out"] else "none")
-            self._setp(pl, "loop_file", "inf" if item["repeat"] else "no")
+            self._setp(pl, "loop_file", loop_file_val(item))
             self._setp(pl, "image_display_duration", self._img_dur(item))
             pl.volume = float(out.vol.get())
             pl.mute = self._pip_muted(out, n, item)
@@ -25500,7 +25604,7 @@ class App:
                 pass
             self._setp(pl, "start", f"{item['in']:.3f}" if item["in"] > 0 else "none")
             self._setp(pl, "end", f"{item['out']:.3f}" if item["out"] else "none")
-            self._setp(pl, "loop_file", "inf" if item["repeat"] else "no")
+            self._setp(pl, "loop_file", loop_file_val(item))
             pl.volume = float(out.vol.get())
             pl.mute = self._pip_muted(out, n, item)
             self._yt_play(pl, item, "pv")                   # (a PiP is small: the light YouTube quality, less CPU for the output)
@@ -27420,7 +27524,7 @@ class App:
         fxf.pack(fill="both", expand=True, pady=(8, 0))
         tv = ttk.Treeview(fxf, columns=("name", "u", "a", "mode", "px"), show="headings", height=5, selectmode="browse",
                           style="Dmx.Treeview")
-        ttk.Style().configure("Dmx.Treeview", rowheight=22, font=(UI_FONT, 9))
+        ttk.Style().configure("Dmx.Treeview", rowheight=px(22), font=(UI_FONT, 9))
         for cid, lab, wd in (("name", self.t("dmx_name"), 110), ("u", self.t("dmx_univ"), 50), ("a", self.t("dmx_addr"), 50),
                              ("mode", self.t("dmx_mode"), 60), ("px", self.t("dmx_cells"), 60)):
             tv.heading(cid, text=lab)
@@ -32542,7 +32646,7 @@ class App:
     UR_KEYS = ("path", "name", "output", "also", "next", "repeat", "fade_in", "fade_out", "fade_in_on", "fade_out_on", "mute",
                "gain_db", "eq", "agc", "vst", "ms", "f1", "fl", "wn", "sim", "in", "out", "aspect", "xf", "sched", "sched_on",
                "sched_dow", "pip", "is_group", "group", "collapsed", "cap", "ss", "cd", "ytdl_format", "yt_hw", "hw", "yt_audio",
-               "marks", "mkloop", "stems", "stems_fmt")
+               "marks", "mkloop", "stems", "stems_fmt", "rep_n")
     UR_NAMES = {"pt": {"name": "nome", "output": "output", "also": "também em", "next": "next", "repeat": "loop", "mute": "mute",
                        "gain_db": "volume", "eq": "EQ", "agc": "AGC", "vst": "VST", "in": "IN", "out": "OUT", "aspect": "aspeto",
                        "xf": "transformação", "sched": "horário", "sched_on": "horário", "sched_dow": "dias", "pip": "PiP",
@@ -33847,7 +33951,7 @@ class App:
             return
         try:
             self._setp(out.pv, "pause", bool(item["f1"]))
-            self._setp(out.pv, "loop_file", "inf" if (item["repeat"] and not out.cur_marked) else "no")
+            self._setp(out.pv, "loop_file", loop_file_val(item, out.cur_marked))
             begin = item["in"]
             if start and start > max(0.5, item["in"]) and not is_live(item):
                 begin = start                                   # resume where it was (set before loading: a seek would fail)
@@ -34243,7 +34347,8 @@ class App:
             self._setp(out.m, "start", f"{item['in']:.3f}" if item["in"] > 0 else "none")
             self._setp(out.m, "end", f"{item['out']:.3f}" if item["out"] else "none")
             self._setp(out.m, "image_display_duration", self._img_dur(item))
-            self._setp(out.m, "loop_file", "inf" if (item["repeat"] and not out.cur_marked) else "no")
+            self._setp(out.m, "loop_file", loop_file_val(item, out.cur_marked))
+            out.__dict__.setdefault("_rep_done", {}).pop(item["id"], None)      # (a new start: «N times» counts again)
             try:
                 # fullscreen window: frames timed to the screen's refresh, the sound resampled a hair to match = smooth motion,
                 # sound and picture locked (costs a few ms of start-up). Without a window (NDI / audio only) / live inputs: audio clock.
@@ -34460,7 +34565,7 @@ class App:
     def _apply_loop(self, it):
         for o in self.outs:
             if self._cur_item(o) is it:
-                val = "inf" if (it["repeat"] and not o.cur_marked) else "no"
+                val = loop_file_val(it, o.cur_marked)
                 for p in (o.m, o.pv):
                     if p:
                         self._setp(p, "loop_file", val)
@@ -34476,7 +34581,22 @@ class App:
         if out.num != item["output"] and item["output"] in [o.num for o in self.outs] and not item["repeat"]:
             self.stop(out)                                     # an «also on» output only repeats the item; the playlist moves on from its own output
             return
-        if item["repeat"]:
+        if item["repeat"] and loop_finite(item):
+            # «N times»: mpv repeats the file by itself (loop-file N-1); with IN/OUT marks the app counts the passes
+            done = getattr(out, "_rep_done", {}).get(item["id"], 1) if out.cur_marked else int(item["rep_n"])
+            if out.cur_marked and done < int(item["rep_n"]):
+                out.__dict__.setdefault("_rep_done", {})[item["id"]] = done + 1
+                try:
+                    out.m.seek(out.cur_in, "absolute+exact")
+                    out.m.pause = False
+                except Exception:
+                    pass
+                out.eof_handled = False
+                out.fired = False
+                out.ignore_until = time.time() + 0.3
+                return
+            out.__dict__.setdefault("_rep_done", {}).pop(item["id"], None)
+        elif item["repeat"]:
             if not out.cur_marked:
                 return
             try:
@@ -35831,7 +35951,7 @@ class App:
             "out": f"{self._out_name(it['output'])}{''.join('+' + str(n) for n in (it.get('also') or []))} ▾",
             "pips": "",                                     # the 1-4 buttons are drawn over the cell (_sync_pip_widgets)
             "next": self._next_text(it),
-            "rep": box(it["repeat"]),
+            "rep": (box(True) + (" ∞" if not loop_finite(it) else f" {int(it['rep_n'])}×")) if it["repeat"] else box(False),
             "mute": mute_str,
             "fade_in": "",       # real checkbox + ms box are placed over these cells
             "fade_out": "",
@@ -45972,9 +46092,48 @@ class App:
             pass        # handled by the 1-4 buttons placed over the cell
         elif name == "sim":
             self._menu_sim(it, e)
-        elif name in ("rep", "f1", "fl", "wn"):
+        elif name == "rep":
+            self._loop_menu(it, e)
+        elif name in ("f1", "fl", "wn"):
             self._toggle(it, name)
         return "break"
+
+    def _loop_menu(self, it, e=None):
+        """Click on the «Loop» cell: no loop / infinite / a number of times."""
+        m = self._make_menu(self.root)
+        cur = 0 if not it["repeat"] else (int(it.get("rep_n") or 0) if loop_finite(it) else -1)
+
+        def set_(n):
+            if n == 0:
+                if it["repeat"]:
+                    self._toggle(it, "rep")
+                return
+            it["rep_n"] = 0 if n < 0 else n
+            if not it["repeat"]:
+                self._toggle(it, "rep")
+            if n > 0 and it.get("next") == "none":
+                pass                                       # (after the N times the item goes on to its «Next»)
+            self._refresh_row(it)
+            self._apply_loop(it)
+
+        def other():
+            v = simpledialog.askinteger(self.t("col_rep"), self.t("loop_times_q"), initialvalue=max(2, cur if cur > 0 else 2),
+                                        minvalue=1, maxvalue=9999, parent=self.root)
+            if v:
+                set_(v)
+        m.add_command(label=("● " if cur == 0 else "     ") + self.t("loop_off"), command=lambda: set_(0))
+        m.add_command(label=("● " if cur == -1 else "     ") + self.t("loop_inf") + "  ∞", command=lambda: set_(-1))
+        m.add_separator()
+        for n in (2, 3, 4, 5, 10):
+            m.add_command(label=("● " if cur == n else "     ") + self.t("loop_n", n=n), command=lambda n_=n: set_(n_))
+        m.add_command(label=("● " if cur > 0 and cur not in (2, 3, 4, 5, 10) else "     ") + self.t("loop_other")
+                      + (f"  ({cur}×)" if cur > 0 and cur not in (2, 3, 4, 5, 10) else ""), command=other)
+        x = e.x_root if e is not None else self.root.winfo_pointerx()
+        y = e.y_root if e is not None else self.root.winfo_pointery()
+        try:
+            m.tk_popup(x, y)
+        finally:
+            m.grab_release()
 
     def _targets(self, scope):
         if scope == "sel":
@@ -46397,9 +46556,9 @@ class App:
         else:
             self.icon_cv.grid_remove()
             self.icon_sb.grid_remove()
-            ttk.Style().configure("Thumbs.Treeview", rowheight=THUMB_H + 8)
+            ttk.Style().configure("Thumbs.Treeview", rowheight=max(THUMB_H + 8, px(32)))
             self.tree.configure(style="Thumbs.Treeview" if mode == "thumbs" else "Treeview")
-            self.tree.column("#0", width=(THUMB_W + 34) if mode == "thumbs" else 58, minwidth=58)
+            self.tree.column("#0", width=(THUMB_W + px(34)) if mode == "thumbs" else px(58), minwidth=px(58))
             self.tree.grid(row=0, column=0, sticky="nsew")
             vsb.grid(row=0, column=1, sticky="ns")
             hsb.grid(row=1, column=0, sticky="ew")
@@ -47079,7 +47238,9 @@ class App:
         new = not it[key]
         it[key] = new
         if new and name == "rep":
-            it["next"], it["fl"], it["ms"] = "none", False, 0
+            it["fl"], it["ms"] = False, 0
+            if not loop_finite(it):
+                it["next"] = "none"
         elif new and name == "fl":
             it["next"], it["repeat"], it["ms"] = "none", False, 0
         self._refresh_row(it)
@@ -47532,7 +47693,7 @@ class App:
                 "yt_hw": bool(it.get("yt_hw")), "hw": bool(it.get("hw", True)), "yt_audio": bool(it.get("yt_audio")), "duration": it.get("dur", 0.0), "uid": it.get("uid"),
                 "yt_live": it.get("yt_live") is True, "spotify": it.get("spotify"),
                 "output": it["output"], "also": list(it.get("also") or []), "next": nxt,
-                "repeat": it["repeat"], "fade_in": it.get("fade_in", 0), "fade_out": it.get("fade_out", 0),
+                "repeat": it["repeat"], "rep_n": int(it.get("rep_n") or 0), "fade_in": it.get("fade_in", 0), "fade_out": it.get("fade_out", 0),
                 "fade_in_on": it.get("fade_in_on", False), "fade_out_on": it.get("fade_out_on", False),
                 "mute": it.get("mute", False),
                 "gain_db": round(float(it.get("gain_db") or 0.0), 1), "eq": eq_clean(it.get("eq")), "agc": agc_level(it.get("agc")) or False, "vst": vst_clean(it.get("vst")),
@@ -47901,6 +48062,10 @@ class App:
             al = raw.get("also")
             it["also"] = sorted({n for n in al if isinstance(n, int) and not isinstance(n, bool) and n >= 1 and n != it["output"]}) if isinstance(al, list) else []
             it["repeat"] = raw.get("repeat") is True
+            try:
+                it["rep_n"] = max(0, min(9999, int(raw.get("rep_n") or 0)))
+            except (TypeError, ValueError):
+                it["rep_n"] = 0
             it["fade_in"] = int(num(raw.get("fade_in"), 0, 0, 60000))
             it["fade_out"] = int(num(raw.get("fade_out"), 0, 0, 60000))
             it["fade_in_on"] = raw.get("fade_in_on") is True
@@ -47954,7 +48119,9 @@ class App:
             else:
                 it["sim"] = "none"
             if it["repeat"]:
-                it["next"], it["fl"], it["ms"] = "none", False, 0
+                it["fl"], it["ms"] = False, 0
+                if not loop_finite(it):
+                    it["next"] = "none"
             elif it["fl"]:
                 it["next"], it["ms"] = "none", 0
             elif it["ms"] > 0 and it["next"] == "none":
@@ -48218,6 +48385,17 @@ class App:
         if iid not in self.sel:
             self.sel, self.anchor = [iid], iid
             self._selection_changed()
+        data = self._wave_channels(it)                        # on a marker: it can be dragged (a click without moving = go there)
+        try:
+            w = max(1, e.widget.winfo_width() - 40)
+            secs = float((data or {}).get("secs") or it.get("dur") or 0)
+        except (tk.TclError, TypeError, ValueError):
+            secs = 0
+        if secs > 0:
+            for mk in it.get("marks") or []:
+                if abs(34 + w * mk["t"] / secs - e.x) <= 5:
+                    self._mk_drag = {"iid": iid, "id": mk["id"], "x": e.x, "moved": False, "secs": secs, "w": w}
+                    return
         self._wf_drag(iid, e, False, force=True)
 
     def _wf_drag(self, iid, e, final, force=False):
@@ -48231,6 +48409,28 @@ class App:
             if force:
                 return
             (self._stems_release if final else self._stems_motion)(it, e)
+            return
+        md = self.__dict__.get("_mk_drag")
+        if md is not None and md["iid"] == iid and not force:     # dragging a marker
+            mk = next((m for m in it.get("marks") or [] if m["id"] == md["id"]), None)
+            if mk is None:
+                self._mk_drag = None
+                return
+            if abs(e.x - md["x"]) > 3:
+                md["moved"] = True
+            if md["moved"]:
+                mk["t"] = round(max(0.0, min(md["secs"], (e.x - 34) / md["w"] * md["secs"])), 3)
+                self._wf_redraw(iid)
+            if final:
+                self._mk_drag = None
+                if md["moved"]:
+                    lp = it.get("mkloop")
+                    it["marks"] = marks_clean(it["marks"])           # (sorted again; the ids, and so the loop, stay)
+                    it["mkloop"] = mkloop_clean(lp, it["marks"])
+                    self._refresh_row(it)
+                    self._wf_redraw(iid)
+                else:
+                    self._marker_seek(it, mk["t"])
             return
         data = self._wave_channels(it)
         try:
@@ -49508,7 +49708,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.190", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.191", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -53238,7 +53438,7 @@ class App:
             self._apply_aspect(pl, it.get("aspect", "fit"))
             pl.volume = 0.0
             self._setp(pl, "aid", "auto")
-            self._setp(pl, "loop_file", "inf" if it.get("repeat") else "no")
+            self._setp(pl, "loop_file", loop_file_val(it))
             if cap_is_direct(it) and not self._cap_share(it):   # the device itself, running (a capture card needs ~1 s to open)
                 url, opts = cap_direct_load(it["cap"])
                 self._rtmp_props(pl, True, True)
@@ -53595,7 +53795,7 @@ class App:
                         lightcolor=theme["SCROLL_THUMB"], darkcolor=theme["SCROLL_THUMB"], arrowcolor=theme["FG"])
             s.map(st, background=[("active", theme["MUTED"]), ("pressed", theme["MUTED"])])
         s.configure("Treeview", background=theme["TREE_BG"], fieldbackground=theme["TREE_BG"], foreground=theme["FG"],
-                    rowheight=32, borderwidth=0, font=(UI_FONT, 11))
+                    rowheight=px(32), borderwidth=0, font=(UI_FONT, 11))
         s.configure("Treeview.Heading", background=theme["TREE_HEAD"], foreground=theme["MUTED"], relief="flat",
                     font=(UI_FONT, 9, "bold"), padding=(6, 6))
         s.map("Treeview.Heading", background=[("active", theme["PICKER_ACTIVE"])])
@@ -53734,13 +53934,18 @@ class App:
         out.pick_btn["menu"] = out.pick_menu
         out.pick_btn.pack(side="left")
         out.win_mode = "full"                                            # fullscreen on the chosen screen (key F: a window, for now)
-        out.xf_btn = self._icon(sel, "⤢ Output Transform", lambda o=out: self.open_output_transform(o), "tip_transform", width=0)
+        # Output Transform / DMX / Test pattern: a row of their own under the title row (centred), hidden when collapsed
+        out.tools_x = ttk.Frame(col, style="Panel.TFrame")
+        out.tools_x.pack(fill="x", pady=(0, 4), after=sel_main)
+        tools_in = ttk.Frame(out.tools_x, style="Panel.TFrame")
+        tools_in.pack()
+        out.xf_btn = self._icon(tools_in, "⤢ Output Transform", lambda o=out: self.open_output_transform(o), "tip_transform", width=0)
         out.xf_btn.pack(side="left", padx=(4, 0))
-        out.dmx_btn = self._icon(sel, "◈ DMX", lambda o=out: self.open_dmx(o), "dmx_tip", width=0)     # DMX / Art-Net (lights)
+        out.dmx_btn = self._icon(tools_in, "◈ DMX", lambda o=out: self.open_dmx(o), "dmx_tip", width=0)     # DMX / Art-Net (lights)
         out.dmx_btn.pack(side="left", padx=(4, 0))
         if dmx_clean(getattr(out, "dmx", None)).get("on"):           # (a show with Art-Net on: the button is lit)
             out.dmx_btn.configure(text="◈ DMX •", style="IconOn.TButton")
-        out.tp_btn = self._icon(sel, "▦ Test pattern", None, "tp_tip", width=0)
+        out.tp_btn = self._icon(tools_in, "▦ Test pattern", None, "tp_tip", width=0)
         out.tp_btn.configure(command=lambda o=out: self._tp_menu(o.tp_btn, "out", o))
         out.tp_btn.pack(side="left", padx=(4, 0))
         out.btn = ttk.Button(sel, style="Accent.TButton", takefocus=False, width=8,
@@ -53753,12 +53958,14 @@ class App:
 
         row = ttk.Frame(col, style="Panel.TFrame")
         row.pack(fill="x")
+        row_in = ttk.Frame(row, style="Panel.TFrame")               # (centred in the card: the monitor and what is beside it)
+        row_in.pack()
 
-        fmt_side = ttk.Frame(row, style="Panel.TFrame")             # left of the monitor: resolution / fps / quality / transition
+        fmt_side = ttk.Frame(row_in, style="Panel.TFrame")          # left of the monitor: resolution / fps / quality / transition
         fmt_side.pack(side="left", anchor="n", padx=(0, 6))
-        left_main = ttk.Frame(row, style="Panel.TFrame")
+        left_main = ttk.Frame(row_in, style="Panel.TFrame")
         left_main.pack(side="left", anchor="n")
-        right_side = ttk.Frame(row, style="Panel.TFrame")           # right of the monitor: NDI / Virtual Camera / RTMP / Record
+        right_side = ttk.Frame(row_in, style="Panel.TFrame")        # right of the monitor: NDI / Virtual Camera / RTMP / Record
         right_side.pack(side="left", anchor="n", padx=(6, 0))
         out._fmt_side, out._right_side, out._left_main = fmt_side, right_side, left_main
         arow = ttk.Frame(left_main, style="Panel.TFrame")           # «Audio Out» centred, the device under it, above the monitor
@@ -53981,15 +54188,17 @@ class App:
         self._tip(out.big_btn, "tip_big_mon")
         out.big_btn.pack(side="left", padx=(8, 0))
 
-        volf = out.vol_x = ttk.Frame(col, style="Panel.TFrame")           # under the title row (Turn On), above the monitor
-        volf.pack(fill="x", pady=(0, 4), before=row)
+        out.vol_x = ttk.Frame(col, style="Panel.TFrame")                  # under the title row (Turn On), above the monitor
+        out.vol_x.pack(fill="x", pady=(0, 4), before=row)
+        volf = ttk.Frame(out.vol_x, style="Panel.TFrame")                 # (a compact slider, centred)
+        volf.pack()
         vol_lbl = self._tx(ttk.Label(volf, style="Hint.TLabel"), "out_vol_lbl")
         vol_lbl.configure(background=theme["PANEL"])
         vol_lbl.pack(side="left", padx=(0, 6))
         out.out_mute = tk.BooleanVar(value=False)
         mute_btn = self._tx(ttk.Checkbutton(volf, variable=out.out_mute, takefocus=False,
                                    command=lambda o=out: self._toggle_output_mute(o)), "out_mute_lbl")
-        mute_btn.pack(side="right", padx=(10, 0))                     # in line with the ✕ of the title row
+        mute_btn.pack(side="right", padx=(10, 0))
         out.vol_txt = tk.StringVar(value=str(int(round(float(out.vol.get())))))
         vol_ent = out.vol_ent = ttk.Entry(volf, textvariable=out.vol_txt, width=4, justify="right")   # editable: type 0-100 + Enter
         vol_ent.pack(side="right", padx=(4, 0))
@@ -54001,8 +54210,8 @@ class App:
             vol_ent.bind(seq, lambda e, o=out, d=d: (self._step_out_vol(o, d), "break")[-1])
         out.vol.trace_add("write", lambda *_a, o=out: self._sync_out_vol_txt(o))
         # the volume slider IS the VU meter: the level is drawn inside its track, the handle is the volume
-        out.vu = tk.Canvas(volf, width=60, height=16, bg=theme["PANEL"], highlightthickness=0, bd=0, cursor="hand2")
-        out.vu.pack(side="left", fill="x", expand=True)               # takes all the room between «Volume» and «Mute»
+        out.vu = tk.Canvas(volf, width=px(180), height=px(16), bg=theme["PANEL"], highlightthickness=0, bd=0, cursor="hand2")
+        out.vu.pack(side="left")
         out.vu.bind("<Configure>", lambda e, o=out: self._vu_draw(o, force=True))
 
         def vol_at(e, o=out):
@@ -54047,12 +54256,14 @@ class App:
             out.arrow_btn.configure(text="▸" if coll else "▾")
             if coll:
                 out.sel_x.pack_forget()
+                out.tools_x.pack_forget()
                 out.arow.pack_forget()
                 for k in ("fmt", "chk", "xrow"):                               # the item's name, the progress bar, the times and the transport buttons stay
                     out._cx[k].pack_forget()
                 out.vol_x.pack(fill="x", pady=(0, 4), before=out.row_main)     # the volume slider (with its VU meter) stays
             else:
                 out.sel_x.pack(side="left")
+                out.tools_x.pack(fill="x", pady=(0, 4), before=out.vol_x)
                 out.arow.pack(fill="x", pady=(0, 4), before=out.frame)
                 cx = out._cx
                 cx["nm"].pack(fill="x", pady=(3, 0))
@@ -54141,6 +54352,22 @@ class App:
                     r, pend = r + 1, False
                 col.grid(row=r, column=0, columnspan=2, sticky="nw", pady=(0, 6))
                 r += 1
+        self.root.after_idle(self._fit_out_area)
+
+    def _fit_out_area(self):
+        """The outputs area grows (once laid out) when an output does not fit in it - e.g. Windows text at 125 % / 150 %, or a
+        width saved at another text size - leaving the list at least 420 px."""
+        try:
+            self.root.update_idletasks()
+            W = self.hpane.winfo_width()
+            if W < 50:
+                return
+            have = W - self.hpane.sashpos(0)
+            need = self._out_area_need()
+            if have < need - 4:
+                self.hpane.sashpos(0, max(420, W - need))
+        except (tk.TclError, AttributeError):
+            pass
 
     def _xf_changed(self, out):
         """The transform of an output changed: the output window is re-filtered (the NDI output follows it) and the button shows it."""
@@ -54809,7 +55036,7 @@ class App:
         self.tree = ttk.Treeview(holder, columns=[c[0] for c in COLUMNS], show="tree headings",
                                  selectmode="none", takefocus=False, height=8)
         self.tree.heading("#0", text="")
-        self.tree.column("#0", width=58, minwidth=58, stretch=False, anchor="center")          # expand arrow + YouTube / Spotify badge
+        self.tree.column("#0", width=px(58), minwidth=px(58), stretch=False, anchor="center")          # expand arrow + YouTube / Spotify badge
         _ir = self.tree.identify_row
         self.tree.identify_row = lambda y, _o=_ir: (lambda r: r.split("::", 1)[0] if r and "::" in r else r)(_o(y))   # waveform rows = their item
         for cid, width in COLUMNS:

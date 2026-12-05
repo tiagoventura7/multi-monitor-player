@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.192)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.193)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3186,7 +3186,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.192":
+            if fh.read().strip() == "v5.38.193":
                 return
     except OSError:
         pass
@@ -3195,7 +3195,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.192")
+                fh.write("v5.38.193")
         except OSError:
             pass
         try:
@@ -3343,7 +3343,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.192")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.193")}
     except OSError:
         skipped = set()
 
@@ -3387,7 +3387,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.192\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.193\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3470,7 +3470,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.192\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.193\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3831,7 +3831,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.192 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.193 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -4618,7 +4618,6 @@ _YT_CACHE = {}
 # (cookies.txt, also used by yt-dlp) + the SAPISIDHASH authorization Google's own web apps send. The chosen files are downloaded
 # to a local folder and added to the list as ordinary files (safe for a show: nothing depends on the network while it plays).
 GD_ORIGIN = "https://drive.google.com"
-GD_KEY_FALLBACK = "AIzaSyD_InbmSFufIEps5UAt2NmB_3LvBH3Sz_8"     # Drive web's public API key (read from the page when possible)
 GD_FOLDER = "application/vnd.google-apps.folder"
 _GD = {"key": None}
 
@@ -4673,20 +4672,22 @@ def _gd_headers(ck, extra=None, origin=GD_ORIGIN):
 
 
 def gd_key(ck):
-    """The Drive web page's API key (read once from drive.google.com, else the known one)."""
+    """The Drive web page's own API key, read once from drive.google.com (no key is written in the app's code)."""
     if _GD["key"]:
         return _GD["key"]
-    try:
-        req = urllib.request.Request(GD_ORIGIN + "/drive/my-drive", headers={"User-Agent": BROWSER_UA,
-                                     "Cookie": "; ".join(f"{k}={v}" for k, v in ck.items())})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            html = r.read(3_000_000).decode("utf-8", "replace")
-        m = re.search(r'"(AIza[0-9A-Za-z_\-]{35})"', html)
-        if m:
-            _GD["key"] = m.group(1)
-    except Exception as exc:
-        diag_log(f"google drive: page key not read ({exc})")
-    return _GD["key"] or GD_KEY_FALLBACK
+    for page in ("/drive/my-drive", "/drive/home", "/"):
+        try:
+            req = urllib.request.Request(GD_ORIGIN + page, headers={"User-Agent": BROWSER_UA,
+                                         "Cookie": "; ".join(f"{k}={v}" for k, v in ck.items())})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                html = r.read(3_000_000).decode("utf-8", "replace")
+            m = re.search(r'"(AIza[0-9A-Za-z_\-]{35})"', html)
+            if m:
+                _GD["key"] = m.group(1)
+                break
+        except Exception as exc:
+            diag_log(f"google drive: page key not read from {page} ({exc})")
+    return _GD["key"] or ""
 
 
 def _gd_get(url, ck, timeout=30, origin=GD_ORIGIN):
@@ -4716,6 +4717,9 @@ def gd_list(query, page_token=None):
     v2q = query.replace("name contains", "title contains")
     v2 = {"q": v2q, "maxResults": "200", "orderBy": "folder,title_natural", "supportsAllDrives": "true",
           "includeItemsFromAllDrives": "true", "fields": "nextPageToken,items(id,title,mimeType,fileSize,modifiedDate)", "key": key}
+    if not key:                                         # (page key not found: the request goes with the cookies alone)
+        v3.pop("key")
+        v2.pop("key")
     if page_token:
         v3["pageToken"] = v2["pageToken"] = page_token
     ways = [("c6-v3", "https://clients6.google.com/drive/v3/files", v3, GD_ORIGIN),
@@ -4792,9 +4796,9 @@ def gd_download(f, folder, progress=None, stop=None):
     urls = [("https://drive.usercontent.google.com/download?" + urllib.parse.urlencode(
                 {"id": f["id"], "export": "download", "authuser": "0", "confirm": "t"}), False),
             (f"https://clients6.google.com/drive/v3/files/{f['id']}?" + urllib.parse.urlencode(
-                {"alt": "media", "supportsAllDrives": "true", "key": gd_key(ck)}), True),
+                {k_: v_ for k_, v_ in {"alt": "media", "supportsAllDrives": "true", "key": gd_key(ck)}.items() if v_}), True),
             (f"https://clients6.google.com/drive/v3/files/{f['id']}?" + urllib.parse.urlencode(
-                {"alt": "media", "supportsAllDrives": "true", "key": gd_key(ck)}), None)]
+                {k_: v_ for k_, v_ in {"alt": "media", "supportsAllDrives": "true", "key": gd_key(ck)}.items() if v_}), None)]
     last = None
     for url, api in urls:
         hdr = ({"User-Agent": BROWSER_UA, "Cookie": "; ".join(f"{k}={v}" for k, v in ck.items())} if api is False
@@ -7581,12 +7585,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.192 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.193 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.192)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.193)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15093,7 +15097,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.192 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.193 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15356,7 +15360,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.192"
+APP_BUILD = "v5.38.193"
 APP_VERSION = "Beta V0.4"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -49719,7 +49723,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.192", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.193", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

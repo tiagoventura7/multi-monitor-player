@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.193)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.194)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3186,7 +3186,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.193":
+            if fh.read().strip() == "v5.38.194":
                 return
     except OSError:
         pass
@@ -3195,7 +3195,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.193")
+                fh.write("v5.38.194")
         except OSError:
             pass
         try:
@@ -3343,7 +3343,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.193")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.194")}
     except OSError:
         skipped = set()
 
@@ -3387,7 +3387,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.193\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.194\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3470,7 +3470,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.193\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.194\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3831,7 +3831,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.193 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.194 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7585,12 +7585,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.193 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.194 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.193)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.194)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15097,7 +15097,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.193 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.194 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15360,7 +15360,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.193"
+APP_BUILD = "v5.38.194"
 APP_VERSION = "Beta V0.4"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -18175,6 +18175,92 @@ _MAC_GL_POOL = []                                     # macOS: hidden glfw windo
 MAC_MV_LIVE_MAX = 9                                   # macOS: Multiview tiles with live video (each one is an mpv + an OpenGL read-back)
 
 
+class _OvlTex:
+    """A picture uploaded once into a texture and drawn by _compose like a PiP (the Statistics text): no mpv involved, so
+    changing it never makes a deck redraw its video frame."""
+    def __init__(self):
+        self.tex, self.frames, self.idle, self.size = 0, 0, False, (0, 0)
+
+    def upload(self, rgba, w, h):
+        gl = _gl
+        if not self.tex:
+            self.tex = int(gl.glGenTextures(1))
+        gl.glBindTexture(gl.GL_TEXTURE_2D, self.tex)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
+        gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 4)
+        gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, w, h, 0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, rgba)
+        gl.glBindTexture(gl.GL_TEXTURE_2D, 0)
+        self.size, self.frames = (w, h), 1
+
+    def free(self):
+        if self.tex:
+            try:
+                _gl.glDeleteTextures([self.tex])
+            except Exception:
+                pass
+        self.tex, self.frames = 0, 0
+
+
+_STATS_FONT = {}
+
+
+def stats_image(lines, canvas_h):
+    """The Statistics lines [[(rgb, text), …], …] as an RGBA picture (PIL), rows flipped for OpenGL (v=0 = bottom).
+    Size follows the canvas height (as the old mpv text did at 15/720). -> (bytes, w, h) or None."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return None
+    fs = max(10, int(round(canvas_h * 15 / 720.0)))
+    font = _STATS_FONT.get(fs)
+    if font is None:
+        for name in ("consola.ttf", "Menlo.ttc", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf", "cour.ttf", "Courier New.ttf"):
+            try:
+                font = ImageFont.truetype(name, fs)
+                break
+            except Exception:
+                continue
+        if font is None:
+            try:
+                font = ImageFont.load_default(size=fs)
+            except Exception:
+                font = ImageFont.load_default()
+        _STATS_FONT[fs] = font
+    pad, sw = max(4, fs // 3), max(1, fs // 8)
+    meas = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
+    lh = int(fs * 1.25)
+    w = 1
+    for ln in lines:
+        w = max(w, int(sum(meas.textlength(t, font=font) for _c, t in ln)))
+    W, H = w + 2 * pad + 2 * sw, lh * len(lines) + 2 * pad
+    W += (-W) % 4
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for i, ln in enumerate(lines):
+        x = pad + sw
+        for col, t in ln:
+            if t:
+                d.text((x, pad + i * lh), t, font=font, fill=col + (255,), stroke_width=sw, stroke_fill=(0, 0, 0, 255))
+                x += meas.textlength(t, font=font)
+    img = img.transpose(Image.FLIP_TOP_BOTTOM)
+    return img.tobytes(), W, H
+
+
+def ass_to_runs(line):
+    """One Statistics line with ASS colour codes ({\\1c&HBBGGRR&}) -> [(rgb, text), …]."""
+    runs, col = [], (255, 255, 255)
+    for part in re.split(r"(\{\\1c&H[0-9A-Fa-f]{6}&\})", line):
+        m = re.fullmatch(r"\{\\1c&H([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})&\}", part)
+        if m:
+            col = (int(m.group(3), 16), int(m.group(2), 16), int(m.group(1), 16))
+        elif part:
+            runs.append((col, part))
+    return runs
+
+
 class Compositor:
     """The picture of ONE output: OpenGL windows + render thread. Thread rules: windows are created / moved on the Tk (main) thread,
     everything GL happens on the render thread."""
@@ -18226,6 +18312,8 @@ class Compositor:
         self._mir_pub = (None, None, 0)               # (texture, fence, frame number) the screens' threads show
         self._mir_vs = threading.Event()              # set by the first screen's thread after each refresh: paces the render loop
         self.tm = {}                                   # milliseconds per stage of the last frames (Statistics)
+        self.stats_img = None                          # «Statistics» drawn by the compositor itself: (rgba bytes, w, h) to upload
+        self._stats_ovl = None                         # the uploaded texture (an object shaped like a deck for _compose)
 
     # -- Tk thread ---------------------------------------------------------------------------------------------------------
     def set_mirrors(self, specs):
@@ -18992,6 +19080,7 @@ class Compositor:
             ema = getattr(self, "_dt_ema", dt_)
             if dt_ > max(0.02, 1.7 * ema):
                 self.late += 1                          # a loop much longer than the usual one: a frame shown twice (a stutter)
+                self.late_last = (dt_ * 1000.0, ema * 1000.0, dict(self.tm))     # (Statistics: what the late loop spent its time on)
             else:
                 self._dt_ema = ema * 0.95 + dt_ * 0.05
             if now - t_fps >= 1.0:
@@ -19079,6 +19168,22 @@ class Compositor:
             shown[_n] = (e[1], e[2] * dim, e[3])
             if not p.get("native"):
                 pip_main.append(e)          # (a PiP drawn natively over the window is not drawn into it; the monitor still has it)
+        si, self.stats_img = self.stats_img, None
+        if si is not None:                          # «Statistics»: a new picture of the figures (or False = remove it)
+            if si is False:
+                if self._stats_ovl is not None:
+                    self._stats_ovl.free()
+                self._stats_ovl = None
+            else:
+                if self._stats_ovl is None:
+                    self._stats_ovl = _OvlTex()
+                self._stats_ovl.upload(*si)
+        so = self._stats_ovl
+        if so is not None and so.frames:
+            m_ = 0.006
+            e = (so, (m_ * ch / max(1, cw), m_, so.size[0] / float(max(1, cw)), so.size[1] / float(max(1, ch))), 1.0, None)
+            pip_plan.append(e)
+            pip_main.append(e)
         self.canvas_now, self.pip_shown = (cw, ch), shown
         draw_main = main_vis and not (self.main_cover and tr is None and not pip_main)
         t_c0 = time.monotonic()
@@ -19091,6 +19196,7 @@ class Compositor:
             _glfw.swap_buffers(self.win)
             self._sw_ms = (time.monotonic() - t_sw) * 1000.0
         self.tm["compose"] = (time.monotonic() - t_c0) * 1000.0
+        t_rd = time.monotonic()
         if mon_size[0] > 0 and not self.pv_pause:
             self._preview_read(cw, ch, plan, pip_plan, dim)
         sd = self.stby_deck
@@ -19100,6 +19206,7 @@ class Compositor:
             self._peek_read(cw, ch, decks)
         if self.tap_want or self._taps:
             self._tap_read(cw, ch, plan, pip_plan, dim)
+        self.tm["read-back"] = (time.monotonic() - t_rd) * 1000.0      # (the app's monitor, NDI / camera / recording copies)
         if not draw_main and mirrors:
             t_w = time.monotonic()                  # paced by the first screen's refresh (its own thread swaps)
             self._mir_vs.wait(1 / 30.0)
@@ -49723,7 +49830,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.193", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.194", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -50713,6 +50820,10 @@ class App:
             out._stats_prev = None
             self._stats_draw(out)
         else:
+            c_ = getattr(out, "_stats_comp", None)
+            if c_ is not None:
+                c_.stats_img = False
+                out._stats_comp = None
             for pl in {id(p): p for p in (out.m, getattr(out, "_stats_pl", None), getattr(out, "_stats_mon", None)) if p is not None}.values():
                 try:
                     pl.command("osd-overlay", self.STATS_OSD, "none", "")
@@ -50796,9 +50907,30 @@ class App:
             tm = dict(getattr(comp, "tm", {}) or {})
             if tm:
                 lines.append(f"{dim_}ms: " + "  ".join(f"{dim_}{k_} {wht}{v_:.1f}" for k_, v_ in tm.items()))
+            ll = getattr(comp, "late_last", None)
+            if ll and late:
+                lines.append(f"{dim_}last stutter: {yel}{ll[0]:.0f} ms {dim_}(usual {ll[1]:.0f})  " + "  ".join(
+                    f"{dim_}{k_} {wht}{v_:.1f}" for k_, v_ in sorted(ll[2].items(), key=lambda kv: -kv[1])[:3]))
+        if comp is not None:
+            # 2 decks: the compositor draws the figures itself (a small texture). Through mpv's OSD every update made the deck
+            # redraw its video frame inside the compositor's loop - a late loop (the «stutters» rising while the statistics were on)
+            for p_ in list(out.__dict__.pop("_stats_osd_on", {}).values()):     # (an mpv text left from the classic engine)
+                try:
+                    p_.command("osd-overlay", self.STATS_OSD, "none", "")
+                except Exception:
+                    pass
+            old_c = getattr(out, "_stats_comp", None)
+            if old_c is not None and old_c is not comp:
+                old_c.stats_img = False
+            img = stats_image([ass_to_runs(ln) for ln in lines], (canvas[1] if canvas else 1080))
+            if img is not None:
+                comp.stats_img = img
+                out._stats_comp = comp
+                return
         txt = r"{\an7\fs15\bord2\shad0\3c&H000000&\fnConsolas}" + r"\N".join(lines)
         try:
             pl.command("osd-overlay", self.STATS_OSD, "ass-events", txt, 1280, 720)
+            out.__dict__.setdefault("_stats_osd_on", {})[id(pl)] = pl
         except SHUTDOWN:
             raise
         except Exception:
@@ -53924,8 +54056,16 @@ class App:
         out.panel = col
         out.swatch = tk.Label(col, width=2, bg=self._out_color(out), cursor="hand2", bd=0)   # the output's colour: click to change it
 
-        sel = ttk.Frame(col, style="Panel.TFrame")
-        sel.pack(fill="x", pady=(0, 4))
+        sel_row = ttk.Frame(col, style="Panel.TFrame")
+        sel_row.pack(fill="x", pady=(0, 4))
+        # the title row is centred in the card (arrow, colour, name, screens, Turn on); the ✕ stays at the right edge
+        # (two equal side columns keep the middle truly centred)
+        sel_row.columnconfigure(0, weight=1, uniform="out_title_side")
+        sel_row.columnconfigure(2, weight=1, uniform="out_title_side")
+        sel = ttk.Frame(sel_row, style="Panel.TFrame")
+        sel.grid(row=0, column=1)
+        sel_right = ttk.Frame(sel_row, style="Panel.TFrame")
+        sel_right.grid(row=0, column=2, sticky="e")
         out.arrow_btn = self._icon(sel, "▾", lambda o=out: self._toggle_collapse(o), "tip_collapse", width=2)
         out.arrow_btn.pack(side="left", padx=(0, 4))
         out.swatch.destroy()
@@ -53938,7 +54078,7 @@ class App:
         name_ent.pack(side="left", padx=(0, 6))
         out.sel_x = ttk.Frame(sel, style="Panel.TFrame")           # everything else of the title row: hidden when collapsed
         out.sel_x.pack(side="left")
-        sel_main, sel = sel, out.sel_x
+        sel = out.sel_x
         name_ent.bind("<Return>", lambda e, o=out: self._commit_output_name(o))
         name_ent.bind("<FocusOut>", lambda e, o=out: self._commit_output_name(o))
         out.pick_var = tk.StringVar(value=self._picker_text(out))
@@ -53951,7 +54091,7 @@ class App:
         out.win_mode = "full"                                            # fullscreen on the chosen screen (key F: a window, for now)
         # Output Transform / DMX / Test pattern: a row of their own under the title row (centred), hidden when collapsed
         out.tools_x = ttk.Frame(col, style="Panel.TFrame")
-        out.tools_x.pack(fill="x", pady=(0, 4), after=sel_main)
+        out.tools_x.pack(fill="x", pady=(0, 4), after=sel_row)
         tools_in = ttk.Frame(out.tools_x, style="Panel.TFrame")
         tools_in.pack()
         out.xf_btn = self._icon(tools_in, "⤢ Output Transform", lambda o=out: self.open_output_transform(o), "tip_transform", width=0)
@@ -53968,7 +54108,7 @@ class App:
         out.btn.pack(side="left", padx=(6, 0))
         out.dot = ttk.Label(sel, text="●", style="Off.TLabel")
         out.dot.pack(side="left", padx=(6, 0))
-        self._icon(sel_main, "✕", lambda o=out: self.remove_output(o), "tip_remove_out", danger=True,
+        self._icon(sel_right, "✕", lambda o=out: self.remove_output(o), "tip_remove_out", danger=True,
                    width=2).pack(side="right")                                                         # stays when collapsed
 
         row = ttk.Frame(col, style="Panel.TFrame")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.199)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.200)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.199":
+            if fh.read().strip() == "v5.38.200":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.199")
+                fh.write("v5.38.200")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.199")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.200")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.199\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.200\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.199\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.200\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.199 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.200 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -4057,7 +4057,7 @@ YT_VIDEO_HEIGHTS = [0, 4320, 2160, 1440, 1080, 720, 480, 360, 240, 144]       # 
 # «Automatic quality»: the video's height follows the Internet speed. Mbit/s each height needs (video + sound, typical YouTube H.264)
 YT_ABR_NEED = {144: 0.25, 240: 0.45, 360: 0.8, 480: 1.4, 720: 2.8, 1080: 5.2, 1440: 10.0, 2160: 20.0}
 YT_ABR_MAX = 1080           # top of the automatic range (H.264, decoded by the graphics card)
-YT_ABR_START = 720          # first video with no speed measured yet: starts fast, then goes up when the speed allows
+YT_ABR_START = 1080         # first video with no speed measured yet: starts at the top (it goes down at once if the speed fails)
 YT_AUDIO_ABR = [0, 160, 128, 64]                                    # 0 = best available (kbps upper limit)
 
 
@@ -7710,12 +7710,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.199 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.200 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.199)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.200)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15255,7 +15255,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.199 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.200 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15518,8 +15518,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.199"
-APP_VERSION = "Beta V0.8"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.200"
+APP_VERSION = "Beta V0.9"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -15574,7 +15574,7 @@ COLUMNS = [(c_, px(w_)) for c_, w_ in COLUMNS]          # (Windows text at 125 %
 
 ASPECTS = ["fit", "fill", "stretch", "orig", "a169", "a43"]
 FADE_COLS = ("fade_in", "fade_out")
-LIST_VIEWS = ("details", "thumbs", "icons", "pp")      # pp = «Preview/Program» (a whole layout of its own, vMix-like)
+LIST_VIEWS = ("details", "thumbs", "icons", "pp", "presets")      # pp = «Preview/Program» (a whole layout of its own, vMix-like)
 PP_TILE = (196, 170)                  # Preview/Program: an item's mini-window (picture + name) with its margins
 PP_PIC = (180, 101)
 GPU_TEX_CODECS = ("hap", "dxv")       # HAP (Vidvox: HAP, HAP Alpha, HAP Q) and DXV (Resolume DXV 3): texture codecs, CPU-unpacked
@@ -17266,8 +17266,8 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
-    "big_ontop": "Sempre visível", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
-    "yt_sub_none": "(o vídeo não tem)", "yt_sub_auto": "Traduzidas automaticamente", "st_yt_sub_fail": "YouTube: não foi possível abrir as legendas", "yt_browse": "Browse YouTube",
+    "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta um input para um ecrã · canto = redimensionar (Shift: mantém a forma) · botão direito: posições, remover", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» no Preview", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
+    "yt_sub_none": "(o vídeo não tem)", "yt_sub_auto": "Traduzidas automaticamente", "st_yt_sub_fail": "YouTube: não foi possível abrir as legendas", "st_yt_sub_get": "YouTube: a obter as legendas…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Abre o YouTube numa janela: escolhe um vídeo e carrega em «Importar vídeo».",
     "yt_browse_need": "O «Browse YouTube» precisa da biblioteca pywebview. Instalar agora?",
     "yt_browse_missing": "Esta versão não inclui o pywebview (necessário para o «Browse YouTube»).",
@@ -17293,8 +17293,8 @@ STR["en"].update({
     "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
-    "big_ontop": "Always on top", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
-    "yt_sub_none": "(the video has none)", "yt_sub_auto": "Auto-translated", "st_yt_sub_fail": "YouTube: the subtitles could not be opened", "yt_browse": "Browse YouTube",
+    "big_ontop": "Always on top", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Drag an input onto a screen · corner = resize (Shift: keeps the shape) · right click: positions, remove", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (on air)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copy from Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Rename", "ps_delete": "Delete", "ps_name_q": "Preset name:", "ps_default": "Preset {n}", "ps_over_q": "Replace the preset «{name}»?", "ps_del_q": "Delete the preset «{name}»?", "ps_saved": "Preset «{name}» saved", "ps_pick": "Pick a preset from the list first", "ps_recalled_prev": "Preset «{name}» on Preview", "ps_recalled_prog": "Preset «{name}» on air", "ps_full": "Full screen", "ps_half_l": "Left half", "ps_half_r": "Right half", "ps_q_tl": "Top-left quarter", "ps_q_tr": "Top-right quarter", "ps_q_bl": "Bottom-left quarter", "ps_q_br": "Bottom-right quarter", "ps_to_main": "Make it the background (main picture)", "ps_remove": "Remove", "ps_drop_here": "Drag an input here", "ps_full_err": "At most {n} layers per output", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
+    "yt_sub_none": "(the video has none)", "yt_sub_auto": "Auto-translated", "st_yt_sub_fail": "YouTube: the subtitles could not be opened", "st_yt_sub_get": "YouTube: fetching the subtitles…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Opens YouTube in a window: pick a video and press «Import video».",
     "yt_browse_need": "«Browse YouTube» needs the pywebview library. Install it now?",
     "yt_browse_missing": "This version does not include pywebview (needed by «Browse YouTube»).",
@@ -25995,6 +25995,36 @@ class App:
                 except Exception:
                     st["has_v"] = True
             ready = f_tp is not None and (st["new"].frames > f_tp[0] or st.get("has_v") is False)
+            sync_t = st.get("sync_t")
+            if sync_t is not None:
+                # the same video in another quality (YouTube): the new deck waits PAUSED on a picture a few seconds ahead; the
+                # output cuts the instant the deck on air reaches that same time - no jump, no pause, no sound gap
+                ready = f_tp is not None and st["new"].frames > 0 and now - f_tp[1] > 0.12
+                try:
+                    old_t = float(st["old"].player.time_pos or 0.0)
+                except Exception:
+                    old_t = None
+                if ready and old_t is not None and old_t < sync_t - 0.025:
+                    return                                       # (ready early: wait for the instant)
+                if old_t is not None and old_t > sync_t + 0.25:
+                    # missed (the new quality came late): put it a little further on and wait for that instant instead
+                    st["sync_t"] = old_t + 2.0
+                    st["f_tp"] = None
+                    st["new"].frames = 0
+                    try:
+                        new.pause = True
+                        new.command("seek", f"{st['sync_t']:.3f}", "absolute+exact")
+                    except Exception:
+                        pass
+                    st["t_begin"] = now
+                    return
+                if not ready and now - st["t_begin"] < 20.0:
+                    return
+                try:
+                    new.pause = False
+                except Exception:
+                    pass
+                st["kind"] = "cut"
             if not ready and now - st["t_begin"] < 6.0:
                 return
             if not ready:
@@ -32520,6 +32550,676 @@ class App:
         except tk.TclError:
             pass
         return out.frame
+
+    # ---------------------------------------------------------------- «Presets» view (Barco Event Master-like «Programming»)
+    PS_MAX_LAYERS = 4                     # (the compositor's PiP layers of an output, over its main picture)
+
+    def _ps_data(self):
+        """The presets for the show file: items by their position in the list (ids are not kept between sessions)."""
+        pos = {it["id"]: k + 1 for k, it in enumerate(self.items)}
+        res = []
+        for p in self._ps_list():
+            outs = {}
+            for num, st in (p.get("outs") or {}).items():
+                outs[str(num)] = {"main": pos.get(st.get("main")),
+                                  "layers": [{"item": pos[l_["item"]], "rect": [round(float(v), 5) for v in l_["rect"]]}
+                                             for l_ in st.get("layers") or [] if l_["item"] in pos]}
+            res.append({"name": p.get("name") or "", "outs": outs})
+        return res
+
+    def _ps_load(self, raw, new):
+        lst = self._ps_list()
+        lst[:] = []
+        if not isinstance(raw, list):
+            return
+
+        def ref(v):
+            return new[v - 1]["id"] if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= len(new) else None
+        for p in raw:
+            if not isinstance(p, dict):
+                continue
+            outs = {}
+            for num, st in (p.get("outs") or {}).items():
+                if not isinstance(st, dict):
+                    continue
+                lay = []
+                for l_ in st.get("layers") or []:
+                    try:
+                        r = [max(0.0, min(1.0, float(v))) for v in l_["rect"]][:4]
+                    except (TypeError, ValueError, KeyError):
+                        continue
+                    if len(r) == 4 and ref(l_.get("item")):
+                        lay.append({"item": ref(l_.get("item")), "rect": r})
+                outs[str(num)] = {"main": ref(st.get("main")), "layers": lay[:self.PS_MAX_LAYERS]}
+            lst.append({"name": str(p.get("name") or "")[:60], "outs": outs})
+        self._ps_sel = None
+        self._ps_fill_list()
+
+    def _ps_list(self):
+        return self.__dict__.setdefault("presets", [])
+
+    def _ps_item(self, iid):
+        k = self._find(iid) if iid else None
+        return self.items[k] if k is not None else None
+
+    def _ps_prog_state(self, o):
+        """The PROGRAM of an output as a preset part: {"main": item id or None, "layers": [{"item", "rect", "n"}]}."""
+        cur = self._cur_item(o) if o.m is not None else None
+        lay = []
+        for n, iid in sorted((getattr(o, "pip_items", None) or {}).items()):
+            c = self._pip_cfg(o)[n - 1]
+            lay.append({"item": iid, "rect": list(pip_rect(c)), "n": n})
+        return {"main": cur["id"] if cur is not None else None, "layers": lay}
+
+    def _ps_prev_state(self, o):
+        st = self.__dict__.setdefault("ps_prev", {})
+        return st.setdefault(o.num, {"main": None, "layers": []})
+
+    def _ps_state(self, area, o):
+        return self._ps_prog_state(o) if area == "prog" else self._ps_prev_state(o)
+
+    @staticmethod
+    def _ps_copy(state):
+        return {"main": state.get("main"), "layers": [{"item": l_["item"], "rect": [float(v) for v in l_["rect"]]}
+                                                     for l_ in state.get("layers") or []]}
+
+    def _ps_aspect(self, o):
+        try:
+            c_ = getattr(o, "comp", None)
+            cw, ch = (c_.canvas_now if c_ is not None and getattr(c_, "canvas_now", None) else (0, 0))
+            if cw > 0 and ch > 0:
+                return cw / float(ch)
+        except Exception:
+            pass
+        try:
+            idx = self._screen_index(o)
+            if idx is not None:
+                m = self.monitors[idx]
+                return m.width / float(m.height)
+        except Exception:
+            pass
+        return 16 / 9.0
+
+    # -- PROGRAM changes (live, on the outputs)
+    def _ps_prog_main(self, o, iid):
+        if iid is None:
+            self.stop(o)
+            return
+        k = self._find(iid)
+        if k is not None:
+            self.play_index(k, _out=o)
+
+    def _ps_prog_layer_add(self, o, iid, rect, slot=None):
+        used = set((getattr(o, "pip_items", None) or {}).keys())
+        n = slot if slot is not None else next((k for k in range(1, self.PS_MAX_LAYERS + 1) if k not in used), None)
+        if n is None:
+            self.status_t("ps_full_err", THEMES[self.theme_name]["RED"], n=self.PS_MAX_LAYERS)
+            return
+        it = self._ps_item(iid)
+        if it is None:
+            return
+        self._ps_cfg_rect(o, n, rect)
+        self._pip_play(o, it, n)
+
+    def _ps_cfg_rect(self, o, n, rect):
+        x, y, w, h = rect
+        c = self._pip_cfg(o)[n - 1]
+        c.update(mode="manual", align="custom", x=float(x), y=float(y), w=float(w), h=float(h))
+        if getattr(o, "comp", None) is not None and n in (getattr(o, "pip_decks", None) or {}):
+            o.comp.pip_rect(n, pip_rect(c), alpha=float(c.get("opacity", 1.0)), xf=pip_xf(c))
+
+    def _ps_take(self, o, target):
+        """An output's PROGRAM becomes `target` (main picture + layers): only what changes is touched."""
+        target = self._ps_copy(target)
+        cur = self._ps_prog_state(o)
+        if target["main"] != cur["main"]:
+            if target["main"] is None or self._ps_item(target["main"]) is not None:
+                self._ps_prog_main(o, target["main"])
+        have = {l_["n"]: l_["item"] for l_ in cur["layers"]}
+        free = set(range(1, self.PS_MAX_LAYERS + 1))
+        plan = []
+        for l_ in target["layers"][:self.PS_MAX_LAYERS]:
+            if self._ps_item(l_["item"]) is None:
+                continue
+            n = next((n for n, iid in have.items() if iid == l_["item"] and n in free), None)
+            if n is not None:
+                free.discard(n)
+                plan.append((n, l_, True))
+            else:
+                plan.append((None, l_, False))
+        for n, iid in have.items():
+            if n in free and not any(p[0] == n for p in plan):
+                self._pip_stop(o, n, fade=False)
+        for n, l_, same in plan:
+            if same:
+                self._ps_cfg_rect(o, n, l_["rect"])
+            else:
+                n2 = min(free) if free else None
+                if n2 is None:
+                    break
+                free.discard(n2)
+                self._ps_prog_layer_add(o, l_["item"], l_["rect"], slot=n2)
+
+    # -- presets: create / overwrite / recall / take
+    def _ps_snapshot(self, area):
+        return {str(o.num): self._ps_copy(self._ps_state(area, o)) for o in self.outs}
+
+    def _ps_create(self, area):
+        lst = self._ps_list()
+        name = simpledialog.askstring(self.t("ps_title"), self.t("ps_name_q"), initialvalue=self.t("ps_default", n=len(lst) + 1),
+                                      parent=self.root)
+        if not name:
+            return
+        lst.append({"name": name.strip()[:60], "outs": self._ps_snapshot(area)})
+        self._ps_sel = len(lst) - 1
+        self._ps_fill_list()
+        self.status_t("ps_saved", name=name.strip()[:40])
+
+    def _ps_overwrite(self, area):
+        lst, k = self._ps_list(), self.__dict__.get("_ps_sel")
+        if k is None or not (0 <= k < len(lst)):
+            self.status_t("ps_pick", THEMES[self.theme_name]["RED"])
+            return
+        if not messagebox.askyesno(self.t("ps_title"), self.t("ps_over_q", name=lst[k]["name"]), parent=self.root):
+            return
+        lst[k]["outs"] = self._ps_snapshot(area)
+        self._ps_fill_list()
+        self.status_t("ps_saved", name=lst[k]["name"][:40])
+
+    def _ps_recall(self, k, to="prev"):
+        lst = self._ps_list()
+        if k is None or not (0 <= k < len(lst)):
+            self.status_t("ps_pick", THEMES[self.theme_name]["RED"])
+            return
+        p = lst[k]
+        for o in self.outs:
+            part = (p.get("outs") or {}).get(str(o.num))
+            if part is None:
+                continue
+            if to == "prev":
+                self.__dict__.setdefault("ps_prev", {})[o.num] = self._ps_copy(part)
+            else:
+                self._ps_take(o, part)
+        self.status_t("ps_recalled_" + to, name=p["name"][:40])
+        self._ps_draw_all()
+
+    def _ps_take_all(self):
+        for o in self.outs:
+            self._ps_take(o, self._ps_prev_state(o))
+        self.root.after(400, self._ps_draw_all)
+
+    def _ps_delete(self):
+        lst, k = self._ps_list(), self.__dict__.get("_ps_sel")
+        if k is None or not (0 <= k < len(lst)):
+            return
+        if messagebox.askyesno(self.t("ps_title"), self.t("ps_del_q", name=lst[k]["name"]), parent=self.root):
+            lst.pop(k)
+            self._ps_sel = None
+            self._ps_fill_list()
+
+    def _ps_rename(self):
+        lst, k = self._ps_list(), self.__dict__.get("_ps_sel")
+        if k is None or not (0 <= k < len(lst)):
+            return
+        name = simpledialog.askstring(self.t("ps_title"), self.t("ps_name_q"), initialvalue=lst[k]["name"], parent=self.root)
+        if name and name.strip():
+            lst[k]["name"] = name.strip()[:60]
+            self._ps_fill_list()
+
+    def _pv_removed(self, ids):
+        """Items removed from the list: out of the PREVIEW screens and of the presets."""
+        for st in (self.__dict__.get("ps_prev") or {}).values():
+            if st.get("main") in ids:
+                st["main"] = None
+            st["layers"] = [l_ for l_ in st.get("layers") or [] if l_["item"] not in ids]
+        for p in self._ps_list():
+            for st in (p.get("outs") or {}).values():
+                if st.get("main") in ids:
+                    st["main"] = None
+                st["layers"] = [l_ for l_ in st.get("layers") or [] if l_["item"] not in ids]
+        if self.__dict__.get("view_mode") == "presets":
+            self._ps_draw_all()
+
+    # -- the view
+    def _ps_build(self):
+        theme = THEMES[self.theme_name]
+        pb = self.ps_body = ttk.Frame(self._main_root)
+        bar = ttk.Frame(pb, padding=(8, 6, 8, 2))
+        bar.pack(fill="x")
+        self._btn(bar, "btn_import", lambda: self._open_import_menu()).pack(side="left", padx=(0, 4))
+        self.ps_view_btn = ttk.Button(bar, text="", takefocus=False, command=lambda: self._open_view_menu(self.ps_view_btn))
+        self.ps_view_btn.pack(side="left", padx=(0, 4))
+        self._btn(bar, "btn_pip", self.open_pip_settings).pack(side="left", padx=(0, 4))
+        ttk.Label(bar, text=self.t("ps_hint"), style="Hint.TLabel").pack(side="left", padx=10)
+        body = ttk.Frame(pb)
+        body.pack(fill="both", expand=True)
+        # left: the inputs (thumbnails) to drag onto the screens
+        left = ttk.Frame(body, padding=(8, 4, 4, 8))
+        left.pack(side="left", fill="y")
+        ttk.Label(left, text=self.t("ps_inputs"), style="Header.TLabel").pack(anchor="w")
+        lf = ttk.Frame(left)
+        lf.pack(fill="both", expand=True)
+        self.ps_src = tk.Canvas(lf, width=px(196), bg=theme["TREE_BG"], highlightthickness=0)
+        ssb = ttk.Scrollbar(lf, orient="vertical", command=self.ps_src.yview, style="Vertical.TScrollbar")
+        self.ps_src.configure(yscrollcommand=ssb.set)
+        self.ps_src.pack(side="left", fill="both", expand=True)
+        ssb.pack(side="left", fill="y")
+        self.ps_src.bind("<ButtonPress-1>", self._ps_src_press)
+        self.ps_src.bind("<B1-Motion>", self._ps_src_motion)
+        self.ps_src.bind("<ButtonRelease-1>", self._ps_src_release)
+        self.ps_src.bind("<MouseWheel>", lambda e: self.ps_src.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        self.ps_src.bind("<Button-4>", lambda e: self.ps_src.yview_scroll(-1, "units"))
+        self.ps_src.bind("<Button-5>", lambda e: self.ps_src.yview_scroll(1, "units"))
+        self.ps_src.bind("<Configure>", lambda _e: self._ps_draw_src())
+        # right: the presets
+        right = ttk.Frame(body, padding=(4, 4, 8, 8))
+        right.pack(side="right", fill="y")
+        ttk.Label(right, text=self.t("ps_presets"), style="Header.TLabel").pack(anchor="w")
+        self.ps_lb = tk.Listbox(right, width=30, activestyle="none", exportselection=False, bg=theme["ENTRY_BG"], fg=theme["FG"],
+                                selectbackground=theme["ACCENT"], highlightthickness=1, highlightbackground=theme["LINE"], bd=0,
+                                font=(UI_FONT, 10))
+        self.ps_lb.pack(fill="both", expand=True, pady=(4, 6))
+        self.ps_lb.bind("<<ListboxSelect>>", lambda _e: setattr(self, "_ps_sel", (self.ps_lb.curselection() or [None])[0]))
+        self.ps_lb.bind("<Double-Button-1>", lambda _e: self._ps_recall(self.__dict__.get("_ps_sel") or 0, "prev"))
+        for key, fn in (("ps_new_prog", lambda: self._ps_create("prog")), ("ps_new_prev", lambda: self._ps_create("prev")),
+                        ("ps_over_prog", lambda: self._ps_overwrite("prog")), ("ps_over_prev", lambda: self._ps_overwrite("prev"))):
+            ttk.Button(right, text=self.t(key), takefocus=False, command=fn).pack(fill="x", pady=2)
+        ttk.Separator(right).pack(fill="x", pady=6)
+        row = ttk.Frame(right)
+        row.pack(fill="x")
+        ttk.Button(row, text=self.t("ps_to_prev"), takefocus=False,
+                   command=lambda: self._ps_recall(self.__dict__.get("_ps_sel") if self.__dict__.get("_ps_sel") is not None else -1, "prev")
+                   ).pack(side="left", fill="x", expand=True, padx=(0, 2))
+        ttk.Button(row, text=self.t("ps_to_prog"), takefocus=False,
+                   command=lambda: self._ps_recall(self.__dict__.get("_ps_sel") if self.__dict__.get("_ps_sel") is not None else -1, "prog")
+                   ).pack(side="left", fill="x", expand=True, padx=(2, 0))
+        row2 = ttk.Frame(right)
+        row2.pack(fill="x", pady=(4, 0))
+        ttk.Button(row2, text=self.t("ps_rename"), takefocus=False, command=self._ps_rename).pack(side="left", fill="x", expand=True, padx=(0, 2))
+        ttk.Button(row2, text=self.t("ps_delete"), takefocus=False, command=self._ps_delete).pack(side="left", fill="x", expand=True, padx=(2, 0))
+        # centre: PROGRAM (live) above PREVIEW (not on air), one simulated screen per output
+        mid = ttk.Frame(body, padding=(4, 4, 4, 8))
+        mid.pack(side="left", fill="both", expand=True)
+        self.ps_areas = {}
+        for area in ("prog", "prev"):
+            hdr = tk.Frame(mid, bg="#b3261e" if area == "prog" else "#1f7a3a")
+            hdr.pack(fill="x", pady=(0 if area == "prog" else 6, 0))
+            tk.Label(hdr, text=self.t("ps_program" if area == "prog" else "ps_preview"), bg=hdr["bg"], fg="white",
+                     font=(UI_FONT, 10, "bold"), padx=8).pack(side="left")
+            if area == "prev":
+                ttk.Button(hdr, text=self.t("ps_take"), style="Accent.TButton", takefocus=False,
+                           command=self._ps_take_all).pack(side="right", padx=4, pady=2)
+                ttk.Button(hdr, text=self.t("ps_copy_prog"), takefocus=False,
+                           command=self._ps_prog_to_prev).pack(side="right", padx=4, pady=2)
+            cv = tk.Canvas(mid, bg=theme["BG"], highlightthickness=0, height=px(260))
+            cv.pack(fill="both", expand=True)
+            cv.bind("<Configure>", lambda _e, a=area: self._ps_draw(a))
+            cv.bind("<ButtonPress-1>", lambda e, a=area: self._ps_press(a, e))
+            cv.bind("<B1-Motion>", lambda e, a=area: self._ps_motion(a, e))
+            cv.bind("<ButtonRelease-1>", lambda e, a=area: self._ps_release(a, e))
+            cv.bind("<Button-3>", lambda e, a=area: self._ps_menu(a, e))
+            cv.bind("<Delete>", lambda e, a=area: self._ps_del_sel(a))
+            self.ps_areas[area] = {"cv": cv, "screens": [], "sel": None}
+
+    def _ps_prog_to_prev(self):
+        for o in self.outs:
+            self.__dict__.setdefault("ps_prev", {})[o.num] = self._ps_copy(self._ps_prog_state(o))
+        self._ps_draw("prev")
+
+    def _ps_enter(self):
+        if self.__dict__.get("ps_body") is None:
+            self._ps_build()
+        try:
+            self.ps_view_btn.configure(text=self.t("btn_view") + ": " + self.t("view_presets") + " ▾")
+        except tk.TclError:
+            pass
+        if not self.ps_body.winfo_manager():
+            if self._main_body.winfo_manager():
+                self.ps_body.pack(side="top", fill="both", expand=True, after=self._main_body)
+                self._main_body.pack_forget()
+            else:
+                self.ps_body.pack(side="top", fill="both", expand=True)
+        self._ps_fill_list()
+        self.root.update_idletasks()
+        self._ps_draw_all()
+        self._ps_draw_src()
+        if not self.__dict__.get("_ps_loop"):
+            self._ps_loop = True
+            self._ps_tick()
+
+    def _ps_leave(self):
+        if not self._main_body.winfo_manager():
+            if self.ps_body.winfo_manager():
+                self._main_body.pack(side="top", fill="both", expand=True, after=self.ps_body)
+            else:
+                self._main_body.pack(side="top", fill="both", expand=True)
+        self.ps_body.pack_forget()
+
+    def _ps_tick(self):
+        """PROGRAM follows the outputs (changed elsewhere: list, shortcuts, triggers…): redrawn when it changes."""
+        if self.__dict__.get("view_mode") != "presets":
+            self._ps_loop = False
+            return
+        sig = (tuple((o.num, o.name, json.dumps(self._ps_prog_state(o), sort_keys=True)) for o in self.outs),
+               len(self.items))
+        if sig != self.__dict__.get("_ps_sig") and not self.__dict__.get("_ps_drag"):
+            self._ps_sig = sig
+            self._ps_draw("prog")
+            if len(self.items) != self.__dict__.get("_ps_nitems"):
+                self._ps_nitems = len(self.items)
+                self._ps_draw_src()
+        self.root.after(400, self._ps_tick)
+
+    def _ps_fill_list(self):
+        lb = self.__dict__.get("ps_lb")
+        if lb is None:
+            return
+        lb.delete(0, "end")
+        for k, p in enumerate(self._ps_list()):
+            lb.insert("end", f"{k + 1}.  {p['name']}")
+        k = self.__dict__.get("_ps_sel")
+        if k is not None and 0 <= k < lb.size():
+            lb.selection_set(k)
+            lb.see(k)
+
+    def _ps_draw_all(self):
+        self._ps_draw("prog")
+        self._ps_draw("prev")
+
+    def _ps_draw_src(self):
+        cv = self.__dict__.get("ps_src")
+        if cv is None:
+            return
+        theme = THEMES[self.theme_name]
+        cv.delete("all")
+        W = max(60, cv.winfo_width())
+        tw = W - 16
+        th = int(tw * 9 / 16)
+        y = 6
+        self._ps_src_rows = []
+        keep = []
+        for it in self.items:
+            if it.get("is_group"):
+                continue
+            ph = self._thumb_photo(it, tw, th)
+            keep.append(ph)
+            cv.create_rectangle(7, y - 1, 9 + tw, y + th + 1, outline=theme["LINE"])
+            if ph is not None:
+                cv.create_image(8, y, image=ph, anchor="nw")
+            name = it.get("name") or os.path.basename(str(it.get("path") or ""))
+            cv.create_rectangle(8, y + th - 16, 8 + tw, y + th, fill="#000000", stipple="gray50", outline="")
+            cv.create_text(12, y + th - 8, text=name[:30], anchor="w", fill="white", font=(UI_FONT, 8))
+            self._ps_src_rows.append((y, y + th, it["id"]))
+            y += th + 8
+        cv._keep = keep
+        cv.configure(scrollregion=(0, 0, W, y))
+
+    def _ps_screens(self, area):
+        """Layout of the simulated screens of `area`: [(out, x0, y0, w, h)] side by side, each with its output's aspect."""
+        ent = self.ps_areas[area]
+        cv = ent["cv"]
+        W, H = max(100, cv.winfo_width()), max(60, cv.winfo_height())
+        outs = list(self.outs)
+        if not outs:
+            ent["screens"] = []
+            return []
+        gap, top = 12, 22
+        asp = [self._ps_aspect(o) for o in outs]
+        avail_w = W - gap * (len(outs) + 1)
+        sh = min(H - top - 8, avail_w / max(0.1, sum(asp)))
+        x = gap + max(0, (avail_w - sh * sum(asp)) / 2)
+        res = []
+        for o, a in zip(outs, asp):
+            sw = sh * a
+            res.append((o, x, top, sw, sh))
+            x += sw + gap
+        ent["screens"] = res
+        return res
+
+    def _ps_draw(self, area):
+        ents = self.__dict__.get("ps_areas")
+        if not ents:
+            return
+        ent = ents[area]
+        cv = ent["cv"]
+        theme = THEMES[self.theme_name]
+        cv.delete("all")
+        keep = []
+        screens = self._ps_screens(area)
+        if not screens:
+            cv.create_text(20, 30, text=self.t("pp_no_outputs"), anchor="w", fill=theme["MUTED"], font=(UI_FONT, 10))
+            return
+        drag = self.__dict__.get("_ps_drag")
+        for o, x0, y0, sw, sh in screens:
+            col = self._out_color(o)
+            cv.create_text(x0, y0 - 11, text=f"{o.num}  {o.name}", anchor="w", fill=col, font=(UI_FONT, 9, "bold"))
+            cv.create_rectangle(x0 - 1, y0 - 1, x0 + sw + 1, y0 + sh + 1, outline=col, width=2)
+            cv.create_rectangle(x0, y0, x0 + sw, y0 + sh, fill="#000000", outline="")
+            st = self._ps_state(area, o)
+            parts = []
+            if st.get("main"):
+                parts.append(("main", None, st["main"], (0.0, 0.0, 1.0, 1.0)))
+            for i, l_ in enumerate(st.get("layers") or []):
+                parts.append(("layer", i, l_["item"], tuple(l_["rect"])))
+            for kind, i, iid, r in parts:
+                if drag and drag.get("area") == area and drag.get("out") is o and drag.get("idx") == i and kind == "layer":
+                    r = drag["rect"]
+                it = self._ps_item(iid)
+                rx, ry, rw, rh = x0 + r[0] * sw, y0 + r[1] * sh, max(4, r[2] * sw), max(4, r[3] * sh)
+                if it is not None and not (drag and drag.get("area") == area and drag.get("out") is o and drag.get("idx") == i):
+                    ph = self._thumb_photo(it, max(8, int(rw)), max(8, int(rh)))
+                    if ph is not None:
+                        keep.append(ph)
+                        cv.create_image(rx, ry, image=ph, anchor="nw")
+                sel = ent.get("sel") == (o.num, i)
+                cv.create_rectangle(rx, ry, rx + rw, ry + rh, outline=theme["ACCENT"] if sel else ("#ffffff" if kind == "layer" else ""),
+                                    width=2 if sel else 1, dash=() if sel or kind == "main" else (3, 2))
+                if kind == "layer":
+                    cv.create_rectangle(rx + rw - 7, ry + rh - 7, rx + rw, ry + rh, fill=theme["ACCENT"] if sel else "#ffffff",
+                                        outline="")
+                    cv.create_text(rx + 4, ry + 3, text=str(i + 1), anchor="nw", fill="white", font=(UI_FONT, 8, "bold"))
+                if it is None:
+                    cv.create_text(rx + rw / 2, ry + rh / 2, text="?", fill=theme["MUTED"])
+            if not parts:
+                cv.create_text(x0 + sw / 2, y0 + sh / 2, text=self.t("ps_drop_here"), fill=theme["MUTED"], font=(UI_FONT, 9))
+        cv._keep = keep
+
+    # -- mouse on the screens
+    def _ps_hit(self, area, x, y):
+        """(out, layer index or None for the main picture or -1 for an empty screen, rect, corner?) under x, y."""
+        for o, x0, y0, sw, sh in self.ps_areas[area]["screens"]:
+            if not (x0 <= x <= x0 + sw and y0 <= y <= y0 + sh):
+                continue
+            st = self._ps_state(area, o)
+            fx, fy = (x - x0) / sw, (y - y0) / sh
+            lay = st.get("layers") or []
+            for i in range(len(lay) - 1, -1, -1):
+                rx, ry, rw, rh = lay[i]["rect"]
+                corner = abs(fx - (rx + rw)) * sw < 9 and abs(fy - (ry + rh)) * sh < 9
+                if corner or (rx <= fx <= rx + rw and ry <= fy <= ry + rh):
+                    return o, i, tuple(lay[i]["rect"]), corner, (x0, y0, sw, sh)
+            return o, (None if st.get("main") else -1), (0.0, 0.0, 1.0, 1.0), False, (x0, y0, sw, sh)
+        return None
+
+    def _ps_press(self, area, e):
+        ent = self.ps_areas[area]
+        ent["cv"].focus_set()
+        h = self._ps_hit(area, e.x, e.y)
+        if h is None:
+            ent["sel"] = None
+            self._ps_draw(area)
+            return
+        o, i, rect, corner, geo_ = h
+        ent["sel"] = (o.num, i)
+        if i is not None and i >= 0:
+            self._ps_drag = {"area": area, "out": o, "idx": i, "rect": rect, "orig": rect, "corner": corner,
+                             "fx": (e.x - geo_[0]) / geo_[2], "fy": (e.y - geo_[1]) / geo_[3], "geo": geo_}
+        self._ps_draw(area)
+
+    def _ps_motion(self, area, e):
+        d = self.__dict__.get("_ps_drag")
+        if not d or d["area"] != area:
+            return
+        x0, y0, sw, sh = d["geo"]
+        fx, fy = (e.x - x0) / sw, (e.y - y0) / sh
+        x, y, w, h = d["orig"]
+        dx, dy = fx - d["fx"], fy - d["fy"]
+        if d["corner"]:
+            w, h = max(0.04, min(1.0 - x, w + dx)), max(0.04, min(1.0 - y, h + dy))
+            if e.state & 0x0001:                              # Shift: keeps the shape
+                a = d["orig"][2] / max(1e-6, d["orig"][3])
+                h = min(1.0 - y, w / a)
+                w = h * a
+        else:
+            x, y = max(0.0, min(1.0 - w, x + dx)), max(0.0, min(1.0 - h, y + dy))
+        d["rect"] = (x, y, w, h)
+        if area == "prog":                                    # PROGRAM: the output follows the mouse, live
+            n = self._ps_prog_state(d["out"])["layers"][d["idx"]]["n"]
+            self._ps_cfg_rect(d["out"], n, d["rect"])
+        self._ps_draw(area)
+
+    def _ps_release(self, area, e):
+        d = self.__dict__.pop("_ps_drag", None)
+        if not d or d["area"] != area:
+            return
+        o, i = d["out"], d["idx"]
+        if area == "prev":
+            st = self._ps_prev_state(o)
+            if 0 <= i < len(st["layers"]):
+                st["layers"][i]["rect"] = list(d["rect"])
+        else:
+            lay = self._ps_prog_state(o)["layers"]
+            if 0 <= i < len(lay):
+                self._ps_cfg_rect(o, lay[i]["n"], d["rect"])
+        self._ps_draw(area)
+
+    def _ps_del_sel(self, area):
+        sel = self.ps_areas[area].get("sel")
+        if not sel:
+            return
+        o = next((x for x in self.outs if x.num == sel[0]), None)
+        if o is not None:
+            self._ps_remove(area, o, sel[1])
+
+    def _ps_remove(self, area, o, i):
+        if area == "prev":
+            st = self._ps_prev_state(o)
+            if i is None:
+                st["main"] = None
+            elif 0 <= i < len(st["layers"]):
+                st["layers"].pop(i)
+        else:
+            if i is None:
+                self._ps_prog_main(o, None)
+            else:
+                lay = self._ps_prog_state(o)["layers"]
+                if 0 <= i < len(lay):
+                    self._pip_stop(o, lay[i]["n"], fade=False)
+        self.ps_areas[area]["sel"] = None
+        self.root.after(150, lambda: self._ps_draw(area))
+
+    def _ps_to_main(self, area, o, i):
+        """A layer becomes the screen's main (full) picture."""
+        if area == "prev":
+            st = self._ps_prev_state(o)
+            if 0 <= i < len(st["layers"]):
+                st["main"] = st["layers"].pop(i)["item"]
+        else:
+            lay = self._ps_prog_state(o)["layers"]
+            if 0 <= i < len(lay):
+                iid, n = lay[i]["item"], lay[i]["n"]
+                self._pip_stop(o, n, fade=False)
+                self._ps_prog_main(o, iid)
+        self.root.after(150, lambda: self._ps_draw(area))
+
+    def _ps_set_rect(self, area, o, i, rect):
+        if area == "prev":
+            st = self._ps_prev_state(o)
+            if 0 <= i < len(st["layers"]):
+                st["layers"][i]["rect"] = list(rect)
+        else:
+            lay = self._ps_prog_state(o)["layers"]
+            if 0 <= i < len(lay):
+                self._ps_cfg_rect(o, lay[i]["n"], rect)
+        self._ps_draw(area)
+
+    def _ps_menu(self, area, e):
+        h = self._ps_hit(area, e.x, e.y)
+        if h is None or h[1] == -1:
+            return
+        o, i = h[0], h[1]
+        self.ps_areas[area]["sel"] = (o.num, i)
+        self._ps_draw(area)
+        m = self._make_menu(self.root)
+        if i is not None:
+            m.add_command(label=self.t("ps_full"), command=lambda: self._ps_set_rect(area, o, i, (0.0, 0.0, 1.0, 1.0)))
+            for lab, r in (("ps_half_l", (0.0, 0.0, 0.5, 1.0)), ("ps_half_r", (0.5, 0.0, 0.5, 1.0)),
+                           ("ps_q_tl", (0.0, 0.0, 0.5, 0.5)), ("ps_q_tr", (0.5, 0.0, 0.5, 0.5)),
+                           ("ps_q_bl", (0.0, 0.5, 0.5, 0.5)), ("ps_q_br", (0.5, 0.5, 0.5, 0.5))):
+                m.add_command(label=self.t(lab), command=lambda r=r: self._ps_set_rect(area, o, i, r))
+            m.add_separator()
+            m.add_command(label=self.t("ps_to_main"), command=lambda: self._ps_to_main(area, o, i))
+        m.add_command(label=self.t("ps_remove"), command=lambda: self._ps_remove(area, o, i))
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+
+    # -- dragging an input from the left onto a screen
+    def _ps_src_press(self, e):
+        y = self.ps_src.canvasy(e.y)
+        hit = next((iid for y0, y1, iid in self.__dict__.get("_ps_src_rows", []) if y0 <= y <= y1), None)
+        self._ps_srcdrag = {"iid": hit, "moved": False} if hit else None
+
+    def _ps_src_motion(self, e):
+        d = self.__dict__.get("_ps_srcdrag")
+        if d:
+            d["moved"] = True
+            try:
+                self.root.configure(cursor="plus")
+            except tk.TclError:
+                pass
+
+    def _ps_src_release(self, e):
+        d, self._ps_srcdrag = self.__dict__.get("_ps_srcdrag"), None
+        try:
+            self.root.configure(cursor="")
+        except tk.TclError:
+            pass
+        if not d or not d["moved"]:
+            return
+        w = self.root.winfo_containing(e.x_root, e.y_root)
+        for area, ent in (self.__dict__.get("ps_areas") or {}).items():
+            cv = ent["cv"]
+            if w is cv:
+                x, y = e.x_root - cv.winfo_rootx(), e.y_root - cv.winfo_rooty()
+                self._ps_drop(area, d["iid"], x, y)
+                return
+
+    def _ps_drop(self, area, iid, x, y):
+        """An input dropped on a screen: an empty screen -> its main (full) picture; else a new layer where it was dropped."""
+        h = self._ps_hit(area, x, y)
+        if h is None:
+            return
+        o, _i, _r, _c, (x0, y0, sw, sh) = h
+        st = self._ps_state(area, o)
+        if not st.get("main"):
+            if area == "prev":
+                self._ps_prev_state(o)["main"] = iid
+            else:
+                self._ps_prog_main(o, iid)
+        else:
+            if len(st.get("layers") or []) >= self.PS_MAX_LAYERS:
+                self.status_t("ps_full_err", THEMES[self.theme_name]["RED"], n=self.PS_MAX_LAYERS)
+                return
+            w = h_ = 0.4
+            fx, fy = (x - x0) / sw, (y - y0) / sh
+            rect = [max(0.0, min(1.0 - w, fx - w / 2)), max(0.0, min(1.0 - h_, fy - h_ / 2)), w, h_]
+            if area == "prev":
+                self._ps_prev_state(o)["layers"].append({"item": iid, "rect": rect})
+            else:
+                self._ps_prog_layer_add(o, iid, rect)
+        self.root.after(200 if area == "prog" else 0, lambda: self._ps_draw(area))
 
     # ---------------------------------------------------------------- «Preview/Program» view (vMix-like)
     def _pp_build(self):
@@ -41255,11 +41955,15 @@ class App:
         h = item.get("_abr_h")
         if h in levels:
             return h
-        bw = float(self.cfg.get("yt_bw") or 0)             # bit/s, measured while YouTube videos played (kept between sessions)
+        # bit/s: the PEAK download speed seen while YouTube videos filled their buffer (kept between sessions). (It was an average
+        # of mpv's current speed, which drops to the video's own bit rate once the buffer is full - it learned a low value and
+        # every next video started at a very low quality.) No speed known, or a good one: the top level.
+        bw = float(self.cfg.get("yt_bw_peak") or 0)
         if bw <= 0:
             want = YT_ABR_START
         else:
-            want = max([lv for lv in levels if YT_ABR_NEED[lv] * 1.5e6 <= bw] or [levels[0]])
+            want = max([lv for lv in levels if YT_ABR_NEED[lv] * 1.2e6 <= bw] or [levels[0]])
+            want = max(want, 480)                           # (never below 480p to start: it goes up / down from there)
         h = max([lv for lv in levels if lv <= want] or [levels[0]])
         item["_abr_h"] = h            # fixed from here on (the prefetched addresses / first seconds are for this quality)
         return h
@@ -41292,10 +41996,11 @@ class App:
                 continue
             if pos is None or paused and not pfc:
                 continue
-            if spd > 0 and cdur < 25 and pos > 12:              # (the first seconds come from the disk copy: not the Internet)
-                bw = spd * 8.0
-                old = float(self.cfg.get("yt_bw") or 0)
-                self.cfg["yt_bw"] = bw if old <= 0 else 0.85 * old + 0.15 * bw
+            if spd > 0 and cdur < 15 and pos > 12:              # (the first seconds come from the disk copy: not the Internet)
+                bw = spd * 8.0                                  # (buffer filling: the line's real speed, not the video's bit rate)
+                old = float(self.cfg.get("yt_bw_peak") or 0)
+                self.cfg["yt_bw_peak"] = max(bw, old * 0.995)
+                self.cfg["yt_bw"] = bw if float(self.cfg.get("yt_bw") or 0) <= 0 else 0.85 * float(self.cfg["yt_bw"]) + 0.15 * bw
                 if now - self.__dict__.get("_abr_saved", 0) > 60:
                     self._abr_saved = now
                     try:
@@ -41311,12 +42016,14 @@ class App:
             if (st["stall"] >= 2 or st["low"] >= 5) and k > 0 and now - st["t_sw"] > 6:
                 self._yt_abr_switch(o, it, levels[k - 1], up=False, pos=float(pos))
                 st.update(t_sw=now, low=0, full=0, stall=0, own=True)
-            elif (st["full"] >= 20 and k + 1 < len(levels) and now - st["t_sw"] > 30
-                  and float(self.cfg.get("yt_bw") or 0) >= YT_ABR_NEED[levels[k + 1]] * 1.6e6):
+            elif (st["full"] >= 12 and k + 1 < len(levels) and now - st["t_sw"] > 20
+                  and float(self.cfg.get("yt_bw_peak") or 0) >= YT_ABR_NEED[levels[k + 1]] * 0.9e6):
+                # the buffer stays full = it downloads faster than it plays: one level up (YouTube sends at about the video's own
+                # rate once ahead, so the speed seen is not asked to be far above the next level - a stall brings it down again)
                 self._yt_abr_switch(o, it, levels[k + 1], up=True, pos=float(pos))
                 st.update(t_sw=now, full=0, own=True)
 
-    def _yt_requality_dual(self, o, it):
+    def _yt_requality_dual(self, o, it, sync=True):
         """Quality chosen by hand, 2-deck engine: the new quality streams into the other deck from where the video is and the
         output cuts to it as soon as it has a picture (no wait for a download, no stop)."""
         try:
@@ -41335,20 +42042,24 @@ class App:
             self._dual_prepare(o, it)
         finally:
             o.xtype = save
-        lead = min(4.0, max(0.5, getattr(o, "_xf_lat", XF_LOAD_LAT) + 1.5))     # (yt-dlp + opening the stream)
+        lead = 8.0 if sync else min(3.0, max(0.5, getattr(o, "_xf_lat", XF_LOAD_LAT) + 1.0))   # (yt-dlp + opening the stream)
         for prop, v in keep.items():
             try:
                 setattr(o.m, prop, v)
             except Exception:
                 pass
         try:
-            o.m.pause = False
+            o.m.pause = bool(sync)                             # (waits on its first picture: the cut is made in step, see _dual_tick)
             self._apply_output_format(o, it)
         except SHUTDOWN:
             raise
         except Exception:
             pass
-        diag_log(f"{o.name}: YouTube quality changed by hand -> {self._yt_fmt_for(it, 'out')[:60]} (other deck, cut when ready)")
+        st = getattr(o, "_dual_tr", None)
+        if st is not None and sync:
+            st["sync_t"] = pos + lead
+            st["kind"], st["dur"] = "cut", 0.0
+        diag_log(f"{o.name}: YouTube quality changed by hand -> {self._yt_fmt_for(it, 'out')[:60]} (other deck, cut in step at {pos + lead:.1f} s)")
         self._yt_play(o.m, it, "out", start=pos + lead)
         if it.get("yt_sub"):
             pl_ = o.m
@@ -41358,11 +42069,15 @@ class App:
         old = it.get("_abr_h")
         it["_abr_h"] = h
         diag_log(f"{o.name}: automatic quality {old or '?'} -> {h}p ({'up' if up else 'down'}, "
-                 f"speed ~{float(self.cfg.get('yt_bw') or 0) / 1e6:.1f} Mbit/s)")
+                 f"speed ~{float(self.cfg.get('yt_bw') or 0) / 1e6:.1f} Mbit/s, peak {float(self.cfg.get('yt_bw_peak') or 0) / 1e6:.1f})")
         try:
             self._refresh_row(it)
         except Exception:
             pass
+        if getattr(o, "comp", None) is not None:              # 2 decks: on the other deck, cut in step (no jump, no pause)
+            self._yt_requality_dual(o, it, sync=up)             # (going down = it is stalling: cut as soon as it has a picture)
+            o._abr["tok"] = getattr(o.m, "_yt_tok", None)
+            return
         if up:                                                  # plenty of speed: fetched in the background, swapped on a key frame
             self._yt_quality_live(it, [o.m], [])
             o._abr["tok"] = getattr(o.m, "_yt_tok", None)
@@ -44740,11 +45455,35 @@ class App:
             if not self._vc_items_of(pid):
                 self._vc_add(pid)
 
+    def _stop_removed(self, ids):
+        """An item on air that is removed from the list stops (on its outputs, as an extra output, in their PiPs, in the
+        presets view and the preview)."""
+        ids = set(ids)
+        for o in list(self.outs):
+            try:
+                cur = self._cur_item(o)
+                if cur is not None and cur["id"] in ids:
+                    self.stop(o)
+                for n_, iid_ in list((getattr(o, "pip_items", None) or {}).items()):
+                    if iid_ in ids:
+                        self._pip_stop(o, n_, fade=False)
+            except SHUTDOWN:
+                raise
+            except Exception as exc:
+                diag_log(f"{o.name}: stopping a removed item failed ({exc})")
+        try:
+            self._pv_removed(ids)
+        except Exception as exc:
+            diag_log(f"presets: removed items ({exc})")
+        if self.ip_item is not None and self.ip_item.get("id") in ids:
+            self.ip_clear()
+
     def _remove_ids(self, ids):
         """Removes the items `ids` from the list (no question)."""
         ids = set(ids)
         if not ids:
             return
+        self._stop_removed(ids)
         snap = self._snap()
         for iid in ids:
             if self.tree.exists(iid):
@@ -46250,6 +46989,7 @@ class App:
             msg = self.t("ask_remove_many", n=len(names), names=shown)
         if not messagebox.askyesno(self.t("dlg_remove_items"), msg, icon="warning", parent=self.root):
             return
+        self._stop_removed(ids)
         snap = self._snap()
         for iid in ids:
             self.tree.delete(iid)
@@ -47408,8 +48148,15 @@ class App:
             if self._cur_item(o) is it and o.m is not None:
                 self._yt_sub_apply(o.m, it)
 
+    def _yt_sub_file(self, it, sel):
+        vid = yt_video_id(it.get("path") or "") or "x"
+        lang = re.sub(r"[^\w-]", "_", str(sel[0]))
+        return os.path.join(self._yt_cache_dir(), f"{vid}.{lang}{'.auto' if sel[1] else ''}.vtt")
+
     def _yt_sub_apply(self, pl, it, _fresh=False):
-        """The chosen subtitles onto a playing mpv (its old YouTube subtitle track removed)."""
+        """The chosen subtitles onto a playing mpv (its old YouTube subtitle track removed). They are fetched by yt-dlp into a
+        local file first: YouTube's subtitle addresses opened directly by mpv came back EMPTY (they now need a token that only
+        yt-dlp gets) - nothing appeared on the output."""
         sel = it.get("yt_sub")
         try:
             for t in list(pl.track_list or []):
@@ -47419,43 +48166,56 @@ class App:
             pass
         if not sel:
             return
-        url = self._yt_sub_url(it, sel)
+        dst = self._yt_sub_file(it, sel)
+        title = f"YouTube {sel[0]}{' (auto)' if sel[1] else ''}"
 
-        def fresh():                                          # (the addresses expire after some hours: read the video again)
-            if _fresh:
-                self.status_t("st_yt_sub_fail")
+        def add(path):
+            if it.get("yt_sub") != sel or not any(self._cur_item(o) is it and o.m is pl for o in self.outs):
                 return
-
-            def w():
-                title_, info_, err_ = self._yt_extract(it["path"])
-                if info_ and not err_:
-                    def put():
-                        it["ytdl_info"] = info_
-                        if any(self._cur_item(o) is it and o.m is pl for o in self.outs):
-                            self._yt_sub_apply(pl, it, _fresh=True)
-                    self._uiq.put(put)
-                else:
-                    self._uiq.put(lambda: self.status_t("st_yt_sub_fail"))
-            threading.Thread(target=w, daemon=True).start()
-        if not url:
-            fresh()
+            try:
+                pl.command("sub-add", path, "select", title, sel[0])
+                self._setp(pl, "sub-visibility", True)
+                diag_log(f"YouTube subtitles {sel} on the output ({os.path.basename(path)})")
+            except Exception as exc:
+                diag_log(f"YouTube subtitles: mpv refused {os.path.basename(path)} ({exc})")
+                self.status_t("st_yt_sub_fail")
+        if os.path.isfile(dst) and os.path.getsize(dst) > 20:
+            add(dst)
             return
-        try:
-            def done(err, _r=None):
-                if err is not None:
-                    diag_log(f"YouTube subtitles: {err}")
-                    self._uiq.put(fresh)
-                else:
-                    self._uiq.put(lambda: self._setp(pl, "sub-visibility", True))
-            title = f"YouTube {sel[0]}{' (auto)' if sel[1] else ''}"
-            if hasattr(pl, "command_async"):
-                pl.command_async("sub-add", url, "select", title, sel[0], callback=done)
-            else:
-                pl.command("sub-add", url, "select", title, sel[0])
-                done(None)
-        except Exception as exc:
-            diag_log(f"YouTube subtitles: {exc}")
-            fresh()
+        args = self._yt_args_bg()
+        self.status_t("st_yt_sub_get")
+
+        def work():
+            exe, cookie_args, extra_args = args
+            base = dst[:-4]                                    # (yt-dlp adds «.<lang>.vtt»)
+            tmpl = base + ".%(ext)s"
+            cmd = ([exe] if exe else YT_DLP_SELF) + ["--skip-download", "--no-playlist", "--no-warnings",
+                                                     "--write-auto-subs" if sel[1] else "--write-subs",
+                                                     "--sub-langs", sel[0], "--sub-format", "vtt/srt/best",
+                                                     "-o", tmpl] + cookie_args + extra_args + [it["path"]]
+            got = None
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace",
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                d = os.path.dirname(dst)
+                pre = os.path.basename(base) + "."
+                for f in sorted(os.listdir(d)):
+                    if f.startswith(pre) and f.rsplit(".", 1)[-1] in ("vtt", "srt", "ass", "ttml", "srv3") and \
+                            os.path.getsize(os.path.join(d, f)) > 20:
+                        got = os.path.join(d, f)
+                        break
+                if got and got != dst and got.endswith(".vtt"):
+                    try:
+                        os.replace(got, dst)
+                        got = dst
+                    except OSError:
+                        pass
+                if not got:
+                    diag_log(f"YouTube subtitles {sel}: yt-dlp gave none ({((r.stderr or r.stdout or '').strip().splitlines() or ['-'])[-1][:160]})")
+            except Exception as exc:
+                diag_log(f"YouTube subtitles {sel}: {exc}")
+            self._uiq.put(lambda: add(got) if got else self.status_t("st_yt_sub_fail"))
+        threading.Thread(target=work, daemon=True, name="yt-subs").start()
 
     def _ctx_columns(self, menu, chosen):
         """Icon view (no columns): the options of the columns as menu entries, for the selected items."""
@@ -47615,7 +48375,12 @@ class App:
         if mode not in LIST_VIEWS:
             mode = "details"
         was_pp = self.__dict__.get("view_mode") == "pp"
-        if mode == "pp":
+        was_ps = self.__dict__.get("view_mode") == "presets"
+        if mode in ("pp", "presets"):
+            if was_pp and mode != "pp":
+                self._pp_leave()
+            if was_ps and mode != "presets":
+                self._ps_leave()
             self.view_mode = mode
             if save:
                 self.cfg["list_view"] = mode
@@ -47623,10 +48388,15 @@ class App:
                     save_config(self.cfg)
                 except Exception:
                     pass
-            self._pp_enter()
+            if mode == "pp":
+                self._pp_enter()
+            else:
+                self._ps_enter()
             return
         if was_pp:
             self._pp_leave()
+        if was_ps:
+            self._ps_leave()
         self.view_mode = mode
         if save:
             self.cfg["list_view"] = mode
@@ -48814,6 +49584,7 @@ class App:
                 "composite": self._co_data(),
                 "shortcuts": dict(self.__dict__.get("shortcuts") or {}),
                 "triggers": [{k: v for k, v in t.items() if not k.startswith("_")} for t in self._trg_list()],
+                "presets": self._ps_data(),
                 "columns": [c[0] for c in COLUMNS],
                 "col_widths": {c[0]: c[1] for c in COLUMNS},
                 "items": items}
@@ -49207,6 +49978,7 @@ class App:
             new.append(it)
             links.append(raw.get("next", "none"))
             sim_links.append(raw.get("sim", "none"))
+        self._ps_load(data.get("presets"), new)
         for it, nx, sx in zip(new, links, sim_links):
             if nx in ("none", "prev", "next", "first", "last", "ytnext"):
                 it["next"] = nx
@@ -50806,7 +51578,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.199", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.200", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

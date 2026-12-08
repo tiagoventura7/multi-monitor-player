@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.197)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.198)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -289,14 +289,58 @@ if len(sys.argv) > 2 and sys.argv[1] == "--mmp-yt-browser":
   mk(); if (!window.__mmpBarT) window.__mmpBarT = setInterval(mk, 1000);
 })();
 """.replace("%BACK%", _t[0]).replace("%IMP%", _t[1]).replace("%NOVID%", _t[2]).replace("%DONE%", _t[3])
-        _w = _wv.create_window(_t[4], "https://www.youtube.com/", js_api=_Api(), width=1280, height=820, min_size=(640, 420))
+        _st = {"w": None}
 
-        def _inject():
+        def _log(msg):
             try:
-                _w.evaluate_js(_JS)
+                with open(_out, "a", encoding="utf-8") as _fh:
+                    _fh.write(_json.dumps({"log": str(msg)}) + "\n")
             except Exception:
                 pass
-        _w.events.loaded += _inject
+
+        def _back():
+            try:
+                _st["w"].run_js("history.back()")
+            except Exception as _e:
+                _log(f"back: {_e}")
+
+        def _import():
+            w_ = _st["w"]
+            try:
+                u = str(w_.get_current_url() or "")
+            except Exception as _e:
+                u = ""
+                _log(f"url: {_e}")
+            import re as _re
+            ok = bool(_re.search(r"[?&]v=[\w-]{11}|/shorts/[\w-]{11}|/live/[\w-]{11}|youtu\.be/[\w-]{11}", u))
+            if ok:
+                _Api().import_video(u)
+            try:
+                w_.set_title(_t[4] + "   —   " + (_t[3] if ok else _t[2]))
+                import threading as _th
+                _th.Timer(3.0, lambda: w_.set_title(_t[4])).start()
+            except Exception:
+                pass
+        # the two buttons: the window's own (native) menu bar - a bar drawn INSIDE YouTube's page did not show (the page's
+        # security rules / timing); pywebview versions without menus keep the bar in the page
+        _menu_ok = False
+        try:
+            from webview.menu import MenuAction as _MA
+            _w = _wv.create_window(_t[4], "https://www.youtube.com/", js_api=_Api(), width=1280, height=820, min_size=(640, 420),
+                                   menu=[_MA("\u2190  " + _t[0], _back), _MA("\u2b07  " + _t[1], _import)])
+            _menu_ok = True
+        except Exception as _e:
+            _log(f"menu: {_e}")
+            _w = _wv.create_window(_t[4], "https://www.youtube.com/", js_api=_Api(), width=1280, height=820, min_size=(640, 420))
+        _st["w"] = _w
+
+        def _inject(*_a):
+            try:
+                _w.evaluate_js(_JS)
+            except Exception as _e:
+                _log(f"bar: {_e}")
+        if not _menu_ok:
+            _w.events.loaded += _inject
         _sp = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "MultiMonitorPlayer", "yt_browser")
         try:
             os.makedirs(_sp, exist_ok=True)
@@ -3267,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.197":
+            if fh.read().strip() == "v5.38.198":
                 return
     except OSError:
         pass
@@ -3276,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.197")
+                fh.write("v5.38.198")
         except OSError:
             pass
         try:
@@ -3424,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.197")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.198")}
     except OSError:
         skipped = set()
 
@@ -3468,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.197\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.198\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3551,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.197\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.198\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3912,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.197 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.198 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7666,12 +7710,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.197 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.198 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.197)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.198)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15211,7 +15255,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.197 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.198 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15474,7 +15518,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.197"
+APP_BUILD = "v5.38.198"
 APP_VERSION = "Beta V0.7"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -17222,7 +17266,8 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
-    "big_ontop": "Sempre visível", "yt_browse": "Browse YouTube",
+    "big_ontop": "Sempre visível", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
+    "yt_sub_none": "(o vídeo não tem)", "yt_sub_auto": "Traduzidas automaticamente", "st_yt_sub_fail": "YouTube: não foi possível abrir as legendas", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Abre o YouTube numa janela: escolhe um vídeo e carrega em «Importar vídeo».",
     "yt_browse_need": "O «Browse YouTube» precisa da biblioteca pywebview. Instalar agora?",
     "yt_browse_missing": "Esta versão não inclui o pywebview (necessário para o «Browse YouTube»).",
@@ -17248,7 +17293,8 @@ STR["en"].update({
     "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
-    "big_ontop": "Always on top", "yt_browse": "Browse YouTube",
+    "big_ontop": "Always on top", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
+    "yt_sub_none": "(the video has none)", "yt_sub_auto": "Auto-translated", "st_yt_sub_fail": "YouTube: the subtitles could not be opened", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Opens YouTube in a window: pick a video and press «Import video».",
     "yt_browse_need": "«Browse YouTube» needs the pywebview library. Install it now?",
     "yt_browse_missing": "This version does not include pywebview (needed by «Browse YouTube»).",
@@ -18700,7 +18746,9 @@ class Compositor:
                     if fence is not None:
                         gl.glWaitSync(fence, 0, gl.GL_TIMEOUT_IGNORED)     # the GPU waits for the canvas; this thread does not
                     n_size -= 1
-                    if n_size <= 0:
+                    if m.get("embed"):
+                        fw, fh = m["size"]                      # (inside the app: the Tk frame's size, at once - maximised too)
+                    elif n_size <= 0:
                         fw, fh = _glfw.get_framebuffer_size(m["win"])
                         n_size = 30
                     gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0)
@@ -19050,7 +19098,7 @@ class Compositor:
                 return
         self._pv_t = now
         mw, mh = self.mon_size
-        lw, lh = (1280.0, 720.0) if big else (640.0, 360.0)
+        lw, lh = (2560.0, 1440.0) if big else (640.0, 360.0)      # (Bigger window maximised: its full size, not 1280 x 720)
         sc = min(1.0, lw / mw, lh / mh)
         w, h = max(16, int(mw * sc)) & ~1, max(16, int(mh * sc)) & ~1
         gl = _gl
@@ -33228,7 +33276,7 @@ class App:
     UR_KEYS = ("path", "name", "output", "also", "next", "repeat", "fade_in", "fade_out", "fade_in_on", "fade_out_on", "mute",
                "gain_db", "eq", "agc", "vst", "ms", "f1", "fl", "wn", "sim", "in", "out", "aspect", "xf", "sched", "sched_on",
                "sched_dow", "pip", "is_group", "group", "collapsed", "cap", "ss", "cd", "ytdl_format", "yt_hw", "hw", "yt_audio",
-               "marks", "mkloop", "stems", "stems_fmt", "rep_n")
+               "marks", "mkloop", "stems", "stems_fmt", "rep_n", "yt_sub")
     UR_NAMES = {"pt": {"name": "nome", "output": "output", "also": "também em", "next": "next", "repeat": "loop", "mute": "mute",
                        "gain_db": "volume", "eq": "EQ", "agc": "AGC", "vst": "VST", "in": "IN", "out": "OUT", "aspect": "aspeto",
                        "xf": "transformação", "sched": "horário", "sched_on": "horário", "sched_dow": "dias", "pip": "PiP",
@@ -41268,6 +41316,44 @@ class App:
                 self._yt_abr_switch(o, it, levels[k + 1], up=True, pos=float(pos))
                 st.update(t_sw=now, full=0, own=True)
 
+    def _yt_requality_dual(self, o, it):
+        """Quality chosen by hand, 2-deck engine: the new quality streams into the other deck from where the video is and the
+        output cuts to it as soon as it has a picture (no wait for a download, no stop)."""
+        try:
+            pos = float(o.m.time_pos or 0.0)
+        except Exception:
+            pos = 0.0
+        keep = {}
+        for prop in ("loop_file", "end", "aid", "mute"):
+            try:
+                keep[prop] = getattr(o.m, prop)
+            except Exception:
+                pass
+        save = getattr(o, "xtype", "none")
+        o.xtype = "none"
+        try:
+            self._dual_prepare(o, it)
+        finally:
+            o.xtype = save
+        lead = min(4.0, max(0.5, getattr(o, "_xf_lat", XF_LOAD_LAT) + 1.5))     # (yt-dlp + opening the stream)
+        for prop, v in keep.items():
+            try:
+                setattr(o.m, prop, v)
+            except Exception:
+                pass
+        try:
+            o.m.pause = False
+            self._apply_output_format(o, it)
+        except SHUTDOWN:
+            raise
+        except Exception:
+            pass
+        diag_log(f"{o.name}: YouTube quality changed by hand -> {self._yt_fmt_for(it, 'out')[:60]} (other deck, cut when ready)")
+        self._yt_play(o.m, it, "out", start=pos + lead)
+        if it.get("yt_sub"):
+            pl_ = o.m
+            self.root.after(2500, lambda: self._yt_sub_apply(pl_, it) if o.m is pl_ else None)
+
     def _yt_abr_switch(self, o, it, h, up, pos):
         old = it.get("_abr_h")
         it["_abr_h"] = h
@@ -43787,7 +43873,9 @@ class App:
                     msg = json.loads(ln)
                 except ValueError:
                     continue
-                if msg.get("error"):
+                if msg.get("log"):
+                    diag_log(f"Browse YouTube: {msg['log']}")
+                elif msg.get("error"):
                     diag_log(f"Browse YouTube: {msg['error']}")
                     messagebox.showerror(self.t("yt_browse"), self.t("yt_browse_fail", err=msg["error"][:300]), parent=self.root)
                 elif msg.get("url"):
@@ -46501,15 +46589,40 @@ class App:
         if local:
             got(local)
             return
-        diag_log(f"YouTube {path[-11:]}: quality {q} is loading in the background; playback goes on")
-        st = self._yt_download(item, on_done=got)
+        # the new quality STREAMED (its address from yt-dlp, a few seconds) instead of downloading the whole video first (that
+        # took as long as the download: minutes for a long video). Only if no address comes is it downloaded.
+        diag_log(f"YouTube {path[-11:]}: quality {q}: asking YouTube for its address; playback goes on")
+        self.status_t("st_yq_dl", q=q, pct=0)
+        args_bg = self._yt_args_bg()
 
-        def progress():
-            if item.get("_yt_qtok") is not qtok or st.get("state") != "running":
+        def resolve():
+            try:
+                urls, _meta = self._yt_resolve(path, fmt, "quality", args_bg)
+            except Exception as exc:
+                diag_log(f"YouTube {path[-11:]}: quality address failed ({exc})")
+                urls = []
+            self._uiq.put(lambda: got_url(urls[0] if urls else None))
+
+        def got_url(u):
+            if item.get("_yt_qtok") is not qtok:
                 return
-            self.status_t("st_yq_dl", q=q, pct=int(st.get("pct") or 0))
-            self.root.after(700, progress)
-        progress()
+            if u:
+                for pl in allp:
+                    swap(pl, u, [])                            # (a stream: switched at once, at the exact instant)
+                return
+            download()
+        threading.Thread(target=resolve, daemon=True, name="yt-quality").start()
+
+        def download():
+            diag_log(f"YouTube {path[-11:]}: quality {q} is loading in the background; playback goes on")
+            st = self._yt_download(item, on_done=got)
+
+            def progress():
+                if item.get("_yt_qtok") is not qtok or st.get("state") != "running":
+                    return
+                self.status_t("st_yq_dl", q=q, pct=int(st.get("pct") or 0))
+                self.root.after(700, progress)
+            progress()
 
     def _set_youtube_quality(self, it, ytdl_format, height=None, client=None):
         it["ytdl_format"] = ytdl_format
@@ -46524,7 +46637,10 @@ class App:
         self._refresh_row(it)
         self.status_t("st_ready_short")
         if not is_ytlive(it):                         # on air: the new quality goes in on the fly (no stop, no restart)
-            players = [o.m for o in self.outs if self._cur_item(o) is it and o.m is not None]
+            dual = [o for o in self.outs if self._cur_item(o) is it and o.m is not None and getattr(o, "comp", None) is not None]
+            for o in dual:
+                self._yt_requality_dual(o, it)            # 2 decks: the new quality on the other deck, a cut when it is ready
+            players = [o.m for o in self.outs if self._cur_item(o) is it and o.m is not None and o not in dual]
             for o in self.outs:
                 for n, iid in list((getattr(o, "pip_items", None) or {}).items()):
                     d = (getattr(o, "pip_decks", None) or {}).get(n)
@@ -46532,6 +46648,10 @@ class App:
                         players.append(d.player)
             mons = [o.pv for o in self.outs if self._cur_item(o) is it and o.m is not None and o.pv is not None
                     and getattr(o, "_mon_mode", None) != "feed" and self._big_open(o)]
+            if dual and not players:
+                if self.ip_item is it:
+                    self.root.after(100, lambda: self.ip_load(it))
+                return
             if players:
                 self._yt_quality_live(it, players, mons)  # nothing stops: the new quality is swapped in when it is there
                 if self.ip_item is it:
@@ -46639,6 +46759,11 @@ class App:
                 k_ = self._find(iid)
                 if k_ is not None and self.items[k_].get("next") == "ytnext":
                     self._yt_queue_suggested(self.items[k_])
+                if k_ is not None and self.items[k_].get("is_youtube") and self.items[k_].get("yt_sub"):
+                    it_ = self.items[k_]                       # its subtitles once the file is open on the output(s)
+                    for o_ in self.outs:
+                        if self._cur_item(o_) is it_ and o_.m is not None:
+                            self.root.after(1500, lambda o_=o_, it_=it_: self._yt_sub_apply(o_.m, it_) if o_.m is not None and self._cur_item(o_) is it_ else None)
         self._schedule_fade_sync()
         if self.__dict__.get("view_mode") == "icons":
             self._iv_draw_soon()
@@ -47213,8 +47338,124 @@ class App:
                 codecs = sorted({f["vc"] + (" HDR" if f.get("hdr") else "") for f in fh})
                 qmenu.add_cascade(label=("✓  " if (on or cur == auto_sel) else "     ") + f"{h}p   ({', '.join(codecs)})", menu=hm)
             menu.add_cascade(label=self.t("ctx_quality"), menu=qmenu)
+        if len(chosen) == 1 and chosen[0].get("is_youtube") and not chosen[0].get("yt_live"):
+            self._ctx_yt_subs(menu, chosen[0])
         self._popup(menu, e)
         return "break"
+
+    YT_SUB_FIRST = ("pt-PT", "pt", "pt-BR", "en", "es", "fr", "de", "it")
+
+    def _ctx_yt_subs(self, menu, it):
+        """«Subtitles» of a YouTube item: off / the video's own subtitles / YouTube's automatic ones (in the spoken language or
+        translated automatically to another language). Saved with the item, shown at once where it plays."""
+        info = it.get("ytdl_info") or {}
+        if "automatic_captions" not in info and "subtitles" not in info:
+            menu.add_command(label=self.t("yt_subs") + " …", state="disabled")
+            if not it.get("_sub_req"):
+                it["_sub_req"] = True
+                threading.Thread(target=self._yt_fill_worker, args=([it["id"]],), daemon=True).start()
+            return
+        cur = it.get("yt_sub")
+        mk = lambda on: "✓  " if on else "     "
+        sm = self._make_menu(menu)
+        sm.add_command(label=mk(not cur) + self.t("yt_sub_off"), command=lambda: self._yt_set_sub(it, None))
+        subs = {k: v for k, v in (info.get("subtitles") or {}).items() if v and k != "live_chat"}
+        auto = {k: v for k, v in (info.get("automatic_captions") or {}).items() if v}
+
+        def name_of(lst, k):
+            return str(next((x.get("name") for x in lst if x.get("name")), "") or k)
+
+        def order(keys):
+            first = [k for k in self.YT_SUB_FIRST if k in keys]
+            return first + sorted((k for k in keys if k not in first), key=lambda k: k.lower())
+        sm.add_separator()
+        sm.add_command(label=self.t("yt_sub_orig"), state="disabled")
+        if subs:
+            for k in order(subs):
+                sm.add_command(label=mk(cur == [k, False]) + f"{name_of(subs[k], k)}  ({k})",
+                               command=lambda k=k: self._yt_set_sub(it, [k, False]))
+        else:
+            sm.add_command(label="     " + self.t("yt_sub_none"), state="disabled")
+        orig = [k for k in auto if k.endswith("-orig")]          # (YouTube's own automatic subtitles in the spoken language)
+        for k in orig:
+            sm.add_command(label=mk(cur == [k, True]) + f"{name_of(auto[k], k)}",
+                           command=lambda k=k: self._yt_set_sub(it, [k, True]))
+        tr = [k for k in auto if not k.endswith("-orig")]
+        if tr:
+            tm = self._make_menu(sm)
+            for k in order(tr):
+                tm.add_command(label=mk(cur == [k, True]) + f"{name_of(auto[k], k)}",
+                               command=lambda k=k: self._yt_set_sub(it, [k, True]))
+            sm.add_separator()
+            sm.add_cascade(label=self.t("yt_sub_auto") + (f"   ✓ {cur[0]}" if cur and cur[1] and not str(cur[0]).endswith("-orig") else ""),
+                           menu=tm)
+        menu.add_cascade(label=self.t("yt_subs") + (f":  {cur[0]}" if cur else ""), menu=sm)
+
+    def _yt_sub_url(self, it, sel):
+        info = it.get("ytdl_info") or {}
+        lst = ((info.get("automatic_captions") if sel[1] else info.get("subtitles")) or {}).get(sel[0]) or []
+        for ext in ("vtt", "srv3", "srt", "ttml", "json3"):
+            u = next((x.get("url") for x in lst if x.get("ext") == ext and x.get("url")), None)
+            if u and ext in ("vtt", "srt", "srv3", "ttml"):
+                return u
+        return next((x.get("url") for x in lst if x.get("url")), None)
+
+    def _yt_set_sub(self, it, sel):
+        it["yt_sub"] = list(sel) if sel else None
+        diag_log(f"YouTube {str(it.get('path'))[-11:]}: subtitles -> {sel or 'off'}")
+        self._refresh_row(it)
+        for o in self.outs:
+            if self._cur_item(o) is it and o.m is not None:
+                self._yt_sub_apply(o.m, it)
+
+    def _yt_sub_apply(self, pl, it, _fresh=False):
+        """The chosen subtitles onto a playing mpv (its old YouTube subtitle track removed)."""
+        sel = it.get("yt_sub")
+        try:
+            for t in list(pl.track_list or []):
+                if t.get("type") == "sub" and t.get("external") and str(t.get("title") or "").startswith("YouTube"):
+                    pl.command("sub-remove", t.get("id"))
+        except Exception:
+            pass
+        if not sel:
+            return
+        url = self._yt_sub_url(it, sel)
+
+        def fresh():                                          # (the addresses expire after some hours: read the video again)
+            if _fresh:
+                self.status_t("st_yt_sub_fail")
+                return
+
+            def w():
+                title_, info_, err_ = self._yt_extract(it["path"])
+                if info_ and not err_:
+                    def put():
+                        it["ytdl_info"] = info_
+                        if any(self._cur_item(o) is it and o.m is pl for o in self.outs):
+                            self._yt_sub_apply(pl, it, _fresh=True)
+                    self._uiq.put(put)
+                else:
+                    self._uiq.put(lambda: self.status_t("st_yt_sub_fail"))
+            threading.Thread(target=w, daemon=True).start()
+        if not url:
+            fresh()
+            return
+        try:
+            def done(err, _r=None):
+                if err is not None:
+                    diag_log(f"YouTube subtitles: {err}")
+                    self._uiq.put(fresh)
+                else:
+                    self._uiq.put(lambda: self._setp(pl, "sub-visibility", True))
+            title = f"YouTube {sel[0]}{' (auto)' if sel[1] else ''}"
+            if hasattr(pl, "command_async"):
+                pl.command_async("sub-add", url, "select", title, sel[0], callback=done)
+            else:
+                pl.command("sub-add", url, "select", title, sel[0])
+                done(None)
+        except Exception as exc:
+            diag_log(f"YouTube subtitles: {exc}")
+            fresh()
 
     def _ctx_columns(self, menu, chosen):
         """Icon view (no columns): the options of the columns as menu entries, for the selected items."""
@@ -48547,7 +48788,7 @@ class App:
                 "yt_hw": bool(it.get("yt_hw")), "hw": bool(it.get("hw", True)), "yt_audio": bool(it.get("yt_audio")), "duration": it.get("dur", 0.0), "uid": it.get("uid"),
                 "yt_live": it.get("yt_live") is True, "spotify": it.get("spotify"),
                 "output": it["output"], "also": list(it.get("also") or []), "next": nxt,
-                "repeat": it["repeat"], "rep_n": int(it.get("rep_n") or 0), "fade_in": it.get("fade_in", 0), "fade_out": it.get("fade_out", 0),
+                "repeat": it["repeat"], "rep_n": int(it.get("rep_n") or 0), "yt_sub": it.get("yt_sub"), "fade_in": it.get("fade_in", 0), "fade_out": it.get("fade_out", 0),
                 "fade_in_on": it.get("fade_in_on", False), "fade_out_on": it.get("fade_out_on", False),
                 "mute": it.get("mute", False),
                 "gain_db": round(float(it.get("gain_db") or 0.0), 1), "eq": eq_clean(it.get("eq")), "agc": agc_level(it.get("agc")) or False, "vst": vst_clean(it.get("vst")),
@@ -48918,6 +49159,9 @@ class App:
             it["repeat"] = raw.get("repeat") is True
             try:
                 it["rep_n"] = max(0, min(9999, int(raw.get("rep_n") or 0)))
+                ys = raw.get("yt_sub")
+                if isinstance(ys, list) and len(ys) == 2 and isinstance(ys[0], str):
+                    it["yt_sub"] = [ys[0][:20], bool(ys[1])]
             except (TypeError, ValueError):
                 it["rep_n"] = 0
             it["fade_in"] = int(num(raw.get("fade_in"), 0, 0, 60000))
@@ -50562,7 +50806,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.197", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.198", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

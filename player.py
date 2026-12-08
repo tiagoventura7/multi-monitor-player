@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.196)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.197)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -228,11 +228,90 @@ if len(sys.argv) > 2 and sys.argv[1] == "--mmp-file-dialog":
         _ans = {"ok": True, "r": _res}
     except Exception as _exc:
         _ans = {"ok": False, "e": str(_exc)}
+    try:
+        # this process has the foreground (its dialog): it hands it to the app before it ends - else Windows gives it to the window
+        # behind (the folder open in Explorer came to the front after every import)
+        import ctypes as _ct
+        _ct.windll.user32.AllowSetForegroundWindow(os.getppid() if hasattr(os, "getppid") else -1)
+        _ct.windll.user32.AllowSetForegroundWindow(-1)          # (ASFW_ANY: the parent can be a launcher process)
+    except Exception:
+        pass
     try:                                         # the answer goes to a file (a windowed .exe has no usable stdout)
         with open(sys.argv[3], "w", encoding="utf-8") as _fh:
             _fh.write(_json.dumps(_ans))
     except Exception:
         pass
+    os._exit(0)
+
+
+if len(sys.argv) > 2 and sys.argv[1] == "--mmp-yt-browser":
+    # internal mode: «Browse YouTube» - a browser window (pywebview: Edge WebView2 / WebKit) on youtube.com, in a process of its own
+    # (pywebview needs its own main thread). No address bar: a small bar of the app on the page with «Previous page» and
+    # «Import video». Every import is one JSON line appended to the answer file argv[2]; the app reads it.
+    import json as _json
+    _out, _lang = sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else "pt")
+    _L = {"pt": ("Página anterior", "Importar vídeo", "Abre um vídeo primeiro (a página de um vídeo).", "Importado ✓", "Browse YouTube"),
+          "en": ("Previous page", "Import video", "Open a video first (a video's page).", "Imported ✓", "Browse YouTube")}
+    _t = _L.get(_lang, _L["en"])
+    try:
+        import webview as _wv
+
+        class _Api:
+            def import_video(self, url):
+                try:
+                    with open(_out, "a", encoding="utf-8") as _fh:
+                        _fh.write(_json.dumps({"url": str(url)}) + "\n")
+                    return True
+                except Exception:
+                    return False
+
+        _JS = r"""
+(function(){
+  function mk(){
+    if (document.getElementById('mmp-bar')) return;
+    var b = document.createElement('div'); b.id = 'mmp-bar';
+    b.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;display:flex;gap:8px;align-items:center;' +
+      'background:rgba(16,22,31,.92);padding:8px 10px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.45);font:600 14px Segoe UI,Roboto,Arial,sans-serif';
+    function btn(t, bg){ var x = document.createElement('button'); x.textContent = t;
+      x.style.cssText = 'border:0;border-radius:8px;padding:8px 14px;cursor:pointer;color:#fff;font:inherit;background:' + bg; return x; }
+    var back = btn('\u2190 %BACK%', '#3a4656');
+    back.onclick = function(){ history.back(); };
+    var imp = btn('\u2b07 %IMP%', '#e53935');
+    var msg = document.createElement('span'); msg.style.cssText = 'color:#c8d6e8;margin-left:4px';
+    imp.onclick = function(){
+      var u = location.href;
+      if (!/[?&]v=[\w-]{11}|\/shorts\/[\w-]{11}|\/live\/[\w-]{11}/.test(u)) { msg.textContent = '%NOVID%'; return; }
+      window.pywebview.api.import_video(u).then(function(ok){ msg.textContent = ok ? '%DONE%' : '!'; setTimeout(function(){ msg.textContent=''; }, 2500); });
+    };
+    b.appendChild(back); b.appendChild(imp); b.appendChild(msg);
+    (document.body || document.documentElement).appendChild(b);
+  }
+  mk(); if (!window.__mmpBarT) window.__mmpBarT = setInterval(mk, 1000);
+})();
+""".replace("%BACK%", _t[0]).replace("%IMP%", _t[1]).replace("%NOVID%", _t[2]).replace("%DONE%", _t[3])
+        _w = _wv.create_window(_t[4], "https://www.youtube.com/", js_api=_Api(), width=1280, height=820, min_size=(640, 420))
+
+        def _inject():
+            try:
+                _w.evaluate_js(_JS)
+            except Exception:
+                pass
+        _w.events.loaded += _inject
+        _sp = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "MultiMonitorPlayer", "yt_browser")
+        try:
+            os.makedirs(_sp, exist_ok=True)
+        except OSError:
+            _sp = None
+        try:
+            _wv.start(private_mode=False, storage_path=_sp)          # (the YouTube sign-in is kept between uses)
+        except TypeError:
+            _wv.start()
+    except Exception as _exc:
+        try:
+            with open(_out, "a", encoding="utf-8") as _fh:
+                _fh.write(_json.dumps({"error": f"{type(_exc).__name__}: {_exc}"}) + "\n")
+        except Exception:
+            pass
     os._exit(0)
 
 
@@ -377,6 +456,7 @@ _DEPS = [
     ("aiortc", "aiortc", False, "video-call: WebRTC with the participants"),
     ("pypdf", "pypdf", False, "teleprompter: text of PDF files"),
     ("pedalboard", "pedalboard", False, "VST3 plug-ins on inputs / outputs (Audio Options > VST)"),
+    ("webview", "pywebview", False, "YouTube import: «Browse YouTube» (a browser window to pick videos)"),
 ] + ([("cv2", "opencv-python", False, "cameras through Media Foundation: one reader, raw pictures to every window (no encode)"),
        ("cv2_enumerate_cameras", "cv2-enumerate-cameras", False, "camera names for Media Foundation")] if sys.platform == "win32" else []) \
   + ([] if sys.platform == "darwin" else [          # macOS: the app's own camera device needs no Python library
@@ -3187,7 +3267,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.196":
+            if fh.read().strip() == "v5.38.197":
                 return
     except OSError:
         pass
@@ -3196,7 +3276,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.196")
+                fh.write("v5.38.197")
         except OSError:
             pass
         try:
@@ -3344,7 +3424,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.196")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.197")}
     except OSError:
         skipped = set()
 
@@ -3388,7 +3468,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.196\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.197\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3471,7 +3551,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.196\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.197\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3832,7 +3912,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.196 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.197 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7586,12 +7666,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.196 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.197 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.196)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.197)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -9236,6 +9316,39 @@ def yt_oembed_title(url):
             return str(json.loads(r.read().decode("utf-8", "replace")).get("title") or "")
     except Exception:
         return ""
+
+
+def yt_suggested_ids(url, cookies=None):
+    """The videos YouTube suggests after this one (its «Up next» / autoplay first, then the side list), in order -> [ids] ([] when
+    the page cannot be read). Reads the watch page (no yt-dlp): ytInitialData."""
+    vid = yt_video_id(url)
+    if not vid:
+        return []
+    hdr = {"User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.8",
+           # (EU consent page otherwise: no data in it)
+           "Cookie": "CONSENT=YES+cb; SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg"}
+    try:
+        req = urllib.request.Request(f"https://www.youtube.com/watch?v={vid}&hl=en", headers=hdr)
+        with urllib.request.urlopen(req, timeout=12, context=_ssl_context()) as r:
+            html = r.read(6_000_000).decode("utf-8", "replace")
+    except Exception as exc:
+        diag_log(f"youtube suggested: page not read ({exc})")
+        return []
+    out = []
+
+    def add(x):
+        if x and x != vid and x not in out:
+            out.append(x)
+    for m in re.finditer(r'"autoplayVideo":\{.{0,1200}?"videoId":"([\w-]{11})"', html):
+        add(m.group(1))
+    i = html.find('"secondaryResults"')
+    side = html[i:i + 1_500_000] if i >= 0 else ""
+    for m in re.finditer(r'"(?:compactVideoRenderer|lockupViewModel)":\{.{0,600}?"(?:videoId|contentId)":"([\w-]{11})"', side):
+        add(m.group(1))
+    if not out:
+        for m in re.finditer(r'"watchEndpoint":\{"videoId":"([\w-]{11})"', side or html):
+            add(m.group(1))
+    return out[:25]
 
 
 MF_STATE = {"ok": None}
@@ -15098,7 +15211,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.196 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.197 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15361,8 +15474,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.196"
-APP_VERSION = "Beta V0.6"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.197"
+APP_VERSION = "Beta V0.7"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -15410,9 +15523,9 @@ MON_NATIVE_FILES = True     # the output's monitor plays local files itself (fai
 INFO_H = 176            # fixed height of the selected item's information area (preview row)
 MIN_GAP = 0.04          
 
-COLUMNS = [("pos", 44), ("nome", 180), ("out", 110), ("pips", 96), ("next", 140), ("rep", 70), ("mute", 60),
+COLUMNS = [("pos", 44), ("nome", 180), ("out", 110), ("pips", 96), ("next", 140), ("rep", 110), ("mute", 60),
            ("fade_in", 140), ("fade_out", 140),
-           ("f1", 80), ("fl", 90), ("sim", 150), ("sched", 140), ("dow", 150), ("dur", 110), ("trecho", 160), ("mkloop", 150)]
+           ("f1", 80), ("fl", 90), ("sim", 150), ("sched", 140), ("dow", 150), ("dur", 110), ("trecho", 160)]          # («Loop between markers» is in the «Loop» column)
 COLUMNS = [(c_, px(w_)) for c_, w_ in COLUMNS]          # (Windows text at 125 % / 150 %: wider columns)
 
 ASPECTS = ["fit", "fill", "stretch", "orig", "a169", "a43"]
@@ -17109,7 +17222,13 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
-    "big_ontop": "Sempre visível", "xf_pv_none": "(sem imagem do output: liga-o e reproduz um item)",
+    "big_ontop": "Sempre visível", "yt_browse": "Browse YouTube",
+    "yt_browse_hint": "Abre o YouTube numa janela: escolhe um vídeo e carrega em «Importar vídeo».",
+    "yt_browse_need": "O «Browse YouTube» precisa da biblioteca pywebview. Instalar agora?",
+    "yt_browse_missing": "Esta versão não inclui o pywebview (necessário para o «Browse YouTube»).",
+    "yt_browse_fail": "Não foi possível abrir o browser do YouTube:\n{err}\n\nNo Windows é preciso o Microsoft Edge WebView2 (já vem no Windows 10/11 atualizado).",
+    "st_installing_x": "A instalar {name}…", "nx_ytnext": "Sugestão do YouTube",
+    "st_yt_sugg": "A seguir: sugestão do YouTube para «{name}» adicionada à lista", "st_yt_sugg_none": "YouTube: nenhuma sugestão encontrada", "xf_pv_none": "(sem imagem do output: liga-o e reproduz um item)",
 })
 STR["en"].update({
     "col_mkloop": "Loop between markers", "mk_add": "Add a marker at {t}…", "mk_edit": "Edit marker {n}'s comment…",
@@ -17129,7 +17248,13 @@ STR["en"].update({
     "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
-    "big_ontop": "Always on top", "xf_pv_none": "(no picture from the output: turn it on and play an item)",
+    "big_ontop": "Always on top", "yt_browse": "Browse YouTube",
+    "yt_browse_hint": "Opens YouTube in a window: pick a video and press «Import video».",
+    "yt_browse_need": "«Browse YouTube» needs the pywebview library. Install it now?",
+    "yt_browse_missing": "This version does not include pywebview (needed by «Browse YouTube»).",
+    "yt_browse_fail": "The YouTube browser could not open:\n{err}\n\nOn Windows it needs Microsoft Edge WebView2 (included in an up-to-date Windows 10/11).",
+    "st_installing_x": "Installing {name}…", "nx_ytnext": "YouTube suggestion",
+    "st_yt_sugg": "Up next: YouTube's suggestion for «{name}» added to the list", "st_yt_sugg_none": "YouTube: no suggestion found", "xf_pv_none": "(no picture from the output: turn it on and play an item)",
 })
 
 
@@ -24320,6 +24445,24 @@ DLG_OUT_OF_PROCESS = ("askopenfilename", "askopenfilenames", "asksaveasfilename"
 _DLG_FALLBACK = object()
 
 
+def win_to_front(root):
+    """Windows: the app's main window back in front (and active) - after a dialog of another process, Windows otherwise activates
+    whatever window is behind."""
+    if not IS_WIN:
+        return
+    try:
+        u32 = ctypes.windll.user32
+        u32.GetAncestor.restype = ctypes.c_void_p
+        u32.GetAncestor.argtypes = (ctypes.c_void_p, ctypes.c_uint)
+        hwnd = u32.GetAncestor(ctypes.c_void_p(int(root.winfo_id())), 2)      # GA_ROOT: the toplevel
+        if not hwnd:
+            return
+        u32.SetForegroundWindow.argtypes = (ctypes.c_void_p,)
+        u32.SetForegroundWindow(hwnd)          # (allowed: the dialog's process handed the foreground over before it ended)
+    except Exception:
+        pass
+
+
 def _dialog_out_of_process(root, name, kw):
     """The file dialog in a helper process: the app keeps running (its event loop is pumped while waiting) and a crash in the
     dialog (shell extensions) cannot take the app down. Falls back to the normal dialog when the helper cannot run."""
@@ -24362,6 +24505,7 @@ def _dialog_out_of_process(root, name, kw):
             root.focus_force()
         except tk.TclError:
             pass
+        win_to_front(root)
     res = None
     try:
         with open(ans, encoding="utf-8") as fh:
@@ -34580,6 +34724,8 @@ class App:
         mode, n, cur = item["next"], len(self.items), self._find(item["id"])
         if mode == "none" or not n or cur is None:
             return None
+        if mode == "ytnext":                                  # the suggested video (added to the list while this one played)
+            return self._find(item.get("_yt_next_id")) if item.get("_yt_next_id") else None
         if mode == "prev":
             if self._shuf_mode(item.get("output")) != "off":
                 return self._history_back(item["id"], item.get("output"))
@@ -35793,9 +35939,18 @@ class App:
         return f"◆ {len(marks)}" if marks else ""
 
     def _mkloop_menu(self, it, widget_x=None, widget_y=None):
-        """Click on the «Loop between markers» cell: which two markers the item loops between (or none)."""
-        marks = it.get("marks") or []
+        """Which two markers the item loops between (or none) - a menu on its own (the waveform's menu)."""
         m = self._make_menu(self.root)
+        self._fill_mkloop_menu(m, it)
+        x = widget_x if widget_x is not None else self.root.winfo_pointerx()
+        y = widget_y if widget_y is not None else self.root.winfo_pointery()
+        try:
+            m.tk_popup(x, y)
+        finally:
+            m.grab_release()
+
+    def _fill_mkloop_menu(self, m, it):
+        marks = it.get("marks") or []
         cur = mkloop_clean(it.get("mkloop"), marks)
 
         def set_(v):
@@ -35816,12 +35971,6 @@ class App:
                     extra = " · ".join(x for x in (a["text"], b["text"]) if x)
                     m.add_command(label=("● " if on else "     ") + lab + (f"   {extra[:40]}" if extra else ""),
                                   command=lambda v=[a["id"], b["id"]]: set_(v))
-        x = widget_x if widget_x is not None else self.root.winfo_pointerx()
-        y = widget_y if widget_y is not None else self.root.winfo_pointery()
-        try:
-            m.tk_popup(x, y)
-        finally:
-            m.grab_release()
 
     def _marks_of(self, it):
         return [(m["t"], m["text"]) for m in (it.get("marks") or [])] if it is not None else []
@@ -36330,7 +36479,7 @@ class App:
             return self.t("nx_none") + " ▾"
         if n == "prev":
             return self.t("nx_prev") + " ▾"
-        if n in ("first", "last"):
+        if n in ("first", "last", "ytnext"):
             return self.t("nx_" + n) + " ▾"
         k = self._find(n) if n != "next" else None
         if k is not None:
@@ -36410,7 +36559,8 @@ class App:
             "out": f"{self._out_name(it['output'])}{''.join('+' + str(n) for n in (it.get('also') or []))} ▾",
             "pips": "",                                     # the 1-4 buttons are drawn over the cell (_sync_pip_widgets)
             "next": self._next_text(it),
-            "rep": (box(True) + (" ∞" if not loop_finite(it) else f" {int(it['rep_n'])}×")) if it["repeat"] else box(False),
+            "rep": ((box(True) + (" ∞" if not loop_finite(it) else f" {int(it['rep_n'])}×")) if it["repeat"] else box(False))
+                   + (f"  {self._mkloop_text(it)}" if mkloop_clean(it.get("mkloop"), it.get("marks") or []) else "") + " ▾",
             "mute": mute_str,
             "fade_in": "",       # real checkbox + ms box are placed over these cells
             "fade_out": "",
@@ -42783,6 +42933,11 @@ class App:
         ttk.Button(row, text=self.t("yt_cookies_btn"), takefocus=False, command=open_cookies).pack(side="left")
         ttk.Button(row, text="⚙", width=3, takefocus=False, command=open_adv).pack(side="left", padx=(4, 0))
         ck_lbl.pack(side="left", padx=8)
+        brow = ttk.Frame(win, padding=(14, 8, 14, 0))
+        brow.pack(fill="x")
+        ttk.Button(brow, text="▶  " + self.t("yt_browse"), style="Accent.TButton", takefocus=False,
+                   command=lambda: self.yt_browse(win)).pack(side="left")
+        ttk.Label(brow, text=self.t("yt_browse_hint"), style="Hint.TLabel", wraplength=px(300), justify="left").pack(side="left", padx=8)
 
         # quality tabs (shown once a link is pasted)
         nb = ttk.Notebook(win)
@@ -43584,6 +43739,179 @@ class App:
         self.items.append(it)
         self.tree.insert("", "end", iid=it["id"], values=self._row(it))
         return it
+
+    def yt_browse(self, parent=None):
+        """«Browse YouTube»: a browser window on youtube.com (a process of its own, see --mmp-yt-browser). Each «Import video» there
+        imports that video into the list (best quality, like the import window's defaults)."""
+        import importlib.util as _iu
+        if self.__dict__.get("_ytb_proc") is not None and self._ytb_proc.poll() is None:
+            return                                        # (already open)
+        if _iu.find_spec("webview") is None:
+            if FROZEN or not messagebox.askyesno(self.t("yt_browse"), self.t("yt_browse_need"), parent=parent or self.root):
+                if FROZEN:
+                    messagebox.showerror(self.t("yt_browse"), self.t("yt_browse_missing"), parent=parent or self.root)
+                return
+            self.status_t("st_installing_x", name="pywebview")
+
+            def inst():
+                r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "pywebview"],
+                                   capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                diag_log(f"pip install pywebview -> {r.returncode} {(r.stdout or r.stderr)[-200:]}")
+                self._uiq.put(lambda: self.yt_browse(parent) if r.returncode == 0 else
+                              messagebox.showerror(self.t("yt_browse"), (r.stderr or r.stdout)[-400:], parent=self.root))
+            threading.Thread(target=inst, daemon=True).start()
+            return
+        import tempfile
+        ans = os.path.join(tempfile.gettempdir(), f"mmp_ytb_{os.getpid()}_{int(time.time() * 1000)}.jsonl")
+        try:
+            open(ans, "w").close()
+            cmd = ([sys.executable] if FROZEN else [sys.executable, os.path.abspath(__file__)]) + ["--mmp-yt-browser", ans, self.lang]
+            self._ytb_proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception as exc:
+            messagebox.showerror(self.t("yt_browse"), str(exc), parent=parent or self.root)
+            return
+        diag_log("Browse YouTube: browser window opened")
+        st = {"pos": 0}
+
+        def poll():
+            try:
+                with open(ans, encoding="utf-8") as fh:
+                    fh.seek(st["pos"])
+                    data = fh.read()
+                    st["pos"] = fh.tell()
+            except OSError:
+                data = ""
+            for ln in data.splitlines():
+                try:
+                    msg = json.loads(ln)
+                except ValueError:
+                    continue
+                if msg.get("error"):
+                    diag_log(f"Browse YouTube: {msg['error']}")
+                    messagebox.showerror(self.t("yt_browse"), self.t("yt_browse_fail", err=msg["error"][:300]), parent=self.root)
+                elif msg.get("url"):
+                    self.yt_import_direct(msg["url"])
+            if self._ytb_proc.poll() is None:
+                self.root.after(300, poll)
+            else:
+                try:
+                    os.remove(ans)
+                except OSError:
+                    pass
+        self.root.after(300, poll)
+
+    def yt_import_direct(self, url):
+        """A YouTube video into the list without the import window (Browse YouTube): best quality, title and details read after."""
+        url = str(url or "").strip()
+        if not yt_video_id(url):
+            return
+        theme = THEMES[self.theme_name]
+        it0 = self._yt_new_item(url, "YouTube · " + (yt_video_id(url) or url[-30:]), None)
+        self._yt_apply_opts(it0, {"fmt": yt_build_format(YT_VIDEO_HEIGHTS[0], 0), "hw": False, "audio_only": False})
+        it0["_yt_pending"] = True
+        iid0 = it0["id"]
+        self._highlight()
+        self._see_rows([iid0])
+        self.status_t("st_youtube_importing", theme["ACCENT"])
+
+        def work():
+            t = clean_text(yt_oembed_title(url))
+            if t:
+                def put_t():
+                    k = self._find(iid0)
+                    if k is not None and self.items[k].get("_yt_pending"):
+                        self.items[k]["name"] = t
+                        self._refresh_row(self.items[k])
+                self._uiq.put(put_t)
+            title, info, err = self._yt_extract(url)
+
+            def fin():
+                k = self._find(iid0)
+                if k is None:
+                    return
+                it = self.items[k]
+                if err:
+                    self.tree.delete(iid0)
+                    self.items = [x for x in self.items if x["id"] != iid0]
+                    self._refresh_all()
+                    self.status_t("st_youtube_err", theme["RED"], err=err[:90])
+                    return
+                it["name"], it["_yt_pending"] = (clean_text(title) if title else "") or it.get("name") or url, False
+                self._yt_apply_info(iid0, info)
+                self.status_t("st_youtube_ready", title=it["name"][:50])
+                self._yt_prefetch(it, now=True)
+            self._uiq.put(fin)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _yt_queue_suggested(self, it):
+        """«Next: YouTube suggestion»: while the video plays, the video YouTube suggests after it is read and added to the list
+        right after it (same quality options, also «Next: YouTube suggestion» - the chain goes on like YouTube's autoplay)."""
+        k0 = self._find(it.get("_yt_next_id")) if it.get("_yt_next_id") else None
+        if k0 is not None or it.get("_yt_sugg_busy"):
+            return
+        it["_yt_sugg_busy"] = True
+        url, iid = it["path"], it["id"]
+        seen = {yt_video_id(x.get("path") or "") for x in self.items if x.get("is_youtube")}
+
+        def work():
+            ids = yt_suggested_ids(url)
+            pick = next((v for v in ids if v not in seen), None) or (ids[0] if ids else None)
+
+            def put():
+                k = self._find(iid)
+                if k is None:
+                    return
+                src = self.items[k]
+                src["_yt_sugg_busy"] = False
+                if not pick:
+                    diag_log(f"youtube suggested: none found after {url}")
+                    self.status_t("st_yt_sugg_none")
+                    return
+                nurl = f"https://www.youtube.com/watch?v={pick}"
+                it2 = self._yt_new_item(nurl, "YouTube · " + pick, None)
+                for key_ in ("ytdl_format", "yt_hw", "yt_audio", "output"):
+                    if key_ in src:
+                        it2[key_] = src[key_]
+                it2["next"] = "ytnext"
+                it2["_yt_pending"] = True
+                src["_yt_next_id"] = it2["id"]
+                self._reorder({it2["id"]}, k + 1)
+                self._refresh_all()
+                diag_log(f"youtube suggested: {nurl} after «{src.get('name')}»")
+                self.status_t("st_yt_sugg", name=(src.get("name") or "")[:40])
+
+                def title():
+                    t = clean_text(yt_oembed_title(nurl))
+                    if t:
+                        def put_t():
+                            j = self._find(it2["id"])
+                            if j is not None:
+                                self.items[j]["name"] = t
+                                self._refresh_row(self.items[j])
+                        self._uiq.put(put_t)
+
+                    def info():
+                        title_, info_, err_ = self._yt_extract(nurl)
+
+                        def fin():
+                            j = self._find(it2["id"])
+                            if j is None:
+                                return
+                            x = self.items[j]
+                            x["_yt_pending"] = False
+                            if err_:
+                                diag_log(f"youtube suggested: {nurl} not readable ({err_[:120]})")
+                                return
+                            if title_:
+                                x["name"] = clean_text(title_)
+                            self._yt_apply_info(x["id"], info_)
+                            self._yt_prefetch(x, now=True)
+                        self._uiq.put(fin)
+                    info()
+                threading.Thread(target=title, daemon=True).start()
+            self._uiq.put(put)
+        threading.Thread(target=work, daemon=True).start()
 
     def add_youtube(self, initial=""):
         res = self._ask_youtube_url(initial)
@@ -46307,6 +46635,10 @@ class App:
         new = [iid for num, iid in mains.items() if prev.get(num) != iid]
         if new:
             self.root.after_idle(lambda ids=new: self._see_rows(ids))
+            for iid in new:
+                k_ = self._find(iid)
+                if k_ is not None and self.items[k_].get("next") == "ytnext":
+                    self._yt_queue_suggested(self.items[k_])
         self._schedule_fade_sync()
         if self.__dict__.get("view_mode") == "icons":
             self._iv_draw_soon()
@@ -46582,8 +46914,17 @@ class App:
         return "break"
 
     def _loop_menu(self, it, e=None):
-        """Click on the «Loop» cell: no loop / infinite / a number of times."""
+        """Click on the «Loop» cell: no loop / infinite / a number of times, and the loop between two markers."""
         m = self._make_menu(self.root)
+        self._fill_loop_menu(m, it)
+        x = e.x_root if e is not None else self.root.winfo_pointerx()
+        y = e.y_root if e is not None else self.root.winfo_pointery()
+        try:
+            m.tk_popup(x, y)
+        finally:
+            m.grab_release()
+
+    def _fill_loop_menu(self, m, it):
         cur = 0 if not it["repeat"] else (int(it.get("rep_n") or 0) if loop_finite(it) else -1)
 
         def set_(n):
@@ -46611,12 +46952,9 @@ class App:
             m.add_command(label=("● " if cur == n else "     ") + self.t("loop_n", n=n), command=lambda n_=n: set_(n_))
         m.add_command(label=("● " if cur > 0 and cur not in (2, 3, 4, 5, 10) else "     ") + self.t("loop_other")
                       + (f"  ({cur}×)" if cur > 0 and cur not in (2, 3, 4, 5, 10) else ""), command=other)
-        x = e.x_root if e is not None else self.root.winfo_pointerx()
-        y = e.y_root if e is not None else self.root.winfo_pointery()
-        try:
-            m.tk_popup(x, y)
-        finally:
-            m.grab_release()
+        m.add_separator()
+        m.add_command(label=self.t("col_mkloop"), state="disabled")
+        self._fill_mkloop_menu(m, it)
 
     def _targets(self, scope):
         if scope == "sel":
@@ -46712,6 +47050,9 @@ class App:
             menu.add_separator()
         else:
             self._ctx_next(menu, [it for it in chosen if not it.get("is_group")])     # «Next»: also in the menu (as in the column)
+            ones = [it for it in chosen if not it.get("is_group")]
+            if len(ones) == 1:
+                self._ctx_loop(menu, ones[0])                                         # «Loop» (times + between markers)
         modes = {it["aspect"] for it in chosen}
         for mode in ASPECTS:
             mark = "✓  " if modes == {mode} else "     "
@@ -46886,6 +47227,7 @@ class App:
         mk = lambda flag: "✓  " if flag else "     "
         self._ctx_next(menu, its)
         if one is not None:
+            self._ctx_loop(menu, one)
             self._ctx_sim(menu, one, mk)
         self._ctx_columns_rest(menu, its, one, first, mk)
 
@@ -46900,6 +47242,9 @@ class App:
         for lab, key in ((self.t("nx_menu_none"), "none"), (self.t("nx_prev"), "prev"), (self.t("nx_next"), "next"),
                          (self.t("nx_first"), "first"), (self.t("nx_last"), "last")):
             nm.add_command(label=mk(curs == {key}) + lab, command=lambda k=key: [self._set_next(it, k) for it in its])
+        if all(it.get("is_youtube") for it in its):
+            nm.add_command(label=mk(curs == {"ytnext"}) + self.t("nx_ytnext"),
+                           command=lambda: [self._set_next(it, "ytnext") for it in its])
         nm.add_separator()
         for k, other in enumerate(self.items[:60]):
             if other.get("is_group"):
@@ -46908,6 +47253,12 @@ class App:
             nm.add_command(label=mk(curs == {other["id"]}) + f"{k + 1}   ·   {name if len(name) <= 34 else name[:33] + '…'}",
                            command=lambda key=other["id"]: [self._set_next(it, key) for it in its if it["id"] != key])
         menu.add_cascade(label=self.t("col_next") + f":  {self._next_text(first).rstrip(' ▾')}" + ("" if len(curs) == 1 else " …"), menu=nm)
+
+    def _ctx_loop(self, menu, it):
+        lm = self._make_menu(menu)
+        self._fill_loop_menu(lm, it)
+        menu.add_cascade(label=self.t("col_rep") + ":  " + self._row(it)[[c for c, _w in COLUMNS].index("rep")].rstrip(" ▾")
+                         if any(c == "rep" for c, _w in COLUMNS) else self.t("col_rep"), menu=lm)
 
     def _ctx_sim(self, menu, one, mk):
         if True:
@@ -47667,6 +48018,8 @@ class App:
         add(self.t("nx_next"), "next")
         add(self.t("nx_first"), "first")
         add(self.t("nx_last"), "last")
+        if it.get("is_youtube"):
+            add(self.t("nx_ytnext"), "ytnext")              # YouTube's own «Up next»: the suggested video plays after this one
         menu.add_separator()
         for k, other in enumerate(self.items):
             name = other.get("name") or os.path.basename(other["path"])
@@ -47731,6 +48084,8 @@ class App:
             it["repeat"] = it["fl"] = False
         self._refresh_row(it)
         self._apply_loop(it)
+        if key == "ytnext" and any(self._cur_item(o_) is it for o_ in self.outs):
+            self._yt_queue_suggested(it)                     # (already playing: its suggestion is read now)
 
     def _toggle(self, it, name):
         key = {"rep": "repeat"}.get(name, name)
@@ -48169,7 +48524,7 @@ class App:
         items = []
         for it in self.items:
             nxt = it["next"]
-            if nxt not in ("none", "prev", "next", "first", "last"):
+            if nxt not in ("none", "prev", "next", "first", "last", "ytnext"):
                 nxt = pos.get(nxt, "next")
             sim = it.get("sim", "none")
             if sim not in ("none",):
@@ -48609,7 +48964,7 @@ class App:
             links.append(raw.get("next", "none"))
             sim_links.append(raw.get("sim", "none"))
         for it, nx, sx in zip(new, links, sim_links):
-            if nx in ("none", "prev", "next", "first", "last"):
+            if nx in ("none", "prev", "next", "first", "last", "ytnext"):
                 it["next"] = nx
             elif isinstance(nx, int) and not isinstance(nx, bool) and 1 <= nx <= len(new):
                 it["next"] = new[nx - 1]["id"]
@@ -50207,7 +50562,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.196", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.197", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -52633,9 +52988,6 @@ class App:
         vstf = ttk.Frame(nb)                                # «VST»: VST3 plug-in chains of the inputs (items) and of the outputs
         nb.add(vstf, text="VST")
         self._build_vst_tab(vstf)
-        sasf = ttk.Frame(nb)                                # «Single Audio Source»: an output's sound only from one device / input
-        nb.add(sasf, text="Single Audio Source")
-        self._build_sas_tab(sasf)
 
         nb.bind("<<NotebookTabChanged>>", lambda _e: fx_ui["rebuild"]() if nb.index("current") == 1 else None)
         ar = ar_clean(json.loads(json.dumps(O().ar)))
@@ -52646,18 +52998,44 @@ class App:
         out_cb = ttk.Combobox(top, state="readonly", width=30, values=[o.name for o in self.outs])
         out_cb.pack(side="left")
         out_cb.current(self.outs.index(O()))
+        # «Single Audio Source» of the chosen output, right of it (it was a tab of its own): applied at once
+        v_sas = tk.BooleanVar(master=top, value=False)
+        sas_cb = ttk.Combobox(top, state="readonly", width=44)
+        sas_st = {"keys": []}
+
+        def sas_fill():
+            srcs = self._sas_sources()
+            sas_st["keys"] = [k for k, _l in srcs]
+            sas_cb.configure(values=[l_ for _k, l_ in srcs])
+            cfg = sas_clean(getattr(O(), "sas", None))
+            v_sas.set(bool(cfg.get("on")))
+            if cfg["src"] in sas_st["keys"]:
+                sas_cb.current(sas_st["keys"].index(cfg["src"]))
+            else:
+                sas_cb.set((cfg["src"].split(":", 1)[-1] + "  (?)") if cfg["src"] else "")
+
+        def sas_apply(_e=None):
+            i = sas_cb.current()
+            src = sas_st["keys"][i] if 0 <= i < len(sas_st["keys"]) else (getattr(O(), "sas", {}) or {}).get("src", "")
+            if v_sas.get() and not src:
+                v_sas.set(False)
+            O().sas = {"on": bool(v_sas.get()) and bool(src), "src": src}
+            self._sas_sync(O())
+        ttk.Checkbutton(top, text=self.t("sas_on"), variable=v_sas, takefocus=False, command=sas_apply).pack(side="left", padx=(18, 6))
+        sas_cb.pack(side="left")
+        sas_cb.bind("<<ComboboxSelected>>", sas_apply)
+        sas_fill()
+        if self.__dict__.get("_sas_devs") is None:
+            w.after(2500, lambda: sas_fill() if w.winfo_exists() else None)       # (the device list is read in the background)
+        # the output's audio device: a list (like the timecode's device list) + Refresh
+        drow = ttk.Frame(hw, padding=(10, 4, 10, 6))
+        drow.pack(fill="x")
+        ttk.Label(drow, text=self.t("ar_devices") + ":").pack(side="left")
+        dev_cb = ttk.Combobox(drow, state="readonly", width=70)
+        dev_cb.pack(side="left", padx=(4, 8))
         body = ttk.Frame(hw, padding=(10, 0, 10, 4))
         body.pack(fill="both", expand=True)
-        tc_sync = self._ar_build_tc(body, O, side="right")         # (on the right of the device list and the routing grid)
-        left = ttk.Frame(body)
-        left.pack(side="left", fill="y", padx=(0, 10))
-        ttk.Label(left, text=self.t("ar_devices")).pack(anchor="w", pady=(0, 2))
-        tree = ttk.Treeview(left, show="tree", selectmode="browse", height=6)     # (grows with the window; 18 rows were taller than it)
-        tree.column("#0", width=240)
-        sb = ttk.Scrollbar(left, orient="vertical", command=tree.yview, style="Vertical.TScrollbar")
-        tree.configure(yscrollcommand=sb.set)
-        tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="left", fill="y")
+        tc_sync = self._ar_build_tc(body, O, side="right")         # (on the right of the routing grid)
         right = ttk.Frame(body)
         right.pack(side="left", fill="both", expand=True)
         bar = ttk.Frame(right)
@@ -52692,6 +53070,7 @@ class App:
         cv.pack(side="left", fill="both", expand=True)
         CELL, HEAD_W, HEAD_H = 30, 110, 54
         hover = {"r": -1, "c": -1}
+        st_ui = {"commit": lambda: None}
         devices = {"list": []}
 
         def redraw(_e=None):
@@ -52731,6 +53110,7 @@ class App:
             else:
                 ar["map"].append([r, c])
             redraw()
+            st_ui["commit"]()
 
         def on_motion(e):
             r, c = cell_at(e)
@@ -52747,10 +53127,12 @@ class App:
         def identity():
             ar["map"] = [[k, k] for k in range(min(ar["n_src"], ar["n_dst"]))]
             redraw()
+            st_ui["commit"]()
 
         def clear():
             ar["map"] = []
             redraw()
+            st_ui["commit"]()
 
         def spread():                                           # every source channel to the same device channel number, then repeating
             ar["map"] = [[d, d % ar["n_src"]] for d in range(ar["n_dst"])]
@@ -52759,6 +53141,7 @@ class App:
         def mono_all():
             ar["map"] = [[d, 0] for d in range(ar["n_dst"])]
             redraw()
+            st_ui["commit"]()
 
         def dst_values():
             pai = pa_find(ar["dev"]) if ar["dev"].startswith("pa|") else None
@@ -52798,9 +53181,11 @@ class App:
                 ar["n_dst"] = 2
             ar["map"] = [p for p in ar["map"] if p[0] < ar["n_dst"] and p[1] < ar["n_src"]]
             redraw()
+            st_ui["commit"]()
         def format_changed(_e=None):
             ar["sr"] = AR_RATES[max(0, rate_cb.current())]
             ar["bits"] = AR_BITS[max(0, bits_cb.current())]
+            st_ui["commit"]()
         rate_cb.bind("<<ComboboxSelected>>", format_changed)
         bits_cb.bind("<<ComboboxSelected>>", format_changed)
         src_cb.bind("<<ComboboxSelected>>", counts_changed)
@@ -52808,15 +53193,24 @@ class App:
         for key, fn in (("ar_identity", identity), ("ar_mono_all", mono_all), ("ar_clear", clear)):
             ttk.Button(bar, text=self.t(key), command=fn, takefocus=False).pack(side="left", padx=2)
 
+        dev_keys = []
+        na_notes = []
+
         def fill_tree():
-            tree.delete(*tree.get_children())
             groups = ar_group_devices(devices["list"])
             have = {g[0] for g in groups}
+            dev_keys[:] = []
+            vals = []
             for api, label, devs in groups:
-                node = tree.insert("", "end", iid=f"api|{api}", text=label, open=True)
                 for name, desc in devs:
-                    mark = "●  " if name == ar["dev"] else "     "
-                    tree.insert(node, "end", iid=f"dev|{name}", text=mark + desc)
+                    dev_keys.append(name)
+                    vals.append(f"{label}  ·  {desc}")
+            dev_cb.configure(values=vals)
+            if ar["dev"] in dev_keys:
+                dev_cb.current(dev_keys.index(ar["dev"]))
+            else:
+                dev_cb.set(ar["dev_label"] or (self.t("ar_default_dev") if ar["dev"] == "auto" else ar["dev"]))
+            na_notes[:] = []
             if sys.platform == "win32":
                 pa_names = {"winmm": "MME", "dsound": "Windows DirectSound", "wasapi": "Windows WASAPI", "wdmks": "Windows WDM-KS", "asio": "ASIO"}
                 for api in AR_WIN_APIS:
@@ -52828,16 +53222,19 @@ class App:
                                 why = self.t("ar_asio_reg", names=", ".join(reg))
                         else:
                             why = self.t("ar_na")
-                        tree.insert("", "end", iid=f"na|{api}", text=f"{AR_API_NAMES[api]}  —  {why}")
+                        na_notes.append(f"{AR_API_NAMES[api]}: {why}")
+            try:
+                na_lbl.configure(text="   ".join(na_notes))
+            except NameError:
+                pass
         pa_diag()
         devices["list"] = self._ar_device_list(O())
-        fill_tree()
 
         def pick(_e=None):
-            sel = tree.selection()
-            if not sel or not sel[0].startswith("dev|"):
+            i = dev_cb.current()
+            if not (0 <= i < len(dev_keys)):
                 return
-            name = sel[0][4:]
+            name = dev_keys[i]
             desc = next((d for n, d in devices["list"] if n == name), name)
             ar["dev"], ar["dev_label"] = name, ("" if name == "auto" else desc)
             hint = next((v for k, v in pa.items() if k and (k in desc or desc in k)), 0)      # PortAudio knows the channel count of the device
@@ -52857,16 +53254,15 @@ class App:
             fill_tree()
             sync_boxes()
             redraw()
-        tree.bind("<ButtonRelease-1>", pick)
-        tree.bind("<Double-Button-1>", pick)
-        foot = ttk.Frame(w, padding=(10, 6, 10, 10))
-        foot.pack(side="bottom", fill="x", before=ar_outer)
-        ttk.Separator(w, orient="horizontal").pack(side="bottom", fill="x", before=ar_outer)
-        ttk.Label(foot, text=self.t("ar_hint"), style="Hint.TLabel", wraplength=640).pack(side="left")
+            commit()
+        dev_cb.bind("<<ComboboxSelected>>", pick)
 
         def refresh_devices():
             devices["list"] = self._ar_device_list(O())
+            self._sas_devs = None
             fill_tree()
+            sas_fill()
+            w.after(2500, lambda: sas_fill() if w.winfo_exists() else None)
             keep = O()
             out_cb.configure(values=[o.name for o in self.outs])
             if keep in self.outs:
@@ -52894,6 +53290,7 @@ class App:
             sync_boxes()
             redraw()
             tc_sync()
+            sas_fill()
         self._ar_goto = goto
         out_cb.bind("<<ComboboxSelected>>", lambda _e: goto(out_cb.current()))
 
@@ -52923,14 +53320,33 @@ class App:
             redraw()
             self.status_t("st_ready_short")
 
+        def commit():
+            """Every change applies at once (no Apply button): a short pause first, so a run of clicks opens the device once."""
+            t_ = self.__dict__.get("_ar_commit_t")
+            if t_ is not None:
+                try:
+                    w.after_cancel(t_)
+                except tk.TclError:
+                    pass
+            self._ar_commit_t = w.after(350, lambda: (setattr(self, "_ar_commit_t", None), apply()) if w.winfo_exists() else None)
+        st_ui["commit"] = commit
+
         def on_close():
+            if self.__dict__.get("_ar_commit_t") is not None:
+                try:
+                    w.after_cancel(self._ar_commit_t)
+                except tk.TclError:
+                    pass
+                self._ar_commit_t = None
+                apply()                                       # (a change still waiting: applied before closing)
             self._ar_win = None
             self._ar_goto = None
             w.destroy()
         w.protocol("WM_DELETE_WINDOW", on_close)
-        ttk.Button(foot, text=self.t("btn_close"), command=on_close, takefocus=False).pack(side="right", padx=(6, 0))
-        ttk.Button(foot, text=self.t("btn_apply"), command=apply, style="Accent.TButton", takefocus=False).pack(side="right", padx=(6, 0))
-        ttk.Button(foot, text=self.t("ar_refresh"), command=refresh_devices, takefocus=False).pack(side="right")
+        ttk.Button(drow, text=self.t("ar_refresh"), command=refresh_devices, takefocus=False).pack(side="left")
+        na_lbl = ttk.Label(hw, text="", style="Hint.TLabel", wraplength=900, padding=(10, 0, 10, 0))
+        na_lbl.pack(anchor="w", after=drow)
+        fill_tree()
         sync_boxes()
         redraw()
 

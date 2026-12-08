@@ -68,6 +68,11 @@ if errorlevel 1 (
   echo [INFO] A instalar o pedalboard ^(plug-ins VST3^)...
   python -m pip install --disable-pip-version-check pedalboard
 )
+python -c "import webview" >nul 2>&1
+if errorlevel 1 (
+  echo [INFO] A instalar o pywebview ^(Browse YouTube^)...
+  python -m pip install --disable-pip-version-check pywebview
+)
 python -c "import cv2" >nul 2>&1
 if errorlevel 1 (
   echo [INFO] A instalar o opencv-python ^(cameras por Media Foundation^)...
@@ -118,7 +123,7 @@ echo [INFO] A compilar com o PyInstaller (pode demorar alguns minutos)...
 echo.
 
 set OPT=
-for %%M in (NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL pyvirtualcam pycaw comtypes psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard cv2 cv2_enumerate_cameras) do (
+for %%M in (NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL pyvirtualcam pycaw comtypes psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard cv2 cv2_enumerate_cameras webview clr_loader pythonnet bottle proxy_tools) do (
   python -c "import %%M" >nul 2>&1 && set OPT=!OPT! --collect-all %%M
 )
 :: (cffi: usado pelo cryptography e pelo pylibsrtp do WebRTC; o PyInstaller nem sempre o apanha sozinho)

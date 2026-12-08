@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $opt = @()
-          foreach ($m in 'NDIlib','zeroconf','tkinterdnd2','sounddevice','_sounddevice_data','glfw','OpenGL','pyvirtualcam','pycaw','comtypes','psutil','PIL','numpy','screeninfo','certifi','aiortc','av','aioice','pylibsrtp','cryptography','OpenSSL','pyee','google_crc32c','dns','ifaddr','pypdf','pedalboard','cv2','cv2_enumerate_cameras') {
+          foreach ($m in 'NDIlib','zeroconf','tkinterdnd2','sounddevice','_sounddevice_data','glfw','OpenGL','pyvirtualcam','pycaw','comtypes','psutil','PIL','numpy','screeninfo','certifi','aiortc','av','aioice','pylibsrtp','cryptography','OpenSSL','pyee','google_crc32c','dns','ifaddr','pypdf','pedalboard','cv2','cv2_enumerate_cameras','webview','clr_loader','pythonnet','bottle','proxy_tools') {
             python -c "import $m" 2>$null
             if ($LASTEXITCODE -eq 0) { $opt += @('--collect-all', $m) } else { Write-Host "(sem $m)" }
           }
@@ -211,7 +211,7 @@ jobs:
       - name: PyInstaller (.app)
         run: |
           OPT=()
-          for m in NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard; do
+          for m in NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard webview bottle proxy_tools; do
             python -c "import $m" 2>/dev/null && OPT+=(--collect-all "$m") || echo "(sem $m)"
           done
           BIN=()

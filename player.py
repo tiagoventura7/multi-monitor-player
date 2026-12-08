@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.195)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.196)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -35,6 +35,7 @@ import collections
 import select
 import contextlib
 import ctypes
+import ctypes.util
 import faulthandler
 import heapq
 import itertools
@@ -3186,7 +3187,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.195":
+            if fh.read().strip() == "v5.38.196":
                 return
     except OSError:
         pass
@@ -3195,7 +3196,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.195")
+                fh.write("v5.38.196")
         except OSError:
             pass
         try:
@@ -3343,7 +3344,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.195")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.196")}
     except OSError:
         skipped = set()
 
@@ -3387,7 +3388,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.195\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.196\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3470,7 +3471,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.195\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.196\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3831,7 +3832,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.195 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.196 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7585,12 +7586,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.195 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.196 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.195)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.196)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15097,7 +15098,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.195 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.196 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15360,8 +15361,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.195"
-APP_VERSION = "Beta V0.5"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.196"
+APP_VERSION = "Beta V0.6"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -17598,11 +17599,7 @@ def xf_clean(raw):
     f("sx", 10, 400)
     f("sy", 10, 400)
     for k in ("l", "t", "r", "b"):
-        f(k, 0, 90)
-    if xf["l"] + xf["r"] > 95:
-        xf["l"] = xf["r"] = 0.0
-    if xf["t"] + xf["b"] > 95:
-        xf["t"] = xf["b"] = 0.0
+        f(k, 0, 100)                                             # (up to 100 %: left + right / top + bottom >= 100 % = all black)
     rot = raw.get("rot")
     xf["rot"] = rot if rot in (0, 90, 180, 270) else 0
     for k in ("fh", "fv"):                                       # mirror (flip) horizontally / vertically
@@ -17638,7 +17635,8 @@ def xf_pil(im, xf):
     if L or T or R or B:
         bg = Image.new(im.mode, (W, H))
         box = (int(W * L), int(H * T), W - int(W * R), H - int(H * B))
-        bg.paste(im.crop(box), box[:2])
+        if box[2] > box[0] and box[3] > box[1]:
+            bg.paste(im.crop(box), box[:2])
         im = bg
     return im
 
@@ -17667,7 +17665,10 @@ def xf_filters(xf, size=None, norm=True):
     W, H = (str(size[0]), str(size[1])) if size else (None, None)
     sx, sy = xf.get("sx", 100) / 100.0, xf.get("sy", 100) / 100.0
     if abs(sx - 1) > 1e-6 or abs(sy - 1) > 1e-6:
+        # setsar=1: ffmpeg's scale keeps the DISPLAY aspect by changing the pixel aspect - the stretched picture was shown
+        # squeezed back to its old shape, with black bars, instead of bigger
         f.append(f"scale=w=trunc(iw*{sx:.5f}/2)*2:h=trunc(ih*{sy:.5f}/2)*2:flags=bilinear")
+        f.append("setsar=1")
         if sx > 1 + 1e-6 or sy > 1 + 1e-6:                      # bigger: the centre of it, at the frame's size
             cw = (W or f"trunc(iw/{sx:.5f}/2)*2") if sx > 1 + 1e-6 else "iw"
             ch = (H or f"trunc(ih/{sy:.5f}/2)*2") if sy > 1 + 1e-6 else "ih"
@@ -17677,7 +17678,9 @@ def xf_filters(xf, size=None, norm=True):
             ph = (H or f"trunc(ih/{sy:.5f}/2+0.5)*2") if sy < 1 - 1e-6 else "ih"
             f.append(f"pad=w={pw}:h={ph}:x=(ow-iw)/2:y=(oh-ih)/2:color=black")
     L, T, R, B = (xf.get(k, 0) / 100.0 for k in ("l", "t", "r", "b"))
-    if L or T or R or B:
+    if (L or T or R or B) and (L + R >= 0.998 or T + B >= 0.998):
+        f.append("drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill")     # everything cut: a black picture of the same size
+    elif L or T or R or B:
         kx, ky = 1 - L - R, 1 - T - B
         f.append(f"crop=w=trunc(iw*{kx:.5f}/2)*2:h=trunc(ih*{ky:.5f}/2)*2:x=trunc(iw*{L:.5f}/2)*2:y=trunc(ih*{T:.5f}/2)*2")
         pw, ph = W or f"trunc(iw/{kx:.5f}/2+0.5)*2", H or f"trunc(ih/{ky:.5f}/2+0.5)*2"
@@ -18397,7 +18400,9 @@ class Compositor:
             new.append({"win": win, "src": tuple(float(v) for v in src), "rot": int(rot) % 360, "init": False, "geo": (x, y, w, h),
                         "stop": threading.Event()})
         with self.lock:
-            old, self.mirrors = self.mirrors, new
+            keep = [m for m in self.mirrors if m.get("embed")]      # (the app's own monitor / bigger window: not screens)
+            old = [m for m in self.mirrors if not m.get("embed")]
+            self.mirrors = new + keep
         for m in old:
             m["stop"].set()
             try:
@@ -18413,6 +18418,126 @@ class Compositor:
             m["thr"] = threading.Thread(target=self._mirror_run, args=(m, k), daemon=True, name=f"mirror-{self.name}-{k + 1}")
             m["thr"].start()
         return [m["win"] for m in old]
+
+    @staticmethod
+    def embed_supported():
+        return sys.platform == "win32" or (sys.platform.startswith("linux") and os.environ.get("XDG_SESSION_TYPE", "x11") != "wayland"
+                                           and bool(os.environ.get("DISPLAY")))
+
+    @staticmethod
+    def _embed_native(win, parent, w, h):
+        """The GL window made a CHILD of a Tk frame (its native window), at 0,0 with the frame's size."""
+        if sys.platform == "win32":
+            u32 = ctypes.windll.user32
+            hwnd = _glfw.get_win32_window(win)
+            GWL_STYLE, WS_CHILD, WS_VISIBLE, WS_DISABLED = -16, 0x40000000, 0x10000000, 0x08000000
+            u32.SetWindowLongPtrW.restype = ctypes.c_void_p
+            u32.SetWindowLongPtrW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p)
+            u32.SetWindowLongPtrW(hwnd, GWL_STYLE, WS_CHILD | WS_VISIBLE | WS_DISABLED)   # (disabled: clicks go to the frame)
+            u32.SetParent.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+            u32.SetParent(hwnd, ctypes.c_void_p(int(parent)))
+            u32.SetWindowPos.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                         ctypes.c_uint)
+            u32.SetWindowPos(hwnd, None, 0, 0, int(w), int(h), 0x0004 | 0x0010 | 0x0020 | 0x0040)   # NOZORDER|NOACTIVATE|FRAMECHANGED|SHOW
+            return hwnd
+        x11 = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+        dpy, xw = ctypes.c_void_p(_glfw.get_x11_display()), _glfw.get_x11_window(win)
+        x11.XReparentWindow.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int)
+        x11.XReparentWindow(dpy, xw, int(parent), 0, 0)
+        x11.XResizeWindow.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint, ctypes.c_uint)
+        x11.XResizeWindow(dpy, xw, max(1, int(w)), max(1, int(h)))
+        x11.XMapWindow.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+        x11.XMapWindow(dpy, xw)
+        x11.XFlush.argtypes = (ctypes.c_void_p,)
+        x11.XFlush(dpy)
+        return xw
+
+    def set_embed(self, key, parent=None, w=0, h=0):
+        """Tk thread: the app's monitor / «Bigger window» drawn by an OpenGL window INSIDE the Tk frame `parent` (its native id),
+        with its own thread swapping at the screen's refresh - like a screen of the output. (It was a picture read back and shown
+        by Tk, 20 to 60 times a second, never in step with the screen: the picture looked like it was stuttering.)
+        parent None removes it. -> True when drawn this way (else the caller keeps the Tk picture)."""
+        with self.lock:
+            old = [m for m in self.mirrors if m.get("embed") == key]
+            self.mirrors = [m for m in self.mirrors if m.get("embed") != key]
+        for m in old:
+            m["stop"].set()
+        if old:
+            with self._mir_cv:
+                self._mir_cv.notify_all()
+            for m in old:                               # its thread ends first (it may be swapping right now) ...
+                t_ = m.get("thr")
+                if t_ is not None and t_ is not threading.current_thread():
+                    t_.join(0.5)
+            for m in old:                               # ... then the window leaves the Tk frame (which may be going away)
+                try:
+                    if sys.platform == "win32":
+                        ctypes.windll.user32.ShowWindow(ctypes.c_void_p(int(m["native"])), 0)
+                        ctypes.windll.user32.SetParent(ctypes.c_void_p(int(m["native"])), None)
+                    else:
+                        x11 = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+                        dpy = ctypes.c_void_p(_glfw.get_x11_display())
+                        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+                        x11.XDefaultRootWindow.argtypes = (ctypes.c_void_p,)
+                        x11.XUnmapWindow.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+                        x11.XUnmapWindow(dpy, int(m["native"]))
+                        x11.XReparentWindow.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int)
+                        x11.XReparentWindow(dpy, int(m["native"]), x11.XDefaultRootWindow(dpy), 0, 0)
+                        x11.XSync.argtypes = (ctypes.c_void_p, ctypes.c_int)
+                        x11.XSync(dpy, 0)
+                except Exception:
+                    pass
+            self._mir_old = list(getattr(self, "_mir_old", []) or []) + old
+            wins = [m["win"] for m in old]
+            root_ = getattr(self, "tk_root", None)
+            if root_ is not None:
+                Compositor.destroy_windows(wins, self, root_)
+            else:
+                for m in old:
+                    t_ = m.get("thr")
+                    if t_ is not None:
+                        t_.join(1.0)
+                Compositor.destroy_windows(wins)
+        if parent is None or not self.embed_supported() or not self.win:
+            return False
+        try:
+            _glfw.default_window_hints()
+            _glfw.window_hint(_glfw.VISIBLE, False)
+            _glfw.window_hint(_glfw.DECORATED, False)
+            _glfw.window_hint(_glfw.FOCUS_ON_SHOW, False)
+            _glfw.window_hint(_glfw.AUTO_ICONIFY, False)
+            win = _glfw.create_window(max(16, int(w)), max(16, int(h)), f"{self.name} {key}", None, self.win)
+            if not win:
+                return False
+            GLEngine.wins += 1
+            native = self._embed_native(win, parent, w, h)
+        except Exception as exc:
+            diag_log(f"{self.name}: monitor inside the app not possible ({exc}) -> picture through Tk")
+            return False
+        m = {"win": win, "src": (0.0, 0.0, 1.0, 1.0), "rot": 0, "init": False, "geo": (0, 0, int(w), int(h)), "stop": threading.Event(),
+             "embed": key, "fit": True, "native": native, "size": (int(w), int(h))}
+        with self.lock:
+            self.mirrors = self.mirrors + [m]
+        m["thr"] = threading.Thread(target=self._mirror_run, args=(m, 100 + len(self.mirrors)), daemon=True,
+                                    name=f"embed-{self.name}-{key}")
+        m["thr"].start()
+        diag_log(f"{self.name}: {key} drawn by OpenGL inside the app ({int(w)}x{int(h)}, own refresh)")
+        return True
+
+    def embed_resize(self, key, w, h):
+        for m in list(self.mirrors):
+            if m.get("embed") == key and m["size"] != (int(w), int(h)):
+                m["size"] = (int(w), int(h))
+                try:
+                    if sys.platform == "win32":
+                        ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(int(m["native"])), None, 0, 0, int(w), int(h), 0x0004 | 0x0010)
+                    else:
+                        _glfw.set_window_size(m["win"], max(1, int(w)), max(1, int(h)))
+                except Exception:
+                    pass
+
+    def has_embed(self, key):
+        return any(m.get("embed") == key for m in self.mirrors)
 
     def mirror_threads_done(self, wins):
         """True when no screen thread of these (old) windows still runs: its OpenGL context may still be current there, and
@@ -18469,13 +18594,21 @@ class Compositor:
                     gl.glTexEnvi(gl.GL_TEXTURE_ENV, gl.GL_TEXTURE_ENV_MODE, gl.GL_REPLACE)
                     sx, sy, sw, sh = m["src"]
                     u0, u1, vt, vb = sx, sx + sw, 1.0 - sy, 1.0 - (sy + sh)
+                    qx0, qy0, qx1, qy1 = 0.0, 0.0, float(fw), float(fh)
+                    if m.get("fit"):                    # (the app's monitor: the whole picture, black bars around it)
+                        cw_, ch_ = self._mir_dim
+                        if cw_ > 0 and ch_ > 0 and fw > 0 and fh > 0:
+                            sc_ = min(fw / float(cw_), fh / float(ch_))
+                            dw_, dh_ = cw_ * sc_, ch_ * sc_
+                            qx0, qy0 = (fw - dw_) / 2.0, (fh - dh_) / 2.0
+                            qx1, qy1 = qx0 + dw_, qy0 + dh_
                     tc = {0: ((u0, vb), (u1, vb), (u1, vt), (u0, vt)),
                           90: ((u1, vb), (u1, vt), (u0, vt), (u0, vb)),
                           180: ((u1, vt), (u0, vt), (u0, vb), (u1, vb)),
                           270: ((u0, vt), (u0, vb), (u1, vb), (u1, vt))}.get(m["rot"], ((u0, vb), (u1, vb), (u1, vt), (u0, vt)))
                     gl.glColor4f(1, 1, 1, 1)
                     gl.glBegin(gl.GL_QUADS)
-                    for (tu, tv), (vx, vy) in zip(tc, ((0, 0), (fw, 0), (fw, fh), (0, fh))):
+                    for (tu, tv), (vx, vy) in zip(tc, ((qx0, qy0), (qx1, qy0), (qx1, qy1), (qx0, qy1))):
                         gl.glTexCoord2f(tu, tv)
                         gl.glVertex2f(vx, vy)
                     gl.glEnd()
@@ -18483,7 +18616,7 @@ class Compositor:
                     gl.glDisable(gl.GL_TEXTURE_2D)
                     t1 = time.monotonic()
                     _glfw.swap_buffers(m["win"])
-                    if k == 0:
+                    if k == 0 or (k >= 100 and not any(not x.get("embed") for x in self.mirrors)):
                         self._mir_vs.set()
                         self.tm["scr_draw"] = (t1 - t0) * 1000.0
                         self.tm["scr_swap"] = (time.monotonic() - t1) * 1000.0
@@ -19215,6 +19348,8 @@ class Compositor:
                     self.late += 1                      # a loop much longer than the usual one: a frame shown twice (a stutter)
                     self.late_last = (dt_ * 1000.0, usual * 1000.0, dict(self.tm))     # (Statistics: what the late loop spent its time on)
             if now - t_fps >= 1.0:
+                self.pic_fps = getattr(self, "_pic_n", 0) / (now - t_fps)
+                self._pic_n = 0
                 self.fps, frames, t_fps = frames / (now - t_fps), 0, now
         try:
             _glfw.make_context_current(self.win)
@@ -19354,6 +19489,8 @@ class Compositor:
                 self._pace_t = nxt
             else:
                 self._pace_t = now_
+        if any(getattr(d, "_drew", False) for d in decks):
+            self._pic_n = getattr(self, "_pic_n", 0) + 1         # (Statistics: NEW pictures shown per second, not loops)
         for d in decks:
             d.swapped()
         self._check_gl()
@@ -21587,6 +21724,24 @@ def ruler_txt(t, step):
     return f"{int(t // 60):02d}:{int(round(t) % 60):02d}"
 
 
+_RULER_H = {}
+
+
+def ruler_h(font=None):
+    """Height of a time ruler: ticks + the numbers in the system's text size (a fixed 16 px cut them off at 125 / 150 %, the
+    numbers went under the next item of the list)."""
+    font = font or (UI_FONT, 7)
+    h = _RULER_H.get(font)
+    if h is None:
+        try:
+            import tkinter.font as _tkf
+            h = int(_tkf.Font(font=font).metrics("linespace")) + 7
+        except Exception:
+            h = 16
+        h = _RULER_H[font] = max(16, h)
+    return h
+
+
 def draw_time_ruler(cv, x0, x1, y, lo, hi, color, font, tag="ruler", h=14):
     """A minutes:seconds ruler on a canvas, from x0 to x1 for the times lo..hi (s): a labelled tick every «nice» step that
     leaves ~70 px per label, 4 short ticks between them, the base line at the top (y)."""
@@ -21622,7 +21777,7 @@ class Timeline(tk.Canvas):
         self.ruler = ruler              # True: a minutes:seconds ruler under the waveform (outputs)
         self.marks = []                 # the item's markers [(t, text)]: drawn on the waveform (outputs)
         theme = THEMES[self.app.theme_name]
-        super().__init__(parent, height=48 + (self.RULER_H + (px(16) - 16) if ruler else 0), bg=theme["PANEL"], highlightthickness=0, cursor="hand2")
+        super().__init__(parent, height=48 + (max(self.RULER_H + (px(16) - 16), ruler_h()) if ruler else 0), bg=theme["PANEL"], highlightthickness=0, cursor="hand2")
         self.on_seek, self.on_marker = on_seek, on_marker
         self.dur, self.pos, self.t_in, self.t_out = 0.0, 0.0, 0.0, None
         self._drag = None
@@ -25452,8 +25607,25 @@ class App:
                 out.label.place_forget()
             if not getattr(frame, "_comp_bound", False):
                 frame._comp_bound = True
-                frame.bind("<Configure>", lambda e, o=out, f=frame: (o.comp.resize_monitor(e.width, e.height)
+                frame.bind("<Configure>", lambda e, o=out, f=frame: ((o.comp.resize_monitor(e.width, e.height),
+                                                                      o.comp.embed_resize("monitor", e.width, e.height))
                                                                        if getattr(o, "comp", None) is not None and o._comp_mon is f else None), add="+")
+            # Windows / Linux (X11): the monitor is an OpenGL window INSIDE the frame, swapping with the screen's refresh (smooth);
+            # the read-back + Tk picture stays only as the fallback (and on macOS, which has its own native monitor)
+            emb = False
+            if not IS_MAC and Compositor.embed_supported() and not self.cfg.get("mon_tk", False):
+                comp.tk_root = self.root
+                try:
+                    emb = comp.set_embed("monitor", frame.winfo_id(), w, h)
+                except Exception as exc:
+                    diag_log(f"{out.name}: monitor inside the app ({exc})")
+                    emb = False
+            comp.pv_pause = bool(emb)
+            if not getattr(frame, "_emb_destroy", False):
+                frame._emb_destroy = True                   # (the frame goes - Bigger window closed: its GL window first)
+                frame.bind("<Destroy>", lambda e, o=out, f=frame: (o.comp.set_embed("monitor", None)
+                                                                     if e.widget is f and getattr(o, "comp", None) is not None
+                                                                     and o.__dict__.get("_comp_mon") is f else None), add="+")
             self._comp_pv_loop(out, lbl)
         except Exception as exc:
             diag_log(f"{out.name}: monitor not attached ({exc})")
@@ -25622,9 +25794,19 @@ class App:
             if tp is not None and not idle and path_ok and st.get("f_tp") is None:
                 st["f_tp"] = (st["new"].frames, now)            # the new file plays: wait for a picture rendered AFTER this
             f_tp = st.get("f_tp")
-            ready = f_tp is not None and (st["new"].frames > f_tp[0] or now - f_tp[1] > 0.8)
-            if not ready and now - st["t_begin"] < 4.0:
+            # ready = a picture of the NEW file was rendered. (It also went after 0.8 s without one: a heavy 4K / 5K file takes
+            # longer for its first picture, and the transition then showed what the deck's texture still held - the item before,
+            # or the preloaded one - «the video went back to the previous one» for a moment.) A file with no video is ready at once.
+            if f_tp is not None and st.get("has_v") is None:
+                try:
+                    st["has_v"] = new.vid not in (False, None, "no")       # (video_params comes only with the first picture)
+                except Exception:
+                    st["has_v"] = True
+            ready = f_tp is not None and (st["new"].frames > f_tp[0] or st.get("has_v") is False)
+            if not ready and now - st["t_begin"] < 6.0:
                 return
+            if not ready:
+                st["new"].frames = 0                            # still no picture: draw nothing of it (not an old picture)
             st["started"] = now
             lat = max(0.05, min(2.0, now - st["t_begin"]))
             out._xf_lat = 0.5 * getattr(out, "_xf_lat", XF_LOAD_LAT) + 0.5 * lat
@@ -34017,6 +34199,10 @@ class App:
         if getattr(out, "comp", None) is not None and getattr(out, "_comp_mon", None) is not None:
             out.comp.pv_sink = None
             out.comp.pv_pause = False
+            try:
+                out.comp.set_embed("monitor", None)
+            except Exception:
+                pass
             vw, out._cmon_vw, out._cmon_pid = getattr(out, "_cmon_vw", None), None, None
             if vw is not None:
                 vw.drop(f"cmon-{out.num}")
@@ -46524,6 +46710,8 @@ class App:
         if self.__dict__.get("view_mode") in ("icons", "pp"):
             self._ctx_columns(menu, chosen)                    # icon view: what the columns do, near the top of the menu
             menu.add_separator()
+        else:
+            self._ctx_next(menu, [it for it in chosen if not it.get("is_group")])     # «Next»: also in the menu (as in the column)
         modes = {it["aspect"] for it in chosen}
         for mode in ASPECTS:
             mark = "✓  " if modes == {mode} else "     "
@@ -46696,7 +46884,17 @@ class App:
         first = its[0]
         menu.add_separator()
         mk = lambda flag: "✓  " if flag else "     "
-        # Next: the same choices as the column (for every selected item)
+        self._ctx_next(menu, its)
+        if one is not None:
+            self._ctx_sim(menu, one, mk)
+        self._ctx_columns_rest(menu, its, one, first, mk)
+
+    def _ctx_next(self, menu, its):
+        """«Next»: the same choices as the column, for every selected item (a cascade of the item's menu)."""
+        if not its:
+            return
+        first = its[0]
+        mk = lambda flag: "✓  " if flag else "     "
         nm = self._make_menu(menu)
         curs = {it["next"] for it in its}
         for lab, key in ((self.t("nx_menu_none"), "none"), (self.t("nx_prev"), "prev"), (self.t("nx_next"), "next"),
@@ -46710,7 +46908,9 @@ class App:
             nm.add_command(label=mk(curs == {other["id"]}) + f"{k + 1}   ·   {name if len(name) <= 34 else name[:33] + '…'}",
                            command=lambda key=other["id"]: [self._set_next(it, key) for it in its if it["id"] != key])
         menu.add_cascade(label=self.t("col_next") + f":  {self._next_text(first).rstrip(' ▾')}" + ("" if len(curs) == 1 else " …"), menu=nm)
-        if one is not None:
+
+    def _ctx_sim(self, menu, one, mk):
+        if True:
             sm = self._make_menu(menu)
             cur = one.get("sim", "none")
             sm.add_command(label=mk(cur == "none") + self.t("nx_none"), command=lambda: self._set_sim(one, "none"))
@@ -46722,6 +46922,8 @@ class App:
                 sm.add_command(label=mk(cur == other["id"]) + f"{k + 1}   ·   {name if len(name) <= 34 else name[:33] + '…'}",
                                command=lambda key=other["id"]: self._set_sim(one, key))
             menu.add_cascade(label=self.t("col_sim") + f":  {self._sim_text(one).rstrip(' ▾')}", menu=sm)
+
+    def _ctx_columns_rest(self, menu, its, one, first, mk):
         for col in ("rep", "mute", "f1", "fl"):
             key = {"rep": "repeat"}.get(col, col)
             on = all(it.get(key) for it in its)
@@ -48895,7 +49097,7 @@ class App:
         key = (w, h, id(data) if data else None, self.theme_name, mk_sig, None if pos is None else round(pos, 1))
         if ent["key"] == key:
             return
-        RUL = 16 if h >= 40 else 0                       # the ruler's strip at the bottom
+        RUL = ruler_h() if h >= 40 else 0                # the ruler's strip at the bottom (as tall as its numbers: text size)
         redraw = ent["key"] is None or ent["key"][:5] != key[:5]
         ent["key"] = key
         cv = ent["cv"]
@@ -50005,7 +50207,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.195", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.196", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -51077,8 +51279,9 @@ class App:
             f"{dim_}A/V sync: {wht}{f(avs, '{:+.3f}')} s   {dim_}Cache: {wht}{f(cache, '{:.1f}')} s",
         ]
         if comp is not None:
-            lines.append(f"{dim_}2-deck engine: {wht}{f(getattr(comp, 'fps', 0), '{:.1f}')} fps   " + cnt("stutters", late, rate(5))
-                         + (f"   {dim_}screens: {wht}{len(comp.mirrors)}" if getattr(comp, "mirrors", None) else ""))
+            lines.append(f"{dim_}2-deck engine: {wht}{f(getattr(comp, 'pic_fps', 0), '{:.1f}')} fps {dim_}(new pictures; "
+                         f"{f(getattr(comp, 'fps', 0), '{:.0f}')} loops/s)   " + cnt("stutters", late, rate(5))
+                         + (f"   {dim_}screens: {wht}{n_scr}" if (n_scr := len([m_ for m_ in (getattr(comp, "mirrors", None) or []) if not m_.get("embed")])) else ""))
             tm = dict(getattr(comp, "tm", {}) or {})
             if tm:
                 lines.append(f"{dim_}ms: " + "  ".join(f"{dim_}{k_} {wht}{v_:.1f}" for k_, v_ in tm.items()))
@@ -54891,7 +55094,7 @@ class App:
         ttk.Checkbutton(body, text=self.t("xf_link"), variable=link, takefocus=False).grid(row=3, column=1, sticky="w", padx=8)
         ttk.Label(body, text=self.t("xf_crop"), font=(UI_FONT, 9, "bold")).grid(row=4, column=0, columnspan=3, sticky="w", pady=(10, 2))
         for k, (key, lab) in enumerate((("t", "co_t"), ("b", "co_b"), ("l", "co_l"), ("r", "co_r"))):
-            row(5 + k, key, self.t(lab), 0, 90)
+            row(5 + k, key, self.t(lab), 0, 100)
         ttk.Label(body, text=self.t("xf_hint"), style="Hint.TLabel", wraplength=px(470), justify="left").grid(row=9, column=0, columnspan=3, sticky="w", pady=(10, 0))
         if preview is not None:
             # the output's own picture next to the controls: every change is seen at once, without looking for the monitor

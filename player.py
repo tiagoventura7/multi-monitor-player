@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.194)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.195)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3186,7 +3186,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.194":
+            if fh.read().strip() == "v5.38.195":
                 return
     except OSError:
         pass
@@ -3195,7 +3195,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.194")
+                fh.write("v5.38.195")
         except OSError:
             pass
         try:
@@ -3343,7 +3343,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.194")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.195")}
     except OSError:
         skipped = set()
 
@@ -3387,7 +3387,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.194\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.195\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3470,7 +3470,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.194\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.195\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3831,7 +3831,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.194 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.195 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7585,12 +7585,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.194 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.195 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.194)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.195)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15097,7 +15097,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.194 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.195 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15360,8 +15360,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.194"
-APP_VERSION = "Beta V0.4"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.195"
+APP_VERSION = "Beta V0.5"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -17108,6 +17108,7 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
+    "big_ontop": "Sempre visível", "xf_pv_none": "(sem imagem do output: liga-o e reproduz um item)",
 })
 STR["en"].update({
     "col_mkloop": "Loop between markers", "mk_add": "Add a marker at {t}…", "mk_edit": "Edit marker {n}'s comment…",
@@ -17127,6 +17128,7 @@ STR["en"].update({
     "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
+    "big_ontop": "Always on top", "xf_pv_none": "(no picture from the output: turn it on and play an item)",
 })
 
 
@@ -17906,8 +17908,13 @@ class Deck:
         try:
             if self.ctx.update() or resized:
                 _gl_state_for_mpv()
+                # block_for_target_time=False: by default mpv WAITS inside render() until the frame's display time. In the
+                # compositor (one loop for every deck, paced by the screen's vsync) that wait came on top of the swap: a loop of
+                # two refreshes now and then - the «stutters» rising and the picture looking like a lower frame rate. mpv still
+                # says WHEN a new frame is due (update()), the loop shows it at the next refresh.
                 self.ctx.render(flip_y=True, opengl_fbo={"w": self.size[0], "h": self.size[1], "fbo": int(self.fbo),
-                                                         "internal_format": 0x8058})          # GL_RGBA8: a target WITH alpha
+                                                         "internal_format": 0x8058},          # GL_RGBA8: a target WITH alpha
+                                block_for_target_time=False)
                 self.frames += 1
                 self._drew = True
         except Exception as exc:
@@ -18175,6 +18182,49 @@ _MAC_GL_POOL = []                                     # macOS: hidden glfw windo
 MAC_MV_LIVE_MAX = 9                                   # macOS: Multiview tiles with live video (each one is an mpv + an OpenGL read-back)
 
 
+class ValueEntry(ttk.Entry):
+    """The value of a slider as a small box that can also be TYPED in: Enter / leaving the box applies it (clamped to lo..hi).
+    The code that showed the value with configure(text=…) keeps working: the box is rewritten unless it is being typed in."""
+
+    def __init__(self, parent, apply, lo, hi, width=6, text="", **kw):
+        self._sv = tk.StringVar(master=parent, value=text)
+        super().__init__(parent, textvariable=self._sv, width=width, justify="right", **kw)
+        self._apply, self._lo, self._hi, self._shown = apply, float(lo), float(hi), text
+        self.bind("<Return>", self._commit)
+        self.bind("<KP_Enter>", self._commit)
+        self.bind("<FocusOut>", self._commit)
+        self.bind("<Escape>", lambda _e: (self._sv.set(self._shown), self.master.focus_set()))
+
+    def _commit(self, _e=None):
+        m = re.search(r"[-+]?\d+(?:[.,]\d+)?", self._sv.get() or "")
+        if not m:
+            self._sv.set(self._shown)
+            return
+        v = max(self._lo, min(self._hi, float(m.group(0).replace(",", "."))))
+        try:
+            self._apply(v)
+        except Exception as exc:
+            diag_log(f"value box: {exc}")
+        if _e is not None and getattr(_e, "keysym", "") in ("Return", "KP_Enter"):
+            try:
+                self.master.focus_set()
+            except tk.TclError:
+                pass
+
+    def configure(self, cnf=None, **kw):
+        if "text" in kw:
+            t = kw.pop("text")
+            self._shown = t
+            try:
+                if self.focus_get() is not self:
+                    self._sv.set(t)
+            except (tk.TclError, KeyError):
+                self._sv.set(t)
+        if cnf or kw:
+            return super().configure(cnf, **kw)
+    config = configure
+
+
 class _OvlTex:
     """A picture uploaded once into a texture and drawn by _compose like a PiP (the Statistics text): no mpv involved, so
     changing it never makes a deck redraw its video frame."""
@@ -18193,7 +18243,7 @@ class _OvlTex:
         gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 4)
         gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, w, h, 0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, rgba)
         gl.glBindTexture(gl.GL_TEXTURE_2D, 0)
-        self.size, self.frames = (w, h), 1
+        self.size, self.frames = (w, h), self.frames + 1
 
     def free(self):
         if self.tex:
@@ -18299,6 +18349,8 @@ class Compositor:
         self.main_cover = False                  # (macOS) a native window covers the output window: it is not drawn under it
         self.canvas_now, self.pip_shown = (1920, 1080), {}   # (render thread) last canvas, n -> (draw rect, alpha, crop/rotation)
         self._pv_fbo = self._pv_rb = None
+        self._pv_sig = None             # (Bigger window: the pictures of the decks at the last read - read again when one is new)
+        self._pbos = {}                 # asynchronous read-backs: key -> two pixel buffers (see _async_read)
         self._pv_dim = (0, 0)
         self.tap_want = {}              # key -> (w, h, fps, fmt): full pictures read back (Virtual Camera, video-call…)
         self.tap_frames = {}            # key -> (w, h, bytes bottom-up, seq)
@@ -18670,14 +18722,74 @@ class Compositor:
         finally:
             self.lock.release()
 
+    def _pv_pbo_free(self, key=None):
+        for k in ([key] if key else list(self._pbos)):
+            st = self._pbos.pop(k, None)
+            if st:
+                try:
+                    _gl.glDeleteBuffers(2, st["pbo"])
+                except Exception:
+                    pass
+
+    def _async_read(self, key, w, h):
+        """Render thread, the FBO to read bound: asynchronous read-back of w x h RGB through two pixel buffers - the picture filled
+        on the PREVIOUS call is returned. A direct glReadPixels made the render thread wait for the graphics card to finish everything
+        queued: a late loop (a «stutter») on each monitor / preview picture, 20 to 60 times a second. The picture shown is one read
+        older (40 ms or less). -> (raw bytes or None, wait): wait=True = nothing yet (first call), try next time."""
+        gl = _gl
+        if self._pbo_ok is False:
+            return None, False
+        size = w * h * 3
+        st = self._pbos.get(key)
+        try:
+            if st is None or st["size"] != size:
+                if st is not None:
+                    self._pv_pbo_free(key)
+                st = self._pbos[key] = {"pbo": [int(x) for x in gl.glGenBuffers(2)], "pi": 0, "primed": False, "size": size}
+                for pb in st["pbo"]:
+                    gl.glBindBuffer(gl.GL_PIXEL_PACK_BUFFER, pb)
+                    gl.glBufferData(gl.GL_PIXEL_PACK_BUFFER, size, None, gl.GL_STREAM_READ)
+            i, raw = st["pi"], None
+            gl.glBindBuffer(gl.GL_PIXEL_PACK_BUFFER, st["pbo"][i])
+            gl.glReadPixels(0, 0, w, h, gl.GL_RGB, gl.GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
+            if st["primed"]:
+                gl.glBindBuffer(gl.GL_PIXEL_PACK_BUFFER, st["pbo"][1 - i])
+                ptr = gl.glMapBuffer(gl.GL_PIXEL_PACK_BUFFER, gl.GL_READ_ONLY)
+                if ptr:
+                    raw = ctypes.string_at(ptr, size)
+                gl.glUnmapBuffer(gl.GL_PIXEL_PACK_BUFFER)
+            st["primed"], st["pi"] = True, 1 - i
+            gl.glBindBuffer(gl.GL_PIXEL_PACK_BUFFER, 0)
+            self._pbo_ok = True
+            return raw, raw is None
+        except Exception as exc:
+            try:
+                gl.glBindBuffer(gl.GL_PIXEL_PACK_BUFFER, 0)
+            except Exception:
+                pass
+            self._pbo_ok = False
+            diag_log(f"compositor {self.name}: asynchronous read-back unavailable ({exc}) -> direct read")
+            return None, False
+
     def _preview_read(self, cw, ch, plan, pip_plan, dim):
         """Render thread: compose into a small offscreen buffer and read it back (about 20 per second)."""
         now = time.monotonic()
         sink = self.pv_sink
         big = self.pv_big
-        gap = (1.0 / max(10.0, min(60.0 if self.pv_hi else 30.0, float(self.pv_fps or 25.0)))) if big else (0.04 if sink is not None else 0.05)
-        if now - self._pv_t < gap - 0.003:
-            return
+        if big:
+            # «Bigger window» / PROGRAM: one picture for each NEW picture of the output (the video's own rate: 25, 30, 50, 60…), up to
+            # 60 a second. (It used to be the output's FPS setting or 25: a 50 / 60 fps video looked like it was losing frames.)
+            fps_set = float(self.pv_fps or 0.0)
+            gap = 1.0 / max(10.0, min(60.0, fps_set)) if fps_set > 0 else 1.0 / 60.0
+            sig = (tuple(int(getattr(e[0], "frames", 0)) for e in plan), tuple(int(getattr(e[0], "frames", 0)) for e in pip_plan),
+                   round(float(dim), 3))
+            if now - self._pv_t < gap - 0.003 or (sig == self._pv_sig and now - self._pv_t < 0.25):
+                return
+            self._pv_sig = sig
+        else:
+            gap = 0.04 if sink is not None else 0.05
+            if now - self._pv_t < gap - 0.003:
+                return
         self._pv_t = now
         mw, mh = self.mon_size
         lw, lh = (1280.0, 720.0) if big else (640.0, 360.0)
@@ -18695,9 +18807,14 @@ class Compositor:
             self._pv_dim = (w, h)
         self._compose(w, h, cw, ch, plan, pip_plan, dim, target=self._pv_fbo)
         gl.glPixelStorei(gl.GL_PACK_ALIGNMENT, 1)
-        data = gl.glReadPixels(0, 0, w, h, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+        raw, wait = self._async_read("pv", w, h)
+        if wait:
+            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0)
+            return
+        if raw is None:
+            data = gl.glReadPixels(0, 0, w, h, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+            raw = data if isinstance(data, (bytes, bytearray)) else (data.tobytes() if hasattr(data, "tobytes") else bytes(data))
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0)
-        raw = data if isinstance(data, (bytes, bytearray)) else (data.tobytes() if hasattr(data, "tobytes") else bytes(data))
         if sink is not None:
             try:
                 sink(bytes(raw), w, h)              # (macOS: straight to the native view, no Tk picture)
@@ -18733,6 +18850,8 @@ class Compositor:
     def _peek_read(self, cw, ch, decks):
         gl = _gl
         now = time.monotonic()
+        for k_ in [k_ for k_ in self._pbos if isinstance(k_, tuple) and k_[0] == "peek" and k_[1] not in self.peeks]:
+            self._pv_pbo_free(k_)
         for key, (deck, w, h, fps) in list(self.peeks.items()):
             if deck not in decks or deck.frames <= 0 or now - self._peek_t.get(key, 0.0) < 1.0 / max(1.0, fps) - 0.003:
                 continue
@@ -18748,8 +18867,12 @@ class Compositor:
                 fb = self._peek_fbo[(w, h)] = (fbo, rb)
             self._compose(w, h, cw, ch, [(deck, 1.0, 1.0, 0.0, (0.0, 0.0, 1.0, 1.0))], [], 1.0, target=fb[0])
             gl.glPixelStorei(gl.GL_PACK_ALIGNMENT, 1)
-            data = gl.glReadPixels(0, 0, w, h, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
-            raw = data if isinstance(data, (bytes, bytearray)) else (data.tobytes() if hasattr(data, "tobytes") else bytes(data))
+            raw, wait = self._async_read(("peek", key), w, h)
+            if raw is None and not wait:
+                data = gl.glReadPixels(0, 0, w, h, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+                raw = data if isinstance(data, (bytes, bytearray)) else (data.tobytes() if hasattr(data, "tobytes") else bytes(data))
+            if raw is None:
+                continue
             fr = (w, h, rgb_flip_rows(raw, w, h))
             with self.lock:
                 self._peek_frames[key] = fr
@@ -18777,9 +18900,13 @@ class Compositor:
             self._stby_dim = (w, h)
         self._compose(w, h, cw, ch, [(deck, 1.0, 1.0, 0.0, (0.0, 0.0, 1.0, 1.0))], [], 1.0, target=self._stby_fbo)
         gl.glPixelStorei(gl.GL_PACK_ALIGNMENT, 1)
-        data = gl.glReadPixels(0, 0, w, h, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+        raw, wait = self._async_read("stby", w, h)
+        if raw is None and not wait:
+            data = gl.glReadPixels(0, 0, w, h, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+            raw = data if isinstance(data, (bytes, bytearray)) else (data.tobytes() if hasattr(data, "tobytes") else bytes(data))
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0)
-        raw = data if isinstance(data, (bytes, bytearray)) else (data.tobytes() if hasattr(data, "tobytes") else bytes(data))
+        if raw is None:
+            return
         self._stby_seq += 1
         flipped = rgb_flip_rows(raw, w, h)
         with self.lock:
@@ -19077,12 +19204,16 @@ class Compositor:
             self.loops = getattr(self, "loops", 0) + 1          # (hide(): waits for the frame in flight)
             now = time.monotonic()
             dt_ = now - t_loop
-            ema = getattr(self, "_dt_ema", dt_)
-            if dt_ > max(0.02, 1.7 * ema):
-                self.late += 1                          # a loop much longer than the usual one: a frame shown twice (a stutter)
-                self.late_last = (dt_ * 1000.0, ema * 1000.0, dict(self.tm))     # (Statistics: what the late loop spent its time on)
-            else:
-                self._dt_ema = ema * 0.95 + dt_ * 0.05
+            # the usual loop = the MEDIAN of the last 2 seconds or so of loops. (It was an average that only learned from loops
+            # that were not late: started while idle - short loops - it never caught up with the real pace of a playing output,
+            # e.g. a 50 Hz screen or a slower machine, and EVERY loop then counted as a stutter: the counter always rising.)
+            hist = self.__dict__.setdefault("_dt_hist", collections.deque(maxlen=121))
+            hist.append(dt_)
+            if len(hist) >= 15:
+                usual = sorted(hist)[len(hist) // 2]
+                if dt_ > 1.6 * usual and dt_ - usual > 0.004:
+                    self.late += 1                      # a loop much longer than the usual one: a frame shown twice (a stutter)
+                    self.late_last = (dt_ * 1000.0, usual * 1000.0, dict(self.tm))     # (Statistics: what the late loop spent its time on)
             if now - t_fps >= 1.0:
                 self.fps, frames, t_fps = frames / (now - t_fps), 0, now
         try:
@@ -19094,6 +19225,7 @@ class Compositor:
                 d.gl_free()
             if self._pv_fbo is not None:
                 _gl.glDeleteFramebuffers(1, [self._pv_fbo]); _gl.glDeleteRenderbuffers(1, [self._pv_rb]); self._pv_fbo = None
+            self._pv_pbo_free()
             if self._stby_fbo is not None:
                 _gl.glDeleteFramebuffers(1, [self._stby_fbo]); _gl.glDeleteRenderbuffers(1, [self._stby_rb]); self._stby_fbo = None
             for fbo_, rb_ in self._peek_fbo.values():
@@ -25311,7 +25443,7 @@ class App:
             comp.pv_big = self._big_open(out) or pp_prog
             comp.pv_hi = pp_prog                            # (Preview/Program: the PROGRAM window at up to 60 pictures a second)
             fv = getattr(out, "fps_var", None)
-            comp.pv_fps = (parse_fps(fv.get()) if fv is not None else None) or (60.0 if pp_prog else 25.0)
+            comp.pv_fps = (parse_fps(fv.get()) if fv is not None else None) or 0.0      # (0 = the video's own rate, up to 60)
             comp.attach_monitor(None, w, h)
             lbl = tk.Label(frame, bg="black", bd=0, highlightthickness=0)
             lbl.place(relx=0.5, rely=0.5, anchor="center")
@@ -25365,7 +25497,7 @@ class App:
             if not getattr(out, "_comp_pv_err", False):
                 out._comp_pv_err = True
                 diag_log(f"{out.name}: monitor picture ({exc})")
-        self.root.after((6 if comp.pv_hi else 12) if comp.pv_big else 50, lambda: self._comp_pv_loop(out, lbl))
+        self.root.after(6 if comp.pv_big else 50, lambda: self._comp_pv_loop(out, lbl))
 
     def _dual_prepare(self, out, item):
         """Before a new input loads on a dual-deck output: it goes to the OTHER deck; the one on air keeps playing until the new
@@ -27607,8 +27739,10 @@ class App:
         ttk.Label(gen, text="FPS").grid(row=4, column=0, sticky="w", pady=2)
         ttk.Spinbox(gen, textvariable=v_fps, from_=1, to=60, width=6, command=lambda: gen_changed()).grid(row=4, column=1, sticky="w")
         ttk.Label(gen, text=self.t("dmx_master")).grid(row=5, column=0, sticky="w", pady=2)
+        m_box = ValueEntry(gen, lambda v: (v_master.set(int(round(v))), gen_changed()), 0, 100, width=5, text=f"{cfg['master']}")
         ttk.Scale(gen, from_=0, to=100, variable=v_master, orient="horizontal", takefocus=False,
-                  command=lambda _v: gen_changed()).grid(row=5, column=1, columnspan=2, sticky="we")
+                  command=lambda _v: (m_box.configure(text=f"{int(round(float(_v)))}"), gen_changed())).grid(row=5, column=1, sticky="we")
+        m_box.grid(row=5, column=2, sticky="w", padx=(4, 0))
         v_sync = tk.BooleanVar(master=w, value=cfg["sync"])
         v_full = tk.BooleanVar(master=w, value=cfg["full"])
         v_stop = tk.StringVar(master=w, value=self.t("dmx_stop_" + cfg["stop"]))
@@ -27693,7 +27827,7 @@ class App:
             ttk.Label(rbf, text=self.t("dmx_rb_" + k_)).grid(row=i_, column=0, sticky="w")
             sc_ = ttk.Scale(rbf, from_=0, to=100, variable=rbv[k_], command=lambda _x, kk=k_: rb_changed(kk))
             sc_.grid(row=i_, column=1, sticky="we", padx=4)
-            rb_lbls[k_] = ttk.Label(rbf, text="", width=6)
+            rb_lbls[k_] = ValueEntry(rbf, lambda v, kk=k_: (rbv[kk].set(v), rb_changed(kk)), 0, 100, width=6)
             rb_lbls[k_].grid(row=i_, column=2, sticky="e")
         rbf.columnconfigure(1, weight=1)
         ttk.Label(rbf, text=self.t("dmx_rb_color")).grid(row=len(DMX_RB_KEYS), column=0, sticky="w")
@@ -33825,9 +33959,26 @@ class App:
         win.configure(bg="black")
         win.geometry("960x540")
         win.minsize(320, 180)
+        bar = tk.Frame(win, bg="#10161f")
+        bar.pack(side="bottom", fill="x")
+        v_top = tk.BooleanVar(master=win, value=bool(self.cfg.get("big_ontop", False)))
+
+        def _ontop(w_=win, v_=v_top):
+            self.cfg["big_ontop"] = bool(v_.get())
+            try:
+                w_.attributes("-topmost", bool(v_.get()))
+            except tk.TclError:
+                pass
+            save_config(self.cfg)
+        tk.Checkbutton(bar, text=self.t("big_ontop"), variable=v_top, command=_ontop, bg="#10161f", fg="#c8d6e8",
+                       selectcolor="#10161f", activebackground="#10161f", activeforeground="white", bd=0,
+                       highlightthickness=0, font=(UI_FONT, 9)).pack(side="right", padx=8, pady=2)
+        win._v_top = v_top
         frame = tk.Frame(win, bg="black")
         frame.pack(fill="both", expand=True)
         out.big_win, out.big_frame = win, frame
+        if v_top.get():
+            _ontop()
         win.protocol("WM_DELETE_WINDOW", lambda o=out: self._close_big(o))
         win.update_idletasks()
         if not out.preview_on.get():
@@ -39003,7 +39154,7 @@ class App:
 
         ttk.Label(body, text=self.t("tp_speed")).grid(row=5, column=0, sticky="w", pady=2)
         sv = tk.DoubleVar(value=tp["speed"])
-        lbl = ttk.Label(body, text=f"{tp['speed']:.0f}", width=5)
+        lbl = ValueEntry(body, lambda v: (sv.set(v), on_speed()), -1000, 1000, width=6, text=f"{tp['speed']:.0f}")
         def on_speed(_v=None):
             tp["speed"] = max(-1000.0, min(1000.0, float(sv.get())))
             lbl.configure(text=f"{tp['speed']:.0f}")
@@ -39488,7 +39639,7 @@ class App:
         orow = ttk.Frame(body)
         orow.pack(fill="x", pady=(4, 0))
         ttk.Label(orow, text=self.t("cd_bg_opacity")).pack(side="left")
-        o_lbl = ttk.Label(orow, text=f"{cd['bg_opacity']:.0f}%", width=5)
+        o_lbl = ValueEntry(orow, lambda v: (v_opac.set(v), o_lbl.configure(text=f"{v:.0f}%")), 0, 100, width=5, text=f"{cd['bg_opacity']:.0f}%")
         ttk.Scale(orow, from_=0, to=100, variable=v_opac, orient="horizontal",
                   command=lambda _v: o_lbl.configure(text=f"{v_opac.get():.0f}%")).pack(side="left", fill="x", expand=True, padx=8)
         o_lbl.pack(side="left")
@@ -45926,6 +46077,23 @@ class App:
         if chosen:
             self.status_t("st_output_set", n=len(chosen), o=num)
 
+    def _see_rows(self, iids):
+        tree = self.tree
+        for iid in iids:
+            try:
+                if not tree.exists(iid):
+                    continue
+                kids = tree.get_children(iid) if iid in self.__dict__.get("_wf_open", ()) else ()
+                if kids:
+                    tree.see(kids[-1])                  # (the last waveform row first, then the item: both end up visible
+                tree.see(iid)                           # when they fit, the item wins when they do not)
+            except tk.TclError:
+                pass
+        try:
+            self._wf_place()
+        except Exception:
+            pass
+
     def _highlight(self):
         chosen = set(self.sel)
         playing = {it["id"] for it in self._snap() if it is not None} | self._pip_item_ids()
@@ -45946,6 +46114,13 @@ class App:
             else:
                 tags = ()
             self.tree.item(it["id"], tags=tags, image=self._row_image(it))
+        # an item that STARTS on an output is scrolled into view with its waveform (an item further down used to stay hidden)
+        mains = {o_.num: c_["id"] for o_ in self.outs for c_ in [self._cur_item(o_)] if c_ is not None}
+        prev = self.__dict__.get("_hl_mains", {})
+        self._hl_mains = mains
+        new = [iid for num, iid in mains.items() if prev.get(num) != iid]
+        if new:
+            self.root.after_idle(lambda ids=new: self._see_rows(ids))
         self._schedule_fade_sync()
         if self.__dict__.get("view_mode") == "icons":
             self._iv_draw_soon()
@@ -49830,7 +50005,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.194", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.195", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -52902,7 +53077,7 @@ class App:
         for k, f in enumerate(EQ_FREQS):
             c = ttk.Frame(bands)
             c.pack(side="left", expand=True, fill="x")
-            vl = ttk.Label(c, text="0", style="Hint.TLabel", anchor="center", width=5)
+            vl = ValueEntry(c, lambda v, k=k: (vars_[k].set(v), band_moved(k, v)), -EQ_RANGE, EQ_RANGE, width=5, text="0")
             vl.pack()
             var = tk.DoubleVar(value=0.0)
             sc = ttk.Scale(c, from_=EQ_RANGE, to=-EQ_RANGE, variable=var, orient="vertical", length=120, takefocus=False,
@@ -52939,10 +53114,13 @@ class App:
             pick(None if i <= 0 or i - 1 >= len(items) else items[i - 1])
         tgt_cb.bind("<<ComboboxSelected>>", tgt_changed)
 
+        rows_moved = {}
+
         def rebuild():
             for c in inner.winfo_children():
                 c.destroy()
             rows.clear()
+            rows_moved.clear()
             items = [x for x in getattr(self, "items", []) if not x.get("is_group")]
             if st["target"] is not None and st["target"] not in items:
                 st["target"] = None
@@ -52959,13 +53137,15 @@ class App:
                 nl.pack(side="left", padx=(4, 8))
                 g0 = float(it.get("gain_db") or 0.0)
                 var = tk.DoubleVar(value=g0)
-                lab = ttk.Label(r, text=f"{g0:+.1f} dB" if abs(g0) >= 0.05 else "0 dB", width=9, anchor="e")
+                lab = ValueEntry(r, lambda v, var=var: (var.set(v), rows_moved[id(var)](v)), -40.0, 12.0, width=9,
+                                 text=f"{g0:+.1f} dB" if abs(g0) >= 0.05 else "0 dB")
 
                 def moved(v, it=it, lab=lab):
                     g = round(float(v) * 2) / 2
                     it["gain_db"] = g
                     lab.configure(text=f"{g:+.1f} dB" if abs(g) >= 0.05 else "0 dB")
                     self._fx_changed()
+                rows_moved[id(var)] = moved
                 sc = ttk.Scale(r, from_=-40.0, to=12.0, variable=var, orient="horizontal", takefocus=False, command=moved)
                 sc.pack(side="left", fill="x", expand=True)
                 sc.bind("<Double-Button-1>", lambda _e, var=var, moved=moved: (var.set(0.0), moved(0.0)))
@@ -53372,7 +53552,7 @@ class App:
         g.pack(fill="x")
         ttk.Label(g, text=self.t("vmic_tab_gain")).grid(row=0, column=0, sticky="w", pady=4)
         gv = tk.DoubleVar(value=cfg["gain_db"])
-        gl = ttk.Label(g, text=f"{cfg['gain_db']:+.1f} dB", width=9)
+        gl = ValueEntry(g, lambda v: (gv.set(v), gain(v)), -40.0, 12.0, width=9, text=f"{cfg['gain_db']:+.1f} dB")
 
         def gain(v):
             cfg["gain_db"] = round(float(v) * 2) / 2
@@ -54542,7 +54722,7 @@ class App:
     def open_output_transform(self, out):
         """Transform of an output's picture (rotation, horizontal / vertical scale, cut)."""
         self._open_xf_window(("out", out.num), f"{out.name} — {self.t('xf_title')}", lambda: out.xf,
-                             lambda xf: setattr(out, "xf", xf), lambda: self._xf_changed(out))
+                             lambda xf: setattr(out, "xf", xf), lambda: self._xf_changed(out), preview=out)
 
     def open_item_transform(self, it):
         """«Input Transform»: the same window for a list item (its picture changes before any output / tile / slice sees it)."""
@@ -54585,7 +54765,58 @@ class App:
         except Exception:
             pass
 
-    def _open_xf_window(self, wid, title, get, put, changed):
+    def _xf_preview_tick(self, out, lbl):
+        """Output Transform window: the output's picture beside the controls (the result of every change, live)."""
+        try:
+            if not lbl.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        W, H = px(360), px(203)
+        img = None
+        try:
+            comp = getattr(out, "comp", None)
+            old_c = getattr(lbl, "_tap_comp", None)
+            if old_c is not None and old_c is not comp:
+                old_c.tap(key="xfpv")
+                lbl._tap_comp = None
+            if comp is not None:
+                # 2 decks: the compositor reads the composed picture (transforms, PiPs, transitions) back at this size, 15 a second
+                cw, ch = getattr(comp, "canvas_now", None) or (1920, 1080)
+                sc = min(W / max(1, cw), H / max(1, ch))
+                tw, th = max(16, int(cw * sc)) & ~1, max(16, int(ch * sc)) & ~1
+                if getattr(lbl, "_tap_size", None) != (tw, th) or lbl.__dict__.get("_tap_comp") is not comp:
+                    comp.tap(tw, th, 15.0, "rgb", key="xfpv")
+                    lbl._tap_comp, lbl._tap_size = comp, (tw, th)
+
+                    if not getattr(lbl, "_untap_bound", False):
+                        lbl._untap_bound = True
+                        lbl.bind("<Destroy>", lambda e, l_=lbl: (l_.__dict__.get("_tap_comp") or comp).tap(key="xfpv"), add="+")
+                f = comp.tap_frames.get("xfpv")
+                if f is not None and f[3] != getattr(lbl, "_tap_seq", None):
+                    lbl._tap_seq = f[3]
+                    w_, h_, raw = f[0], f[1], f[2]
+                    img = tk.PhotoImage(data=b"P6 %d %d 255\n" % (w_, h_) + rgb_flip_rows(raw, w_, h_), format="PPM")
+                elif f is not None:
+                    img = getattr(lbl, "_img", None)
+            elif out.m is not None and self._cur_item(out) is not None:
+                from PIL import ImageTk
+                shot = out.m.screenshot_raw("video")
+                if shot is not None:
+                    shot.thumbnail((W, H))
+                    img = ImageTk.PhotoImage(shot)
+        except SHUTDOWN:
+            raise
+        except Exception:
+            img = None
+        if img is not None:
+            lbl.configure(image=img, text="")
+            lbl._img = img
+        elif getattr(lbl, "_img", None) is None:
+            lbl.configure(text=self.t("xf_pv_none"))
+        lbl.after(80 if getattr(out, "comp", None) is not None else 250, lambda: self._xf_preview_tick(out, lbl))
+
+    def _open_xf_window(self, wid, title, get, put, changed, preview=None):
         """Window with rotation, horizontal / vertical scale and cut (top, bottom, left, right) of a picture."""
         wins = self.__dict__.setdefault("_xf_wins", {})
         old = wins.get(wid)
@@ -54661,7 +54892,17 @@ class App:
         ttk.Label(body, text=self.t("xf_crop"), font=(UI_FONT, 9, "bold")).grid(row=4, column=0, columnspan=3, sticky="w", pady=(10, 2))
         for k, (key, lab) in enumerate((("t", "co_t"), ("b", "co_b"), ("l", "co_l"), ("r", "co_r"))):
             row(5 + k, key, self.t(lab), 0, 90)
-        ttk.Label(body, text=self.t("xf_hint"), style="Hint.TLabel", wraplength=470, justify="left").grid(row=9, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        ttk.Label(body, text=self.t("xf_hint"), style="Hint.TLabel", wraplength=px(470), justify="left").grid(row=9, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        if preview is not None:
+            # the output's own picture next to the controls: every change is seen at once, without looking for the monitor
+            pvf = tk.Frame(body, bg="black", width=px(360), height=px(203), highlightthickness=1,
+                           highlightbackground=theme.get("BORDER", "#3a4656"))
+            pvf.grid(row=0, column=3, rowspan=9, sticky="n", padx=(14, 0), pady=3)
+            pvf.grid_propagate(False)
+            pvf.pack_propagate(False)
+            plbl = tk.Label(pvf, bg="black", fg="#7f8fa3", bd=0, font=(UI_FONT, 9), text=self.t("xf_pv_none"))
+            plbl.pack(fill="both", expand=True)
+            self._xf_preview_tick(preview, plbl)
 
         def reset():
             busy["on"] = True
@@ -54670,7 +54911,7 @@ class App:
             busy["on"] = False
             push()
         bar = ttk.Frame(body)
-        bar.grid(row=10, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        bar.grid(row=10, column=0, columnspan=4 if preview is not None else 3, sticky="e", pady=(10, 0))
         ttk.Button(bar, text=self.t("xf_reset"), command=reset, takefocus=False).pack(side="left", padx=(0, 6))
         ttk.Button(bar, text=self.t("btn_close"), command=win.destroy, takefocus=False).pack(side="left")
         self.root.update_idletasks()
@@ -56103,6 +56344,21 @@ def hw_check_rows(T):
 
 
 class HwSplash:
+    def _fit(self):
+        """The window as big as what it holds (text size of the system), never bigger than the screen, centred."""
+        w = getattr(self, "w", None)
+        if w is None:
+            return
+        try:
+            w.update_idletasks()
+            sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
+            W = min(sw - 40, max(px(660), w.winfo_reqwidth()))
+            H = min(sh - 60, max(px(300), w.winfo_reqheight()))
+            if (W, H) != (w.winfo_width(), w.winfo_height()):
+                w.geometry(f"{W}x{H}+{(sw - W) // 2}+{max(0, (sh - H) // 2)}")
+        except tk.TclError:
+            pass
+
     """The window shown while the app opens: name, version and a check of this computer (system, processor, memory, graphics
     card(s) + driver, the codecs it decodes in hardware, screens, libmpv / ffmpeg / yt-dlp / NDI). Closes by itself (stays longer
     when something is missing) or with a click; everything also goes to the log."""
@@ -56128,7 +56384,7 @@ class HwSplash:
         w = self.w = tk.Toplevel(root)
         w.overrideredirect(True)
         w.configure(bg="#10161f")
-        W, H = 660, 490
+        W, H = px(660), px(490)
         try:
             x, y = (w.winfo_screenwidth() - W) // 2, (w.winfo_screenheight() - H) // 2
         except tk.TclError:
@@ -56143,6 +56399,12 @@ class HwSplash:
         tk.Label(fr, text="Multi-Monitor Player", bg="#10161f", fg="white", font=(UI_FONT, 20, "bold")).pack(anchor="w", padx=22, pady=(18, 0))
         tk.Label(fr, text=f"{APP_VERSION}  ·  build {APP_BUILD}  ·  " + self.T("verificação do hardware", "hardware check"), bg="#10161f", fg="#7fa7d8",
                  font=(UI_FONT, 10)).pack(anchor="w", padx=22)
+        # the buttons are packed FIRST at the bottom: with a bigger Windows text size (125 / 150 %) the list grows and used to push
+        # «Do not show» / «Close» out of the window
+        bot = tk.Frame(fr, bg="#10161f")
+        bot.pack(side="bottom", fill="x", padx=18, pady=(0, 12))
+        self.foot = tk.Label(fr, text=self.T("a abrir…", "opening…"), bg="#10161f", fg="#7fa7d8", font=(UI_FONT, 8))
+        self.foot.pack(side="bottom", anchor="w", padx=22, pady=(0, 4))
         self.grid = tk.Frame(fr, bg="#10161f")
         self.grid.pack(fill="both", expand=True, padx=22, pady=(12, 4))
         self.grid.columnconfigure(2, weight=1)
@@ -56152,14 +56414,10 @@ class HwSplash:
             ic = tk.Label(self.grid, text="…", width=2, bg="#10161f", fg="#7fa7d8", font=(UI_FONT, 11, "bold"))
             ic.grid(row=r, column=0, sticky="nw")
             tk.Label(self.grid, text=lab, bg="#10161f", fg="#9db4cf", font=(UI_FONT, 9), anchor="w", width=27).grid(row=r, column=1, sticky="nw", pady=1)
-            val = tk.Label(self.grid, text="", bg="#10161f", fg="white", font=(UI_FONT, 9), anchor="w", justify="left", wraplength=330)
+            val = tk.Label(self.grid, text="", bg="#10161f", fg="white", font=(UI_FONT, 9), anchor="w", justify="left", wraplength=px(330))
             val.grid(row=r, column=2, sticky="nw", pady=1)
             self.rows[key] = (ic, val)
-        self.foot = tk.Label(fr, text=self.T("a abrir…", "opening…"), bg="#10161f", fg="#7fa7d8", font=(UI_FONT, 8))
-        self.foot.pack(anchor="w", padx=22, pady=(0, 4))
         self.v_off = tk.BooleanVar(master=w, value=False)
-        bot = tk.Frame(fr, bg="#10161f")
-        bot.pack(fill="x", padx=18, pady=(0, 12))
         tk.Checkbutton(bot, text=self.T("Não mostrar ao abrir", "Do not show at start"), variable=self.v_off, command=self._save_off, bg="#10161f", fg="#9db4cf",
                        selectcolor="#10161f", activebackground="#10161f", activeforeground="white", bd=0, highlightthickness=0,
                        font=(UI_FONT, 8)).pack(side="left")
@@ -56170,6 +56428,7 @@ class HwSplash:
         # so the «Do not show» checkbox used to close the window on press, before it was ticked (and the choice was lost)
         for wd in (w, fr, self.grid):
             wd.bind("<Button-1>", lambda e: None if isinstance(e.widget, (tk.Checkbutton, tk.Button)) else self.close())
+        self._fit()
         try:
             w.update()
         except tk.TclError:
@@ -56331,6 +56590,7 @@ class HwSplash:
                 col = {"ok": "#3ccf6e", "warn": "#f0b429", "bad": "#ff5050"}[state]
                 ic.configure(text={"ok": "✓", "warn": "!", "bad": "✗"}[state], fg=col)
                 val.configure(text=text, fg="white" if state == "ok" else col)
+                self._grew = True
                 if state == "bad":
                     self.bad = True
                 diag_log(f"hardware check: {key}: {text.replace(chr(10), ' // ')} [{state}]")
@@ -56338,6 +56598,8 @@ class HwSplash:
             pass
         except tk.TclError:
             return
+        if self.__dict__.pop("_grew", False):
+            self._fit()                                 # (longer answers: the window grows to keep the buttons visible)
         if self.done and self.app is not None and not self.__dict__.get("_closing_t"):
             self._closing_t = True
             self.foot.configure(text=self.T("clique para fechar", "click to close"))

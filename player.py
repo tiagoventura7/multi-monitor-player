@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.206)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.207)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.206":
+            if fh.read().strip() == "v5.38.207":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.206")
+                fh.write("v5.38.207")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.206")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.207")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.206\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.207\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.206\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.207\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.206 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.207 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -15518,8 +15518,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.206"
-APP_VERSION = "Beta V0.11"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.207"
+APP_VERSION = "Beta V0.12"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -29904,7 +29904,100 @@ class App:
                 if not rt.get("err"):
                     rt["err"] = True
                     diag_log(f"multiview tile {t['uid']}: {exc}")
+        if not self.__dict__.get("_mvpip_run"):
+            self._mvpip_run = True
+            self.root.after(70, self._mv_pip_tick)
         self.root.after(300, self._mv_tick)
+
+    MV_PIP_OV = 62                                              # (mpv overlay id of the composed picture on an output tile)
+
+    def _mv_pip_tick(self):
+        """Output tiles of the Multiview with PiPs on (2-deck engine): the tile's own player shows only the output's item, so the
+        compositor's whole picture (item + PiPs, keying, opacity) is read back at the tile's size and laid over it (~14 fps)."""
+        alive = {}
+        try:
+            with self._mv_as("mv"):
+                mv = self._mvs()
+                tiles = list(mv["tiles"]) if mv["on"] and not self._closing else []
+                for t in tiles:
+                    rt = mv["rt"].get(t["uid"])
+                    if rt is None or t["kind"] != "out":
+                        continue
+                    try:
+                        k = self._mv_pip_tile(t, rt)
+                    except SHUTDOWN:
+                        raise
+                    except Exception as exc:
+                        k = None
+                        if not rt.get("pip_err"):
+                            rt["pip_err"] = True
+                            diag_log(f"multiview tile {t['uid']}: PiP picture failed ({exc})")
+                    if k is not None:
+                        alive[k[0]] = k[1]
+        except SHUTDOWN:
+            raise
+        except Exception:
+            pass
+        old = self.__dict__.setdefault("_mvpip_taps", {})
+        for key, comp in list(old.items()):
+            if alive.get(key) is not comp:
+                try:
+                    comp.tap(key=key)                           # (the tile is gone / its PiPs are off: the read-back stops)
+                except Exception:
+                    pass
+        self._mvpip_taps = alive
+        if alive or (self._mvs()["on"] and not self._closing):
+            self.root.after(70, self._mv_pip_tick)
+        else:
+            self._mvpip_run = False
+
+    def _mv_pip_tile(self, t, rt):
+        """-> (tap key, compositor) while the tile shows the composed picture, else None (overlay removed)."""
+        pv = rt["tile"].pv
+        o = next((o for o in self.outs if o.num == t["ref"]), None)
+        comp = getattr(o, "comp", None) if o is not None and o.m is not None else None
+        on = comp is not None and any(pp.get("on") for pp in list((getattr(comp, "pips", None) or {}).values()))
+        if pv is None or not on or np is None or t.get("rot", 0):
+            if rt.get("pip_buf") is not None and pv is not None:
+                try:
+                    pv.command("overlay-remove", self.MV_PIP_OV)
+                except SHUTDOWN:
+                    raise
+                except Exception:
+                    pass
+            rt["pip_buf"] = None
+            return None
+        key = f"mvtile-{t['uid']}"
+        try:
+            d = pv.osd_dimensions or {}
+        except SHUTDOWN:
+            raise
+        except Exception:
+            d = {}
+        ow, oh = int(d.get("w") or 0), int(d.get("h") or 0)
+        ml, mr, mt, mb = (int(d.get(k_) or 0) for k_ in ("ml", "mr", "mt", "mb"))
+        vw, vh = ow - ml - mr, oh - mt - mb
+        if vw < 16 or vh < 16:                                  # (no video area yet: the whole window, at the output's shape)
+            if ow < 16 or oh < 16:
+                return (key, comp) if rt.get("pip_buf") is not None else None
+            ar = (comp.canvas_ar() if hasattr(comp, "canvas_ar") else None) or 16 / 9
+            vw, vh = (ow, int(ow / ar)) if ow / oh < ar else (int(oh * ar), oh)
+            ml, mt = (ow - vw) // 2, (oh - vh) // 2
+        vw, vh = vw & ~1, vh & ~1
+        comp.tap(vw, vh, 15.0, "rgb", key=key)
+        fr = comp.tap_frames.get(key)
+        if fr is None or (fr[0], fr[1]) != (vw, vh) or fr[3] == rt.get("pip_seq"):
+            return key, comp
+        rt["pip_seq"] = fr[3]
+        rgb = np.frombuffer(fr[2], dtype=np.uint8).reshape(vh, vw, 3)[::-1]          # (read back bottom-up)
+        buf = np.empty((vh, vw, 4), dtype=np.uint8)
+        buf[:, :, 0] = rgb[:, :, 2]
+        buf[:, :, 1] = rgb[:, :, 1]
+        buf[:, :, 2] = rgb[:, :, 0]
+        buf[:, :, 3] = 255
+        pv.command("overlay-add", self.MV_PIP_OV, ml, mt, "&%d" % buf.ctypes.data, 0, "bgra", vw, vh, vw * 4)
+        rt["pip_buf"] = buf                                     # mpv reads this memory until the next overlay-add / -remove
+        return key, comp
 
     def _mv_src_output(self, t):
         """(output, item) whose playback a file / YouTube tile copies; (None, None) when the tile is not showing such a playback."""
@@ -52110,7 +52203,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.206", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.207", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

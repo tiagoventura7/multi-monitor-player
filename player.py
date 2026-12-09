@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.202)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.203)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.202":
+            if fh.read().strip() == "v5.38.203":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.202")
+                fh.write("v5.38.203")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.202")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.203")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.202\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.203\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.202\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.203\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.202 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.203 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7710,12 +7710,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.202 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.203 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.202)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.203)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15255,7 +15255,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.202 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.203 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15518,7 +15518,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.202"
+APP_BUILD = "v5.38.203"
 APP_VERSION = "Beta V0.9"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -32789,29 +32789,18 @@ class App:
         pm = self.ps_main = ttk.Frame(self.hpane)
         bar = ttk.Frame(pm, padding=(8, 6, 8, 2))
         bar.pack(fill="x")
-        self._btn(bar, "btn_import", lambda: self._open_import_menu()).pack(side="left", padx=(0, 4))
+        # (the same bar as the other views; a narrow area puts it on two lines instead of hiding the last buttons)
         self.ps_view_btn = ttk.Button(bar, text="", takefocus=False, command=lambda: self._open_view_menu(self.ps_view_btn))
-        self.ps_view_btn.pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_pip", self.open_pip_settings).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_triggers", self.open_triggers).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_vcall_opts", self.open_vcall_room).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_about", self._show_hint).pack(side="left", padx=(0, 4))
+        wl = [self._btn(bar, "btn_import", lambda: self._open_import_menu()), self.ps_view_btn,
+              self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()),
+              self._btn(bar, "btn_pip", self.open_pip_settings), self._btn(bar, "btn_triggers", self.open_triggers),
+              self._btn(bar, "btn_vcall_opts", self.open_vcall_room), self._btn(bar, "btn_about", self._show_hint)]
         for text, key, d in (("▲", "btn_up", -1), ("▼", "btn_down", 1)):
             mb = self._icon(bar, text, lambda d=d: (self.move_selected(d), self._ps_draw_src()), key, width=3)
             mb.configure(style="TButton")
-            mb.pack(side="left", padx=(0, 4))
-        # the outputs' buttons (shown here while the right pane has the presets; the «Outputs» tab has its own)
-        bar2 = ttk.Frame(pm, padding=(8, 0, 8, 2))
-        bar2.pack(fill="x")
-        rb = self.ps_rbtns = ttk.Frame(bar2)
-        cb_ = self._tx(ttk.Checkbutton(rb, variable=self.engine_var, takefocus=False, command=self._engine_changed), "opt_engine")
-        self._tip(cb_, "tip_engine")
-        cb_.pack(side="right", padx=(6, 0))
-        for key, cmd, st in (("btn_composite", self.open_composite, "Accent.TButton"), ("btn_multiview", self.open_multiview, "Accent.TButton"),
-                             ("identify", self.identify, "Accent.TButton"), ("add_output", self.add_output, "Green.TButton")):
-            self._btn(rb, key, cmd, st).pack(side="right", padx=(4, 0))
-        ttk.Label(bar2, text=self.t("ps_hint"), style="Hint.TLabel", wraplength=px(620), justify="left").pack(side="left", fill="x")
+            wl.append(mb)
+        self._flow(bar, wl)
+        ttk.Label(pm, text=self.t("ps_hint"), style="Hint.TLabel", wraplength=px(900), justify="left").pack(fill="x", padx=10)
         inner = ttk.PanedWindow(pm, orient="horizontal")             # [inputs / outputs] | screens: resizable
         inner.pack(fill="both", expand=True)
         self.ps_inner = inner
@@ -32843,9 +32832,13 @@ class App:
         self.ps_vbar = ttk.Frame(mid)                                 # View All / Output 1 / Output 2 …
         self.ps_vbar.pack(fill="x", pady=(0, 4))
         self.ps_areas = {}
+        vp = self.ps_vpane = ttk.PanedWindow(mid, orient="vertical")      # PROGRAM / PREVIEW: the line between them resizes them
+        vp.pack(fill="both", expand=True)
         for area in ("prog", "prev"):
-            hdr = tk.Frame(mid, bg="#b3261e" if area == "prog" else "#1f7a3a")
-            hdr.pack(fill="x", pady=(0 if area == "prog" else 6, 0))
+            holder = ttk.Frame(vp)
+            vp.add(holder, weight=1)
+            hdr = tk.Frame(holder, bg="#b3261e" if area == "prog" else "#1f7a3a")
+            hdr.pack(fill="x", pady=(0 if area == "prog" else 4, 0))
             tk.Label(hdr, text=self.t("ps_program" if area == "prog" else "ps_preview"), bg=hdr["bg"], fg="white",
                      font=(UI_FONT, 10, "bold"), padx=8).pack(side="left")
             if area == "prev":
@@ -32853,7 +32846,7 @@ class App:
                            command=self._ps_take_all).pack(side="right", padx=4, pady=2)
                 ttk.Button(hdr, text=self.t("ps_copy_prog"), takefocus=False,
                            command=self._ps_prog_to_prev).pack(side="right", padx=4, pady=2)
-            cv = tk.Canvas(mid, bg=theme["BG"], highlightthickness=0, height=px(240))
+            cv = tk.Canvas(holder, bg=theme["BG"], highlightthickness=0, height=px(120))
             cv.pack(fill="both", expand=True)
             cv.bind("<Configure>", lambda _e, a=area: self._ps_draw(a))
             cv.bind("<ButtonPress-1>", lambda e, a=area: self._ps_press(a, e))
@@ -32864,6 +32857,14 @@ class App:
             self.ps_areas[area] = {"cv": cv, "screens": [], "sel": None}
         # right pane: presets (its own) - the «Outputs» tab swaps it for the outputs' panels
         pr = self.ps_right = ttk.Frame(self.hpane, padding=(4, 4, 8, 8))
+        rb = ttk.Frame(pr)                                            # the outputs' buttons first, the tabs under them
+        rb.pack(fill="x", pady=(0, 6))
+        hb = [self._btn(rb, "add_output", self.add_output, "Green.TButton"), self._btn(rb, "identify", self.identify, "Accent.TButton"),
+              self._btn(rb, "btn_multiview", self.open_multiview, "Accent.TButton"),
+              self._btn(rb, "btn_composite", self.open_composite, "Accent.TButton")]
+        cb_ = self._tx(ttk.Checkbutton(rb, variable=self.engine_var, takefocus=False, command=self._engine_changed), "opt_engine")
+        self._tip(cb_, "tip_engine")
+        self._flow(rb, hb + [cb_])
         self._ps_tabstrip(pr, "presets").pack(fill="x", pady=(0, 4))
         self.ps_lb = tk.Listbox(pr, width=30, activestyle="none", exportselection=False, bg=theme["ENTRY_BG"], fg=theme["FG"],
                                 selectbackground=theme["ACCENT"], highlightthickness=1, highlightbackground=theme["LINE"], bd=0,
@@ -32920,12 +32921,10 @@ class App:
             hp.forget(other)
         if str(want) not in [str(p) for p in hp.panes()]:
             hp.add(want, weight=0)
-        if which == "outputs":
-            self.ps_out_strip.pack(side="top", fill="x", pady=(0, 6), before=self.out_panel.winfo_children()[0])
-            self.ps_rbtns.pack_forget()
+        if which == "outputs":                            # (under the outputs' buttons, as in the Presets tab)
+            self.ps_out_strip.pack(side="top", fill="x", pady=(0, 6), after=self.out_panel.winfo_children()[0])
         else:
             self.ps_out_strip.pack_forget()
-            self.ps_rbtns.pack(side="right")
         try:                                              # presets: a column; outputs: their panels as wide as they need
             W = self.hpane.winfo_width()
             want_w = self._out_area_need() if which == "outputs" else px(340)
@@ -51865,7 +51864,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.202", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.203", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

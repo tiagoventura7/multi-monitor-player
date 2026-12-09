@@ -8,7 +8,8 @@
 - À esquerda, separadores **Inputs** e **Outputs** (área redimensionável): arrastar com o **botão esquerdo substitui** o conteúdo (numa camada mantém a posição e o tamanho; um output copia o ecrã inteiro de outro), com o **botão direito entra como PiP**. Um output não pode ir para dentro de si próprio.
 - Botões **View All / Output 1 / Output 2…** por cima do Program: todos os ecrãs lado a lado ou só um.
 - Clicar no nome por cima de um ecrã muda o nome do output; a caixa ✓ escolhe que outputs ficam guardados nas presets.
-- À direita, separadores **Presets** e **Outputs** (os painéis dos outputs, como nas outras vistas); área redimensionável.
+- À direita, os botões dos outputs (Adicionar Output, Identificar Ecrãs, Multiview, Output Composto, 2 decks) e, por baixo, os separadores **Presets** e **Outputs** (os painéis dos outputs, como nas outras vistas); área redimensionável.
+- **Program** e **Preview** redimensionáveis pela linha entre eles.
 - **Guardar / importar lista** de presets (ficheiro .mmppresets; os itens são procurados pelo caminho, pelo nome ou pela posição).
 - À direita a **lista de presets**: *Create New Preset From Program / Preview*, *Overwrite Preset From Program / Preview*, enviar para o Preview ou para o Program, mudar o nome e apagar. Os presets ficam guardados no show.
 
@@ -30,7 +31,8 @@
 - On the left, **Inputs** and **Outputs** tabs (resizable area): dragging with the **left button replaces** the content (on a layer it keeps its place and size; an output copies another's whole screen), with the **right button it goes in as a PiP**. An output cannot go into itself.
 - **View All / Output 1 / Output 2…** buttons above Program: every screen side by side or just one.
 - Clicking the name above a screen renames the output; the ✓ box chooses which outputs are saved in the presets.
-- On the right, **Presets** and **Outputs** tabs (the outputs' panels, as in the other views); resizable area.
+- On the right, the outputs' buttons (Add Output, Identify Screens, Multiview, Composite Output, 2 decks) and, below them, the **Presets** and **Outputs** tabs (the outputs' panels, as in the other views); resizable area.
+- **Program** and **Preview** resizable by the line between them.
 - **Save / import** the presets list (.mmppresets file; items are found by path, name or position).
 - On the right the **presets list**: *Create New Preset From Program / Preview*, *Overwrite Preset From Program / Preview*, send to Preview or to Program, rename and delete. Presets are saved in the show.
 

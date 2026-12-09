@@ -4,6 +4,7 @@
 - À esquerda os **inputs** (miniaturas): arrastam-se para os ecrãs simulados de cada output.
 - **PROGRAM** (em cima): o que se mexe aqui muda os outputs **em tempo real**. **PREVIEW** (em baixo): prepara-se sem tocar no ar; **TAKE** põe o Preview no Program.
 - Num ecrã vazio o input fica como imagem principal (ecrã inteiro); por cima entram até **4 camadas**, que se movem e redimensionam (canto; Shift mantém a forma). Botão direito: ecrã inteiro, metades, quartos, passar a fundo, remover.
+- A barra de cima tem os mesmos botões das outras vistas (Opções de Áudio, PiP Settings, Triggers, VideoCall Options, Sobre, ▲▼, Adicionar Output, Identificar Ecrãs, Multiview, Output Composto, 2 decks).
 - À direita a **lista de presets**: *Create New Preset From Program / Preview*, *Overwrite Preset From Program / Preview*, enviar para o Preview ou para o Program, mudar o nome e apagar. Os presets ficam guardados no show.
 
 **Outputs**
@@ -20,6 +21,7 @@
 - On the left the **inputs** (thumbnails): drag them onto each output's simulated screens.
 - **PROGRAM** (top): what is changed here changes the outputs **live**. **PREVIEW** (bottom): prepared without touching the air; **TAKE** puts Preview on Program.
 - On an empty screen the input becomes the main picture (full screen); up to **4 layers** go on top, moved and resized (corner; Shift keeps the shape). Right click: full screen, halves, quarters, make it the background, remove.
+- The top bar has the same buttons as the other views (Audio Options, PiP Settings, Triggers, VideoCall Options, About, ▲▼, Add Output, Identify Screens, Multiview, Composite Output, 2 decks).
 - On the right the **presets list**: *Create New Preset From Program / Preview*, *Overwrite Preset From Program / Preview*, send to Preview or to Program, rename and delete. Presets are saved in the show.
 
 **Outputs**

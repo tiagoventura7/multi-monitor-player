@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.204)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.205)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.204":
+            if fh.read().strip() == "v5.38.205":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.204")
+                fh.write("v5.38.205")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.204")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.205")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.204\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.205\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.204\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.205\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.204 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.205 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -15518,7 +15518,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.204"
+APP_BUILD = "v5.38.205"
 APP_VERSION = "Beta V0.10"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -26323,7 +26323,10 @@ class App:
             except Exception as exc:
                 diag_log(f"{out.name}: PiP {n} live input ({exc})")
             return
-        if lst is not None and len(getattr(lst, "udp_ports", []) or []) <= slot:
+        ports = (getattr(lst, "udp_ports", None) or []) if lst is not None else []
+        if lst is not None and ports and len(ports) <= slot:
+            # (only a RUNNING input with too few ports is an old one. An ISF / shared camera input that was only just started has no
+            # ports yet - its OpenGL thread opens them a moment later: wait for it, as for any input with no signal yet)
             diag_log(f"{out.name}: PiP {n}: that input started before PiPs had ports of their own: remove it from the list and add it again")
             return
         if tries < 60:
@@ -52107,7 +52110,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.204", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.205", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

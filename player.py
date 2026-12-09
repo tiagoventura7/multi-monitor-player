@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.203)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.204)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.203":
+            if fh.read().strip() == "v5.38.204":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.203")
+                fh.write("v5.38.204")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.203")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.204")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.203\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.204\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.203\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.204\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.203 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.204 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7710,12 +7710,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.203 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.204 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.203)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.204)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15255,7 +15255,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.203 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.204 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15518,8 +15518,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.203"
-APP_VERSION = "Beta V0.9"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.204"
+APP_VERSION = "Beta V0.10"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -15568,7 +15568,7 @@ INFO_H = 176            # fixed height of the selected item's information area (
 MIN_GAP = 0.04          
 
 COLUMNS = [("pos", 44), ("nome", 180), ("out", 110), ("pips", 96), ("next", 140), ("rep", 110), ("mute", 60),
-           ("fade_in", 140), ("fade_out", 140),
+           ("fade_in", 140), ("fade_out", 140), ("opacity", 80),
            ("f1", 80), ("fl", 90), ("sim", 150), ("sched", 140), ("dow", 150), ("dur", 110), ("trecho", 160)]          # («Loop between markers» is in the «Loop» column)
 COLUMNS = [(c_, px(w_)) for c_, w_ in COLUMNS]          # (Windows text at 125 % / 150 %: wider columns)
 
@@ -15669,7 +15669,7 @@ STR = {
         "col_next": "Próximo",
         "col_rep": "Loop",
         "col_fade_in": "Fade In",
-        "col_fade_out": "Fade Out",
+        "col_fade_out": "Fade Out", "col_opacity": "Opacidade", "opacity_q": "Opacidade (0 a 100 %):",
         "col_mute": "Silenciar",
         "col_ms": "Antes do fim (ms)",
         "col_f1": "Congelar 1º",
@@ -16206,7 +16206,7 @@ STR = {
         "col_next": "Next",
         "col_rep": "Loop",
         "col_fade_in": "Fade In",
-        "col_fade_out": "Fade Out",
+        "col_fade_out": "Fade Out", "col_opacity": "Opacity", "opacity_q": "Opacity (0 to 100 %):",
         "col_mute": "Mute",
         "col_ms": "Before end (ms)",
         "col_f1": "Freeze first",
@@ -16692,7 +16692,7 @@ STR["pt"].update({
     "pip_a_center": "Centro", "pip_a_top": "Centro-Topo", "pip_a_bottom": "Centro-Abaixo", "pip_a_left": "Esquerda", "pip_a_right": "Direita",
     "pip_a_tl": "Canto Superior Esquerdo", "pip_a_tr": "Canto Superior Direito", "pip_a_bl": "Canto Inferior Esquerdo",
     "pip_a_br": "Canto Inferior Direito", "pip_a_custom": "Personalizado (arrastado)", "pip_w": "Largura %", "pip_h": "Altura %",
-    "pip_margin": "Margem %", "pip_opacity": "Opacidade %", "pip_fade_in": "Fade in (s)", "pip_fade_out": "Fade out (s)", "pip_crop_t": "Cortar topo %", "pip_crop_b": "Cortar em baixo %",
+    "pip_margin": "Margem %", "pip_opacity": "Opacidade %", "pip_fade_in": "Fade in (s)", "pip_fade_out": "Fade out (s)", "pip_key": "Chave (keying)", "pip_key_none": "Sem chave", "pip_key_color": "Cor da chave", "pip_key_sim": "Semelhança %", "pip_key_smooth": "Suavidade %", "pip_key_spill": "Spill %", "pip_luma_th": "Luma: limiar %", "pip_luma_soft": "Luma: suavidade %", "pip_luma_inv": "Luma invertido (tira o claro)", "pip_crop_t": "Cortar topo %", "pip_crop_b": "Cortar em baixo %",
     "pip_crop_l": "Cortar esquerda %", "pip_crop_r": "Cortar direita %", "pip_rot": "Rotação (°)", "pip_mute": "Mute (sem som neste PiP)", "pip_close_main": "Fechar o PiP quando o ficheiro do output parar", "pip_stop": "Parar este PiP", "pip_stop_n": "Parar PiP {n}",
     "pip_hint": "Na coluna PiPs da lista escolhe em que PiP (1 a 4) um item toca: com Play, ele aparece por cima do que o output mostra. Arrasta o PiP no ecrã simulado para o mover e o canto para o redimensionar (fica «Personalizado»). As alterações aplicam-se logo e ficam no show.",
     "win_full": "Fullscreen", "win_window": "Windowed", "st_win_mode": "{o}: {m}",
@@ -16708,7 +16708,7 @@ STR["en"].update({
     "pip_full": "Full screen", "pip_manual": "Manual size and position", "pip_align": "Alignment:",
     "pip_a_center": "Center", "pip_a_top": "Center-Top", "pip_a_bottom": "Center-Bottom", "pip_a_left": "Left", "pip_a_right": "Right",
     "pip_a_tl": "Top-Left Corner", "pip_a_tr": "Top-Right Corner", "pip_a_bl": "Bottom-Left Corner", "pip_a_br": "Bottom-Right Corner",
-    "pip_a_custom": "Custom (dragged)", "pip_w": "Width %", "pip_h": "Height %", "pip_margin": "Margin %", "pip_opacity": "Opacity %", "pip_fade_in": "Fade in (s)", "pip_fade_out": "Fade out (s)", "pip_crop_t": "Crop top %", "pip_crop_b": "Crop bottom %",
+    "pip_a_custom": "Custom (dragged)", "pip_w": "Width %", "pip_h": "Height %", "pip_margin": "Margin %", "pip_opacity": "Opacity %", "pip_fade_in": "Fade in (s)", "pip_fade_out": "Fade out (s)", "pip_key": "Keying", "pip_key_none": "No key", "pip_key_color": "Key colour", "pip_key_sim": "Similarity %", "pip_key_smooth": "Smoothness %", "pip_key_spill": "Spill %", "pip_luma_th": "Luma: threshold %", "pip_luma_soft": "Luma: softness %", "pip_luma_inv": "Inverted luma (removes the bright)", "pip_crop_t": "Crop top %", "pip_crop_b": "Crop bottom %",
     "pip_crop_l": "Crop left %", "pip_crop_r": "Crop right %", "pip_rot": "Rotation (°)", "pip_mute": "Mute (no sound from this PiP)", "pip_close_main": "Close PiP when File Stops", "pip_stop": "Stop this PiP",
     "pip_stop_n": "Stop PiP {n}",
     "pip_hint": "In the list's PiPs column choose which PiP (1 to 4) an item plays in: with Play it appears on top of what the output shows. Drag a PiP on the simulated screen to move it and its corner to resize it (it becomes «Custom»). Changes apply at once and are saved with the show.",
@@ -18173,7 +18173,8 @@ def pip_rect(cfg):
 def pip_default():
     return [{"mode": "manual", "align": a, "w": 0.3, "h": 0.3, "x": 0.05, "y": 0.05, "margin": 0.03, "mute": False, "opacity": 1.0,
              "fade_in": 0.0, "fade_out": 0.0, "crop_t": 0.0, "crop_b": 0.0, "crop_l": 0.0, "crop_r": 0.0, "rot": 0.0,
-             "close_main": False}
+             "close_main": False, "key": "none", "key_color": "#00ff00", "key_sim": 0.25, "key_smooth": 0.08, "key_spill": 0.5,
+             "luma_th": 0.10, "luma_soft": 0.05, "luma_inv": False}
             for a in ("tr", "tl", "br", "bl")]
 
 
@@ -18186,7 +18187,88 @@ def pip_xf(cfg):
         return (0.0, 0.0, 0.0, 0.0, 0.0)
     g = lambda k: max(0.0, min(PIP_CROP_MAX, float(cfg.get(k, 0.0) or 0.0)))
     r = float(cfg.get("rot", 0.0) or 0.0)
-    return (g("crop_l"), g("crop_r"), g("crop_t"), g("crop_b"), ((r + 180.0) % 360.0) - 180.0)
+    return (g("crop_l"), g("crop_r"), g("crop_t"), g("crop_b"), ((r + 180.0) % 360.0) - 180.0, pip_key(cfg))
+
+
+def pip_key(cfg):
+    """PiP keying -> None, or ("chroma", (r, g, b), similarity, smoothness, spill) / ("luma", threshold, softness, invert)."""
+    if not isinstance(cfg, dict):
+        return None
+    k = cfg.get("key")
+    f = lambda n, d: max(0.0, min(1.0, float(cfg.get(n, d) or 0.0)))
+    if k == "chroma":
+        h = str(cfg.get("key_color") or "#00ff00").lstrip("#")
+        try:
+            rgb = tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+        except ValueError:
+            rgb = (0.0, 1.0, 0.0)
+        return ("chroma", rgb, f("key_sim", 0.25), f("key_smooth", 0.08), f("key_spill", 0.5))
+    if k == "luma":
+        return ("luma", f("luma_th", 0.1), f("luma_soft", 0.05), bool(cfg.get("luma_inv")))
+    return None
+
+
+DIM_CACHE = {}                                          # id(mpv player) -> the «brightness» last set on it
+
+
+KEY_FRAG = """#version 120
+uniform sampler2D tex;
+uniform int mode;
+uniform vec3 kcol;
+uniform float p1, p2, p3;
+uniform int inv;
+void main() {
+    vec4 c = texture2D(tex, gl_TexCoord[0].st);
+    float a = 1.0;
+    if (mode == 1) {
+        // chroma key: distance in the colour plane (Cb, Cr) to the key colour; spill = the key colour taken off the edges
+        vec2 cc = vec2(-0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b, 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b);
+        vec2 kk = vec2(-0.168736 * kcol.r - 0.331264 * kcol.g + 0.5 * kcol.b, 0.5 * kcol.r - 0.418688 * kcol.g - 0.081312 * kcol.b);
+        float d = distance(cc, kk);
+        float sim = p1 * 0.5, sm = max(0.001, p2 * 0.5);
+        a = smoothstep(sim, sim + sm, d);
+        float y = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+        c.rgb = mix(c.rgb, vec3(y), p3 * clamp(1.0 - smoothstep(sim, sim + sm * 4.0, d), 0.0, 1.0));
+    } else if (mode == 2) {
+        // luma key: below the threshold it goes (dark parts); invert = the bright parts go
+        float y = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+        a = smoothstep(p1 - p2, p1 + p2 + 0.0001, y);
+        if (inv == 1) a = 1.0 - a;
+    }
+    gl_FragColor = vec4(c.rgb * gl_Color.rgb, c.a * a * gl_Color.a);
+}
+"""
+_KEY_PROG = {}
+
+
+def key_program():
+    """The keying shader for the CURRENT OpenGL context (programs are shared between shared contexts) -> program id or 0."""
+    gl = _gl
+    try:
+        ctx = int(ctypes.cast(_glfw.get_current_context(), ctypes.c_void_p).value or 0) if _glfw is not None else 0
+    except Exception:
+        ctx = 0
+    p = _KEY_PROG.get(ctx)
+    if p is not None:
+        return p
+    p = 0
+    try:
+        sh = gl.glCreateShader(gl.GL_FRAGMENT_SHADER)
+        gl.glShaderSource(sh, KEY_FRAG)
+        gl.glCompileShader(sh)
+        if not gl.glGetShaderiv(sh, gl.GL_COMPILE_STATUS):
+            raise RuntimeError(gl.glGetShaderInfoLog(sh))
+        p = gl.glCreateProgram()
+        gl.glAttachShader(p, sh)
+        gl.glLinkProgram(p)
+        if not gl.glGetProgramiv(p, gl.GL_LINK_STATUS):
+            raise RuntimeError(gl.glGetProgramInfoLog(p))
+        p = int(p)
+    except Exception as exc:
+        diag_log(f"PiP keying: shader not available ({exc})")
+        p = 0
+    _KEY_PROG[ctx] = p
+    return p
 
 
 def pip_clean(raw):
@@ -18202,10 +18284,16 @@ def pip_clean(raw):
                 d["align"] = c["align"]
             d["mute"] = c.get("mute") is True
             d["close_main"] = c.get("close_main") is True
+            if c.get("key") in ("none", "chroma", "luma"):
+                d["key"] = c["key"]
+            if isinstance(c.get("key_color"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c["key_color"]):
+                d["key_color"] = c["key_color"]
+            d["luma_inv"] = c.get("luma_inv") is True
             for k, lo, hi in (("w", 0.02, 1.0), ("h", 0.02, 1.0), ("x", 0.0, 1.0), ("y", 0.0, 1.0), ("margin", 0.0, 0.2),
                               ("opacity", 0.0, 1.0), ("fade_in", 0.0, 30.0), ("fade_out", 0.0, 30.0),
                               ("crop_t", 0.0, PIP_CROP_MAX), ("crop_b", 0.0, PIP_CROP_MAX), ("crop_l", 0.0, PIP_CROP_MAX),
-                              ("crop_r", 0.0, PIP_CROP_MAX), ("rot", -360.0, 360.0)):
+                              ("crop_r", 0.0, PIP_CROP_MAX), ("rot", -360.0, 360.0), ("key_sim", 0.0, 1.0),
+                              ("key_smooth", 0.0, 1.0), ("key_spill", 0.0, 1.0), ("luma_th", 0.0, 1.0), ("luma_soft", 0.0, 1.0)):
                 try:
                     d[k] = max(lo, min(hi, float(c.get(k, d[k]))))
                 except (TypeError, ValueError):
@@ -19598,12 +19686,14 @@ class Compositor:
             plan = [((tr["old"] if lay == "old" else tr["new"]), a, b, dx, sc) for lay, a, b, dx, sc in layers]
         else:
             plan = [(active, 1.0, 1.0, 0.0, (0.0, 0.0, 1.0, 1.0))] if active is not None else []
+        # each deck's «Opacity» (the item's column): drawn over black
+        plan = [(d_, a_ * float(getattr(d_, "opacity", 1.0)), b_, x_, s_) for d_, a_, b_, x_, s_ in plan]
         now_f = time.monotonic()
         pip_plan, pip_main, shown = [], [], {}
         for _n, p in pips:
             if not p.get("draw"):
                 continue
-            e = (p["deck"], p["draw"], p.get("alpha", 1.0) * self._pip_f(p, now_f), p.get("xf"))
+            e = (p["deck"], p["draw"], p.get("alpha", 1.0) * self._pip_f(p, now_f) * float(getattr(p["deck"], "opacity", 1.0)), p.get("xf"))
             pip_plan.append(e)
             shown[_n] = (e[1], e[2] * dim, e[3])
             if not p.get("native"):
@@ -19800,12 +19890,34 @@ class Compositor:
             gl.glBindTexture(gl.GL_TEXTURE_2D, deck.tex)
             gl.glColor4f(c, c, c, op)
             px, py, pw, ph = ox + x * dw, oy + (1.0 - y - h) * dh, w * dw, h * dh
-            cl, cr, ct, cb, rot = (item[3] if len(item) > 3 and item[3] else (0.0, 0.0, 0.0, 0.0, 0.0))
+            xf_ = item[3] if len(item) > 3 and item[3] else (0.0, 0.0, 0.0, 0.0, 0.0)
+            cl, cr, ct, cb, rot = xf_[:5]
+            key = xf_[5] if len(xf_) > 5 else None
+            prog = key_program() if key else 0
+            if prog:
+                gl.glUseProgram(prog)
+                gl.glUniform1i(gl.glGetUniformLocation(prog, "tex"), 0)
+                if key[0] == "chroma":
+                    gl.glUniform1i(gl.glGetUniformLocation(prog, "mode"), 1)
+                    gl.glUniform3f(gl.glGetUniformLocation(prog, "kcol"), *key[1])
+                    gl.glUniform1f(gl.glGetUniformLocation(prog, "p1"), key[2])
+                    gl.glUniform1f(gl.glGetUniformLocation(prog, "p2"), key[3])
+                    gl.glUniform1f(gl.glGetUniformLocation(prog, "p3"), key[4])
+                    gl.glUniform1i(gl.glGetUniformLocation(prog, "inv"), 0)
+                else:
+                    gl.glUniform1i(gl.glGetUniformLocation(prog, "mode"), 2)
+                    gl.glUniform3f(gl.glGetUniformLocation(prog, "kcol"), 0.0, 0.0, 0.0)
+                    gl.glUniform1f(gl.glGetUniformLocation(prog, "p1"), key[1])
+                    gl.glUniform1f(gl.glGetUniformLocation(prog, "p2"), key[2])
+                    gl.glUniform1f(gl.glGetUniformLocation(prog, "p3"), 0.0)
+                    gl.glUniform1i(gl.glGetUniformLocation(prog, "inv"), 1 if key[3] else 0)
             # crop: that much of each side of the picture is left out (texture v=0 is the picture's bottom); the rest stays where
             # it was inside the PiP's place. Rotation: about the centre of what is left, clockwise.
             u0, u1, v0, v1 = cl, 1.0 - cr, cb, 1.0 - ct
             qx, qy, qw, qh = px + cl * pw, py + cb * ph, pw * (u1 - u0), ph * (v1 - v0)
             if qw <= 0 or qh <= 0:
+                if prog:
+                    gl.glUseProgram(0)
                 continue
             turned = abs(rot) > 0.01
             if turned:
@@ -19821,6 +19933,8 @@ class Compositor:
             gl.glEnd()
             if turned:
                 gl.glPopMatrix()
+            if prog:
+                gl.glUseProgram(0)
         gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         gl.glDisable(gl.GL_BLEND)                   # mpv draws next in this context: it expects blending OFF
         gl.glDisable(gl.GL_TEXTURE_2D)
@@ -25952,13 +26066,18 @@ class App:
                 out._pre_hit = True                              # the new file is already loaded (paused): Play just starts it
             else:
                 other.player.command("stop")
-            for prop in ("audio_device", "mute", "brightness"):
+            for prop in ("audio_device", "mute"):     # (brightness: not copied - a deck that ended a fade-out is at -100)
                 try:
                     setattr(other.player, prop, getattr(cur.player, prop))
                 except Exception:
                     pass
         except SHUTDOWN:
             raise
+        except Exception:
+            pass
+        try:
+            other.player.brightness = -100 if self.blackout.get() else 0
+            DIM_CACHE[id(other.player)] = -100.0 if self.blackout.get() else 0.0
         except Exception:
             pass
         out.m = other.player
@@ -27223,6 +27342,42 @@ class App:
         close_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(form, text=self.t("pip_close_main"), variable=close_var, command=lambda: changed(), takefocus=False).grid(
             row=3, column=2, columnspan=6, sticky="w", pady=(8, 0))
+        # keying: Chroma key (a colour goes: green / blue screen) or Luma key (dark - or bright - parts go)
+        kf = ttk.LabelFrame(body, text=self.t("pip_key"), padding=(8, 4))
+        kf.pack(fill="x", pady=(8, 0))
+        key_names = [self.t("pip_key_none"), "Chroma Key", "Luma Key"]
+        key_keys = ["none", "chroma", "luma"]
+        key_var = tk.StringVar()
+        ttk.Combobox(kf, textvariable=key_var, values=key_names, state="readonly", width=14).grid(row=0, column=0, sticky="w")
+        key_var.trace_add("write", lambda *_a: changed())
+        kcol = {"v": "#00ff00"}
+        kbtn = tk.Button(kf, text="  ", width=3, relief="flat", bd=1, cursor="hand2")
+        kbtn.grid(row=0, column=1, padx=(10, 4))
+
+        def pick_col():
+            from tkinter import colorchooser
+            r_ = colorchooser.askcolor(color=kcol["v"], parent=w, title=self.t("pip_key_color"))
+            if r_ and r_[1]:
+                kcol["v"] = r_[1]
+                changed()
+        kbtn.configure(command=pick_col)
+        ttk.Label(kf, text=self.t("pip_key_color")).grid(row=0, column=2, sticky="w")
+        for col_, (name_, hx) in enumerate((("G", "#00ff00"), ("B", "#0000ff"))):
+            tk.Button(kf, text=name_, bg=hx, fg="white", width=2, relief="flat", bd=0,
+                      command=lambda h=hx: (kcol.update(v=h), changed())).grid(row=0, column=3 + col_, padx=2)
+        inv_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(kf, text=self.t("pip_luma_inv"), variable=inv_var, command=lambda: changed(), takefocus=False).grid(
+            row=0, column=5, sticky="w", padx=(10, 0))
+        kvars = {}
+        for i_, (k, lbl) in enumerate((("key_sim", "pip_key_sim"), ("key_smooth", "pip_key_smooth"), ("key_spill", "pip_key_spill"),
+                                       ("luma_th", "pip_luma_th"), ("luma_soft", "pip_luma_soft"))):
+            ttk.Label(kf, text=self.t(lbl)).grid(row=1 + i_ // 3, column=(i_ % 3) * 2, sticky="w", pady=(6, 0))
+            v = tk.StringVar()
+            sp = ttk.Spinbox(kf, from_=0, to=100, increment=1, textvariable=v, width=5, command=lambda: changed())
+            sp.grid(row=1 + i_ // 3, column=(i_ % 3) * 2 + 1, sticky="w", pady=(6, 0), padx=(4, 10))
+            sp.bind("<Return>", lambda _e: changed())
+            sp.bind("<FocusOut>", lambda _e: changed())
+            kvars[k] = v
         ttk.Label(body, text=self.t("pip_hint"), style="Hint.TLabel", wraplength=480, justify="left").pack(anchor="w", pady=(8, 0))
         row = ttk.Frame(body)
         row.pack(fill="x", pady=(10, 0))
@@ -27248,7 +27403,7 @@ class App:
                 x, y, rw, rh = pip_rect(cfgs[n - 1])
                 sel = n == sel_var.get()
                 on = n in (getattr(o, "pip_items", None) or {})
-                cl, cr, ct, cb, rot = pip_xf(cfgs[n - 1])
+                cl, cr, ct, cb, rot = pip_xf(cfgs[n - 1])[:5]
                 changed_xf = any((cl, cr, ct, cb)) or abs(rot) > 0.01
                 if changed_xf:                          # the PiP's own place, faint: what is shown is drawn over it
                     cv.create_rectangle(x * cw, y * ch, (x + rw) * cw, (y + rh) * ch, outline=cols[n - 1], width=1,
@@ -27288,6 +27443,13 @@ class App:
             for k in crop_vars:
                 crop_vars[k].set(str(int(round(float(c.get(k, 0.0) or 0.0) * 100))))
             rot_var.set(f"{float(c.get('rot', 0.0) or 0.0):g}")
+            key_var.set(key_names[key_keys.index(c.get("key", "none")) if c.get("key", "none") in key_keys else 0])
+            kcol["v"] = c.get("key_color", "#00ff00")
+            kbtn.configure(bg=kcol["v"], activebackground=kcol["v"])
+            inv_var.set(bool(c.get("luma_inv")))
+            d0 = pip_default()[0]
+            for k in kvars:
+                kvars[k].set(str(int(round(float(c.get(k, d0[k]) or 0.0) * 100))))
             busy["on"] = False
             draw()
 
@@ -27328,6 +27490,18 @@ class App:
                 c["rot"] = max(-360.0, min(360.0, float(rot_var.get().replace(",", ".") or 0)))
             except ValueError:
                 pass
+            try:
+                c["key"] = key_keys[key_names.index(key_var.get())]
+            except ValueError:
+                pass
+            c["key_color"] = kcol["v"]
+            kbtn.configure(bg=kcol["v"], activebackground=kcol["v"])
+            c["luma_inv"] = bool(inv_var.get())
+            for k in kvars:
+                try:
+                    c[k] = max(0.0, min(1.0, float(kvars[k].get().replace(",", ".") or 0) / 100.0))
+                except ValueError:
+                    pass
             deck = (getattr(o, "pip_decks", None) or {}).get(n)    # a PiP on air uses the new fade out at once
             if deck is not None:
                 deck._fo = c["fade_out"]
@@ -27538,6 +27712,9 @@ class App:
     def _setp(player, name, value):
         if name == "aid" and value not in ("no", False) and id(player) in SAS_SILENT:
             value = "no"                                 # «Single Audio Source»: this output's content stays silent
+        if name == "brightness":
+            value = int(round(float(value)))
+            DIM_CACHE[id(player)] = float(value)
         try:
             with MPV_GRAB_LOCK:                          # never while the NDI sender is taking a picture from this mpv
                 setattr(player, name, value)
@@ -27656,6 +27833,7 @@ class App:
                 out.m.mute = True
             if self.blackout.get():
                 out.m.brightness = -100
+                DIM_CACHE[id(out.m)] = -100.0
             self._apply_output_format(out)
             if getattr(out, "adelay", 0):
                 self._setp(out.m, "audio_delay", out.adelay / 1000.0)
@@ -34262,7 +34440,7 @@ class App:
     UR_KEYS = ("path", "name", "output", "also", "next", "repeat", "fade_in", "fade_out", "fade_in_on", "fade_out_on", "mute",
                "gain_db", "eq", "agc", "vst", "ms", "f1", "fl", "wn", "sim", "in", "out", "aspect", "xf", "sched", "sched_on",
                "sched_dow", "pip", "is_group", "group", "collapsed", "cap", "ss", "cd", "ytdl_format", "yt_hw", "hw", "yt_audio",
-               "marks", "mkloop", "stems", "stems_fmt", "rep_n", "yt_sub")
+               "marks", "mkloop", "stems", "stems_fmt", "rep_n", "yt_sub", "opacity")
     UR_NAMES = {"pt": {"name": "nome", "output": "output", "also": "também em", "next": "next", "repeat": "loop", "mute": "mute",
                        "gain_db": "volume", "eq": "EQ", "agc": "AGC", "vst": "VST", "in": "IN", "out": "OUT", "aspect": "aspeto",
                        "xf": "transformação", "sched": "horário", "sched_on": "horário", "sched_dow": "dias", "pip": "PiP",
@@ -36301,16 +36479,25 @@ class App:
     def _apply_fade(self, out, item, pos, dur):
         """Ramp the output volume (and dim the picture) while a fade is running; restore afterwards."""
         f = self._fade_factor(out, item, pos, dur)
-        if f >= 1.0 and out._fade_f >= 1.0:
-            return
-        out._fade_f = f
-        self._setp(out.m, "volume", float(out.vol.get()) * f)
+        if not (f >= 1.0 and out._fade_f >= 1.0):
+            out._fade_f = f
+            self._setp(out.m, "volume", float(out.vol.get()) * f)
         if FADE_VIDEO:
-            dim = -100.0 * (1.0 - f)
+            # the picture's dimming is kept PER PLAYER and checked every time (cheap: set only when it differs). It used to be set
+            # only while a fade ran: with 2 decks the deck that ended a fade-out kept «brightness -100» and the next item played
+            # on it (no fade, or a fade already over) stayed BLACK.
+            dim = int(round(-100.0 * (1.0 - f)))          # an INTEGER: mpv's «brightness» is an int - a float (even -0.0) turned the picture black
             if not self.blackout.get():
-                self._setp(out.m, "brightness", dim)
+                self._set_dim(out.m, dim)
             if out.pv:                                        # the monitor shows the fade too (it has no audio)
-                self._setp(out.pv, "brightness", dim)
+                self._set_dim(out.pv, dim)
+
+    def _set_dim(self, pl, dim):
+        if pl is None:
+            return
+        cur = DIM_CACHE.get(id(pl))                      # (reading «brightness» back from mpv every tick stalled the deck's picture)
+        if cur is None or abs(cur - dim) > 0.4:
+            self._setp(pl, "brightness", dim)
 
     def _sync_out_vol_txt(self, out):
         """The number beside the volume slider follows it (not while it is being typed in)."""
@@ -36367,6 +36554,7 @@ class App:
             for pl in self._out_players(o):
                 try:
                     pl.brightness = -100 if self.blackout.get() else 0
+                    DIM_CACHE[id(pl)] = -100.0 if self.blackout.get() else 0.0
                 except Exception:
                     pass
 
@@ -37598,6 +37786,7 @@ class App:
             "mute": mute_str,
             "fade_in": "",       # real checkbox + ms box are placed over these cells
             "fade_out": "",
+            "opacity": f"{int(it.get('opacity', 100))} % ▾",
             "f1": box(it["f1"]),
             "fl": box(it["fl"]),
             "sim": self._sim_text(it),
@@ -48060,9 +48249,57 @@ class App:
             self._menu_sim(it, e)
         elif name == "rep":
             self._loop_menu(it, e)
+        elif name == "opacity":
+            self._opacity_menu(it, e)
         elif name in ("f1", "fl", "wn"):
             self._toggle(it, name)
         return "break"
+
+    def _opacity_menu(self, it, e=None):
+        """Click on the «Opacity» cell: 100 / 90 / … / 0 % or another value (the item over black on the output, and as a PiP)."""
+        m = self._make_menu(self.root)
+        cur = int(it.get("opacity", 100))
+        its = [x for x in self.items if x["id"] in set(self.sel) and not x.get("is_group")] if it["id"] in set(self.sel) else [it]
+        its = its or [it]
+
+        def set_(v):
+            v = max(0, min(100, int(v)))
+            for x in its:
+                x["opacity"] = v
+                self._refresh_row(x)
+            self._opacity_sync()
+        for v in (100, 90, 80, 75, 70, 60, 50, 40, 30, 25, 20, 10, 0):
+            m.add_command(label=("● " if cur == v else "     ") + f"{v} %", command=lambda v=v: set_(v))
+        m.add_separator()
+
+        def other():
+            v = simpledialog.askinteger(self.t("col_opacity"), self.t("opacity_q"), initialvalue=cur, minvalue=0, maxvalue=100,
+                                        parent=self.root)
+            if v is not None:
+                set_(v)
+        m.add_command(label="     " + self.t("loop_other"), command=other)
+        x = e.x_root if e is not None else self.root.winfo_pointerx()
+        y = e.y_root if e is not None else self.root.winfo_pointery()
+        try:
+            m.tk_popup(x, y)
+        finally:
+            m.grab_release()
+
+    def _opacity_sync(self):
+        """Each output's decks / PiP decks get the opacity of the item they play (2-deck engine: drawn over black)."""
+        for o in self.outs:
+            comp = getattr(o, "comp", None)
+            if comp is None:
+                continue
+            cur = self._cur_item(o) if o.m is not None else None
+            for d in list(getattr(comp, "decks", []) or []):
+                if getattr(d, "player", None) is o.m:
+                    d.opacity = (int(cur.get("opacity", 100)) / 100.0) if cur is not None else 1.0
+            for n, iid in list((getattr(o, "pip_items", None) or {}).items()):
+                k = self._find(iid)
+                dk = (getattr(o, "pip_decks", None) or {}).get(n)
+                if dk is not None:
+                    dk.opacity = (int(self.items[k].get("opacity", 100)) / 100.0) if k is not None else 1.0
 
     def _loop_menu(self, it, e=None):
         """Click on the «Loop» cell: no loop / infinite / a number of times, and the loop between two markers."""
@@ -49844,7 +50081,7 @@ class App:
                 "yt_hw": bool(it.get("yt_hw")), "hw": bool(it.get("hw", True)), "yt_audio": bool(it.get("yt_audio")), "duration": it.get("dur", 0.0), "uid": it.get("uid"),
                 "yt_live": it.get("yt_live") is True, "spotify": it.get("spotify"),
                 "output": it["output"], "also": list(it.get("also") or []), "next": nxt,
-                "repeat": it["repeat"], "rep_n": int(it.get("rep_n") or 0), "yt_sub": it.get("yt_sub"), "fade_in": it.get("fade_in", 0), "fade_out": it.get("fade_out", 0),
+                "repeat": it["repeat"], "rep_n": int(it.get("rep_n") or 0), "yt_sub": it.get("yt_sub"), "opacity": int(it.get("opacity", 100)), "fade_in": it.get("fade_in", 0), "fade_out": it.get("fade_out", 0),
                 "fade_in_on": it.get("fade_in_on", False), "fade_out_on": it.get("fade_out_on", False),
                 "mute": it.get("mute", False),
                 "gain_db": round(float(it.get("gain_db") or 0.0), 1), "eq": eq_clean(it.get("eq")), "agc": agc_level(it.get("agc")) or False, "vst": vst_clean(it.get("vst")),
@@ -50216,6 +50453,10 @@ class App:
             it["repeat"] = raw.get("repeat") is True
             try:
                 it["rep_n"] = max(0, min(9999, int(raw.get("rep_n") or 0)))
+                try:
+                    it["opacity"] = max(0, min(100, int(raw.get("opacity", 100))))
+                except (TypeError, ValueError):
+                    it["opacity"] = 100
                 ys = raw.get("yt_sub")
                 if isinstance(ys, list) and len(ys) == 2 and isinstance(ys[0], str):
                     it["yt_sub"] = [ys[0][:20], bool(ys[1])]
@@ -51168,6 +51409,8 @@ class App:
             pos = dur = 0.0
             eof = False
         self._apply_fade(out, item, pos, dur)
+        if self._n % 4 == 1:
+            self._opacity_sync()
         if item is not None and time.time() > out.ignore_until:
             end_t = out.cur_out or dur
             # with a transition on the output, the next item starts the transition's length before this one ends (they overlap)
@@ -51864,7 +52107,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.203", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.204", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

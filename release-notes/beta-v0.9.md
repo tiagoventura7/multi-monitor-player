@@ -5,6 +5,11 @@
 - **PROGRAM** (em cima): o que se mexe aqui muda os outputs **em tempo real**. **PREVIEW** (em baixo): prepara-se sem tocar no ar; **TAKE** põe o Preview no Program.
 - Num ecrã vazio o input fica como imagem principal (ecrã inteiro); por cima entram até **4 camadas**, que se movem e redimensionam (canto; Shift mantém a forma). Botão direito: ecrã inteiro, metades, quartos, passar a fundo, remover.
 - A barra de cima tem os mesmos botões das outras vistas (Opções de Áudio, PiP Settings, Triggers, VideoCall Options, Sobre, ▲▼, Adicionar Output, Identificar Ecrãs, Multiview, Output Composto, 2 decks).
+- À esquerda, separadores **Inputs** e **Outputs** (área redimensionável): arrastar com o **botão esquerdo substitui** o conteúdo (numa camada mantém a posição e o tamanho; um output copia o ecrã inteiro de outro), com o **botão direito entra como PiP**. Um output não pode ir para dentro de si próprio.
+- Botões **View All / Output 1 / Output 2…** por cima do Program: todos os ecrãs lado a lado ou só um.
+- Clicar no nome por cima de um ecrã muda o nome do output; a caixa ✓ escolhe que outputs ficam guardados nas presets.
+- À direita, separadores **Presets** e **Outputs** (os painéis dos outputs, como nas outras vistas); área redimensionável.
+- **Guardar / importar lista** de presets (ficheiro .mmppresets; os itens são procurados pelo caminho, pelo nome ou pela posição).
 - À direita a **lista de presets**: *Create New Preset From Program / Preview*, *Overwrite Preset From Program / Preview*, enviar para o Preview ou para o Program, mudar o nome e apagar. Os presets ficam guardados no show.
 
 **Outputs**
@@ -22,6 +27,11 @@
 - **PROGRAM** (top): what is changed here changes the outputs **live**. **PREVIEW** (bottom): prepared without touching the air; **TAKE** puts Preview on Program.
 - On an empty screen the input becomes the main picture (full screen); up to **4 layers** go on top, moved and resized (corner; Shift keeps the shape). Right click: full screen, halves, quarters, make it the background, remove.
 - The top bar has the same buttons as the other views (Audio Options, PiP Settings, Triggers, VideoCall Options, About, ▲▼, Add Output, Identify Screens, Multiview, Composite Output, 2 decks).
+- On the left, **Inputs** and **Outputs** tabs (resizable area): dragging with the **left button replaces** the content (on a layer it keeps its place and size; an output copies another's whole screen), with the **right button it goes in as a PiP**. An output cannot go into itself.
+- **View All / Output 1 / Output 2…** buttons above Program: every screen side by side or just one.
+- Clicking the name above a screen renames the output; the ✓ box chooses which outputs are saved in the presets.
+- On the right, **Presets** and **Outputs** tabs (the outputs' panels, as in the other views); resizable area.
+- **Save / import** the presets list (.mmppresets file; items are found by path, name or position).
 - On the right the **presets list**: *Create New Preset From Program / Preview*, *Overwrite Preset From Program / Preview*, send to Preview or to Program, rename and delete. Presets are saved in the show.
 
 **Outputs**

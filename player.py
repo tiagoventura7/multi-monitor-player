@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.201)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.202)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.201":
+            if fh.read().strip() == "v5.38.202":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.201")
+                fh.write("v5.38.202")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.201")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.202")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.201\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.202\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.201\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.202\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.201 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.202 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7710,12 +7710,12 @@ def ar_graph(ar):
 VU_AF = "@vu:lavfi=[astats=metadata=1:reset=4:measure_perchannel=Peak_level:measure_overall=RMS_level]"   # the VU meter's measurement
 AGC_FILTER = ("acompressor=threshold=0.01:ratio=10:attack=10:release=500:makeup=16:knee=6,"      # vMix-like AGC without delay:
               "alimiter=limit=0.89:attack=2:release=40:level=0")   # quiet parts up to ~+24 dB, loud ones held back, peaks under -1 dBFS.
-# three strengths (shows saved before v5.38.201 had on / off: «on» is the strong one, the sound they had)
+# three strengths (shows saved before v5.38.202 had on / off: «on» is the strong one, the sound they had)
 AGC_LEVELS = ("light", "medium", "strong")
 AGC_FILTERS = {
     "light": "acompressor=threshold=0.063:ratio=2.5:attack=25:release=900:makeup=4:knee=8,alimiter=limit=0.89:attack=2:release=40:level=0",
     "medium": "acompressor=threshold=0.025:ratio=5:attack=15:release=650:makeup=9:knee=7,alimiter=limit=0.89:attack=2:release=40:level=0",
-    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.201)
+    "strong": AGC_FILTER,                                  # (light / strong were the wrong way round until v5.38.202)
 }
 AGC_PRE_AF = "@agcin:lavfi=[astats=metadata=1:reset=4:measure_perchannel=none:measure_overall=RMS_level]"   # the level going INTO the AGC
 
@@ -15255,7 +15255,7 @@ class SpotifyWebSource:
                     last_tab = now
                     tab_id = send("Runtime.evaluate", {"expression": "window.__mmpTOK?'ok':'lost'", "returnByValue": True})
                 if tab_audio and unmuted < 30 and now - getattr(self, "_unmute_t", 0.0) >= 4.0 and sys.platform == "win32":
-                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.201 muted the browser in Windows (remembered per program): undone
+                    self._unmute_t, unmuted = now, unmuted + 1  # v5.38.202 muted the browser in Windows (remembered per program): undone
                     threading.Thread(target=self._browser_mute, args=(False,), daemon=True).start()
                 if now - last_poll >= 1.0 and not self.web:
                     last_poll = now
@@ -15518,7 +15518,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.201"
+APP_BUILD = "v5.38.202"
 APP_VERSION = "Beta V0.9"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -17266,7 +17266,7 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
-    "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta um input para um ecrã · canto = redimensionar (Shift: mantém a forma) · botão direito: posições, remover", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» no Preview", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
+    "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta com o botão esquerdo: substitui · com o direito: entra como PiP · canto = redimensionar (Shift: mantém a forma) · clique no nome: mudar o nome · ✓: entra nas presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» no Preview", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "Um output não pode ir para dentro de si próprio", "ps_src_empty": "{name} não tem nada no ecrã", "ps_out_name_q": "Nome do output:", "ps_save_list": "Guardar lista…", "ps_load_list": "Importar lista…", "ps_none": "Não há presets para guardar", "ps_exported": "{n} presets guardados em {f}", "ps_bad_file": "Este ficheiro não tem uma lista de presets", "ps_merge_q": "Juntar os {n} presets importados aos que já existem? (Não = substituir)", "ps_imported": "{n} presets importados", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
     "yt_sub_none": "(o vídeo não tem)", "yt_sub_auto": "Traduzidas automaticamente", "st_yt_sub_fail": "YouTube: não foi possível abrir as legendas", "st_yt_sub_get": "YouTube: a obter as legendas…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Abre o YouTube numa janela: escolhe um vídeo e carrega em «Importar vídeo».",
     "yt_browse_need": "O «Browse YouTube» precisa da biblioteca pywebview. Instalar agora?",
@@ -17293,7 +17293,7 @@ STR["en"].update({
     "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
-    "big_ontop": "Always on top", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Drag an input onto a screen · corner = resize (Shift: keeps the shape) · right click: positions, remove", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (on air)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copy from Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Rename", "ps_delete": "Delete", "ps_name_q": "Preset name:", "ps_default": "Preset {n}", "ps_over_q": "Replace the preset «{name}»?", "ps_del_q": "Delete the preset «{name}»?", "ps_saved": "Preset «{name}» saved", "ps_pick": "Pick a preset from the list first", "ps_recalled_prev": "Preset «{name}» on Preview", "ps_recalled_prog": "Preset «{name}» on air", "ps_full": "Full screen", "ps_half_l": "Left half", "ps_half_r": "Right half", "ps_q_tl": "Top-left quarter", "ps_q_tr": "Top-right quarter", "ps_q_bl": "Bottom-left quarter", "ps_q_br": "Bottom-right quarter", "ps_to_main": "Make it the background (main picture)", "ps_remove": "Remove", "ps_drop_here": "Drag an input here", "ps_full_err": "At most {n} layers per output", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
+    "big_ontop": "Always on top", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Drag with the left button: replaces · with the right one: goes in as a PiP · corner = resize (Shift: keeps the shape) · click the name: rename · ✓: goes into the presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (on air)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copy from Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Rename", "ps_delete": "Delete", "ps_name_q": "Preset name:", "ps_default": "Preset {n}", "ps_over_q": "Replace the preset «{name}»?", "ps_del_q": "Delete the preset «{name}»?", "ps_saved": "Preset «{name}» saved", "ps_pick": "Pick a preset from the list first", "ps_recalled_prev": "Preset «{name}» on Preview", "ps_recalled_prog": "Preset «{name}» on air", "ps_full": "Full screen", "ps_half_l": "Left half", "ps_half_r": "Right half", "ps_q_tl": "Top-left quarter", "ps_q_tr": "Top-right quarter", "ps_q_bl": "Bottom-left quarter", "ps_q_br": "Bottom-right quarter", "ps_to_main": "Make it the background (main picture)", "ps_remove": "Remove", "ps_drop_here": "Drag an input here", "ps_full_err": "At most {n} layers per output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "An output cannot go into itself", "ps_src_empty": "{name} has nothing on screen", "ps_out_name_q": "Output name:", "ps_save_list": "Save list…", "ps_load_list": "Import list…", "ps_none": "There are no presets to save", "ps_exported": "{n} presets saved in {f}", "ps_bad_file": "This file has no presets list", "ps_merge_q": "Add the {n} imported presets to the existing ones? (No = replace)", "ps_imported": "{n} presets imported", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
     "yt_sub_none": "(the video has none)", "yt_sub_auto": "Auto-translated", "st_yt_sub_fail": "YouTube: the subtitles could not be opened", "st_yt_sub_get": "YouTube: fetching the subtitles…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Opens YouTube in a window: pick a video and press «Import video».",
     "yt_browse_need": "«Browse YouTube» needs the pywebview library. Install it now?",
@@ -32702,7 +32702,8 @@ class App:
 
     # -- presets: create / overwrite / recall / take
     def _ps_snapshot(self, area):
-        return {str(o.num): self._ps_copy(self._ps_state(area, o)) for o in self.outs}
+        """The outputs ticked above their screens (the others are not part of the preset)."""
+        return {str(o.num): self._ps_copy(self._ps_state(area, o)) for o in self.outs if self._ps_incl(o)}
 
     def _ps_create(self, area):
         lst = self._ps_list()
@@ -32782,14 +32783,15 @@ class App:
 
     # -- the view
     def _ps_build(self):
+        """Presets view: lives INSIDE the main area's panes - [inputs | PROGRAM / PREVIEW] | [presets  or  the outputs' panels]
+        (the outputs' own panels, the same as in the other views: the right pane is swapped, the panels are not rebuilt)."""
         theme = THEMES[self.theme_name]
-        pb = self.ps_body = ttk.Frame(self._main_root)
-        bar = ttk.Frame(pb, padding=(8, 6, 8, 2))
+        pm = self.ps_main = ttk.Frame(self.hpane)
+        bar = ttk.Frame(pm, padding=(8, 6, 8, 2))
         bar.pack(fill="x")
         self._btn(bar, "btn_import", lambda: self._open_import_menu()).pack(side="left", padx=(0, 4))
         self.ps_view_btn = ttk.Button(bar, text="", takefocus=False, command=lambda: self._open_view_menu(self.ps_view_btn))
         self.ps_view_btn.pack(side="left", padx=(0, 4))
-        # (the same bar as the other views: audio, PiP, triggers, video-call, about, move items, outputs, engine)
         self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()).pack(side="left", padx=(0, 4))
         self._btn(bar, "btn_pip", self.open_pip_settings).pack(side="left", padx=(0, 4))
         self._btn(bar, "btn_triggers", self.open_triggers).pack(side="left", padx=(0, 4))
@@ -32799,63 +32801,47 @@ class App:
             mb = self._icon(bar, text, lambda d=d: (self.move_selected(d), self._ps_draw_src()), key, width=3)
             mb.configure(style="TButton")
             mb.pack(side="left", padx=(0, 4))
-        self.ps_engine_cb = self._tx(ttk.Checkbutton(bar, variable=self.engine_var, takefocus=False, command=self._engine_changed),
-                                     "opt_engine")
-        self._tip(self.ps_engine_cb, "tip_engine")
-        self.ps_engine_cb.pack(side="right", padx=(6, 0))
+        # the outputs' buttons (shown here while the right pane has the presets; the «Outputs» tab has its own)
+        bar2 = ttk.Frame(pm, padding=(8, 0, 8, 2))
+        bar2.pack(fill="x")
+        rb = self.ps_rbtns = ttk.Frame(bar2)
+        cb_ = self._tx(ttk.Checkbutton(rb, variable=self.engine_var, takefocus=False, command=self._engine_changed), "opt_engine")
+        self._tip(cb_, "tip_engine")
+        cb_.pack(side="right", padx=(6, 0))
         for key, cmd, st in (("btn_composite", self.open_composite, "Accent.TButton"), ("btn_multiview", self.open_multiview, "Accent.TButton"),
                              ("identify", self.identify, "Accent.TButton"), ("add_output", self.add_output, "Green.TButton")):
-            self._btn(bar, key, cmd, st).pack(side="right", padx=(4, 0))
-        ttk.Label(pb, text=self.t("ps_hint"), style="Hint.TLabel").pack(fill="x", padx=10)
-        body = ttk.Frame(pb)
-        body.pack(fill="both", expand=True)
-        # left: the inputs (thumbnails) to drag onto the screens
-        left = ttk.Frame(body, padding=(8, 4, 4, 8))
-        left.pack(side="left", fill="y")
-        ttk.Label(left, text=self.t("ps_inputs"), style="Header.TLabel").pack(anchor="w")
-        lf = ttk.Frame(left)
-        lf.pack(fill="both", expand=True)
-        self.ps_src = tk.Canvas(lf, width=px(196), bg=theme["TREE_BG"], highlightthickness=0)
-        ssb = ttk.Scrollbar(lf, orient="vertical", command=self.ps_src.yview, style="Vertical.TScrollbar")
-        self.ps_src.configure(yscrollcommand=ssb.set)
-        self.ps_src.pack(side="left", fill="both", expand=True)
-        ssb.pack(side="left", fill="y")
-        self.ps_src.bind("<ButtonPress-1>", self._ps_src_press)
-        self.ps_src.bind("<B1-Motion>", self._ps_src_motion)
-        self.ps_src.bind("<ButtonRelease-1>", self._ps_src_release)
-        self.ps_src.bind("<MouseWheel>", lambda e: self.ps_src.yview_scroll(-1 if e.delta > 0 else 1, "units"))
-        self.ps_src.bind("<Button-4>", lambda e: self.ps_src.yview_scroll(-1, "units"))
-        self.ps_src.bind("<Button-5>", lambda e: self.ps_src.yview_scroll(1, "units"))
-        self.ps_src.bind("<Configure>", lambda _e: self._ps_draw_src())
-        # right: the presets
-        right = ttk.Frame(body, padding=(4, 4, 8, 8))
-        right.pack(side="right", fill="y")
-        ttk.Label(right, text=self.t("ps_presets"), style="Header.TLabel").pack(anchor="w")
-        self.ps_lb = tk.Listbox(right, width=30, activestyle="none", exportselection=False, bg=theme["ENTRY_BG"], fg=theme["FG"],
-                                selectbackground=theme["ACCENT"], highlightthickness=1, highlightbackground=theme["LINE"], bd=0,
-                                font=(UI_FONT, 10))
-        self.ps_lb.pack(fill="both", expand=True, pady=(4, 6))
-        self.ps_lb.bind("<<ListboxSelect>>", lambda _e: setattr(self, "_ps_sel", (self.ps_lb.curselection() or [None])[0]))
-        self.ps_lb.bind("<Double-Button-1>", lambda _e: self._ps_recall(self.__dict__.get("_ps_sel") or 0, "prev"))
-        for key, fn in (("ps_new_prog", lambda: self._ps_create("prog")), ("ps_new_prev", lambda: self._ps_create("prev")),
-                        ("ps_over_prog", lambda: self._ps_overwrite("prog")), ("ps_over_prev", lambda: self._ps_overwrite("prev"))):
-            ttk.Button(right, text=self.t(key), takefocus=False, command=fn).pack(fill="x", pady=2)
-        ttk.Separator(right).pack(fill="x", pady=6)
-        row = ttk.Frame(right)
-        row.pack(fill="x")
-        ttk.Button(row, text=self.t("ps_to_prev"), takefocus=False,
-                   command=lambda: self._ps_recall(self.__dict__.get("_ps_sel") if self.__dict__.get("_ps_sel") is not None else -1, "prev")
-                   ).pack(side="left", fill="x", expand=True, padx=(0, 2))
-        ttk.Button(row, text=self.t("ps_to_prog"), takefocus=False,
-                   command=lambda: self._ps_recall(self.__dict__.get("_ps_sel") if self.__dict__.get("_ps_sel") is not None else -1, "prog")
-                   ).pack(side="left", fill="x", expand=True, padx=(2, 0))
-        row2 = ttk.Frame(right)
-        row2.pack(fill="x", pady=(4, 0))
-        ttk.Button(row2, text=self.t("ps_rename"), takefocus=False, command=self._ps_rename).pack(side="left", fill="x", expand=True, padx=(0, 2))
-        ttk.Button(row2, text=self.t("ps_delete"), takefocus=False, command=self._ps_delete).pack(side="left", fill="x", expand=True, padx=(2, 0))
-        # centre: PROGRAM (live) above PREVIEW (not on air), one simulated screen per output
-        mid = ttk.Frame(body, padding=(4, 4, 4, 8))
-        mid.pack(side="left", fill="both", expand=True)
+            self._btn(rb, key, cmd, st).pack(side="right", padx=(4, 0))
+        ttk.Label(bar2, text=self.t("ps_hint"), style="Hint.TLabel", wraplength=px(620), justify="left").pack(side="left", fill="x")
+        inner = ttk.PanedWindow(pm, orient="horizontal")             # [inputs / outputs] | screens: resizable
+        inner.pack(fill="both", expand=True)
+        self.ps_inner = inner
+        left = ttk.Frame(inner, padding=(8, 4, 4, 8))
+        inner.add(left, weight=0)
+        nb = self.ps_src_nb = ttk.Notebook(left)
+        nb.pack(fill="both", expand=True)
+        self.ps_srcs = {}
+        for kind, key in (("in", "ps_inputs"), ("out", "ps_outputs")):
+            f = ttk.Frame(nb)
+            nb.add(f, text=self.t(key))
+            cv = tk.Canvas(f, width=px(196), bg=theme["TREE_BG"], highlightthickness=0)
+            sb_ = ttk.Scrollbar(f, orient="vertical", command=cv.yview, style="Vertical.TScrollbar")
+            cv.configure(yscrollcommand=sb_.set)
+            cv.pack(side="left", fill="both", expand=True)
+            sb_.pack(side="left", fill="y")
+            for b in (1, 3):                                         # left button: replace · right button: as a PiP layer
+                cv.bind(f"<ButtonPress-{b}>", lambda e, k=kind, b=b: self._ps_src_press(k, e, b))
+                cv.bind(f"<B{b}-Motion>", lambda e, k=kind: self._ps_src_motion(k, e))
+                cv.bind(f"<ButtonRelease-{b}>", lambda e, k=kind: self._ps_src_release(k, e))
+            cv.bind("<MouseWheel>", lambda e, c=cv: c.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+            cv.bind("<Button-4>", lambda e, c=cv: c.yview_scroll(-1, "units"))
+            cv.bind("<Button-5>", lambda e, c=cv: c.yview_scroll(1, "units"))
+            cv.bind("<Configure>", lambda _e: self._ps_draw_src())
+            self.ps_srcs[kind] = cv
+        self.ps_src = self.ps_srcs["in"]
+        mid = ttk.Frame(inner, padding=(4, 4, 4, 8))
+        inner.add(mid, weight=1)
+        self.ps_vbar = ttk.Frame(mid)                                 # View All / Output 1 / Output 2 …
+        self.ps_vbar.pack(fill="x", pady=(0, 4))
         self.ps_areas = {}
         for area in ("prog", "prev"):
             hdr = tk.Frame(mid, bg="#b3261e" if area == "prog" else "#1f7a3a")
@@ -32867,7 +32853,7 @@ class App:
                            command=self._ps_take_all).pack(side="right", padx=4, pady=2)
                 ttk.Button(hdr, text=self.t("ps_copy_prog"), takefocus=False,
                            command=self._ps_prog_to_prev).pack(side="right", padx=4, pady=2)
-            cv = tk.Canvas(mid, bg=theme["BG"], highlightthickness=0, height=px(260))
+            cv = tk.Canvas(mid, bg=theme["BG"], highlightthickness=0, height=px(240))
             cv.pack(fill="both", expand=True)
             cv.bind("<Configure>", lambda _e, a=area: self._ps_draw(a))
             cv.bind("<ButtonPress-1>", lambda e, a=area: self._ps_press(a, e))
@@ -32876,6 +32862,123 @@ class App:
             cv.bind("<Button-3>", lambda e, a=area: self._ps_menu(a, e))
             cv.bind("<Delete>", lambda e, a=area: self._ps_del_sel(a))
             self.ps_areas[area] = {"cv": cv, "screens": [], "sel": None}
+        # right pane: presets (its own) - the «Outputs» tab swaps it for the outputs' panels
+        pr = self.ps_right = ttk.Frame(self.hpane, padding=(4, 4, 8, 8))
+        self._ps_tabstrip(pr, "presets").pack(fill="x", pady=(0, 4))
+        self.ps_lb = tk.Listbox(pr, width=30, activestyle="none", exportselection=False, bg=theme["ENTRY_BG"], fg=theme["FG"],
+                                selectbackground=theme["ACCENT"], highlightthickness=1, highlightbackground=theme["LINE"], bd=0,
+                                font=(UI_FONT, 10))
+        self.ps_lb.pack(fill="both", expand=True, pady=(0, 6))
+        self.ps_lb.bind("<<ListboxSelect>>", lambda _e: setattr(self, "_ps_sel", (self.ps_lb.curselection() or [None])[0]))
+        self.ps_lb.bind("<Double-Button-1>", lambda _e: self._ps_recall(self.__dict__.get("_ps_sel"), "prev"))
+        for key, fn in (("ps_new_prog", lambda: self._ps_create("prog")), ("ps_new_prev", lambda: self._ps_create("prev")),
+                        ("ps_over_prog", lambda: self._ps_overwrite("prog")), ("ps_over_prev", lambda: self._ps_overwrite("prev"))):
+            ttk.Button(pr, text=self.t(key), takefocus=False, command=fn).pack(fill="x", pady=2)
+        ttk.Separator(pr).pack(fill="x", pady=6)
+        rows = ((("ps_to_prev", lambda: self._ps_recall(self.__dict__.get("_ps_sel"), "prev")),
+                 ("ps_to_prog", lambda: self._ps_recall(self.__dict__.get("_ps_sel"), "prog"))),
+                (("ps_rename", self._ps_rename), ("ps_delete", self._ps_delete)),
+                (("ps_save_list", self._ps_export), ("ps_load_list", self._ps_import)))
+        for pair in rows:
+            row = ttk.Frame(pr)
+            row.pack(fill="x", pady=(0, 4))
+            for i, (key, fn) in enumerate(pair):
+                ttk.Button(row, text=self.t(key), takefocus=False, command=fn).pack(side="left", fill="x", expand=True,
+                                                                                   padx=(0, 2) if i == 0 else (2, 0))
+        # the same two tabs on top of the outputs' panel (only while this view is shown)
+        self.ps_out_strip = self._ps_tabstrip(self.out_panel, "outputs")
+
+    def _ps_tabstrip(self, parent, active):
+        """Two tab-like buttons «Presets» | «Outputs» (the right pane of the Presets view)."""
+        theme = THEMES[self.theme_name]
+        f = tk.Frame(parent, bg=theme["BG"])
+        for key, name in (("presets", "ps_presets"), ("outputs", "ps_outputs")):
+            on = key == active
+            tk.Label(f, text=self.t(name), bg=theme["ACCENT"] if on else theme["PANEL"], fg="white" if on else theme["FG"],
+                     font=(UI_FONT, 10, "bold" if on else "normal"), padx=14, pady=4, cursor="hand2").pack(side="left", padx=(0, 2))
+            if not on:
+                f.winfo_children()[-1].bind("<Button-1>", lambda _e, k=key: self._ps_right_tab(k))
+        return f
+
+    def _ps_right_tab(self, which):
+        """The right pane shows the presets or the outputs' own panels (swapped in the main area's panes, sash kept)."""
+        old = self.__dict__.get("_ps_rtab")
+        try:                                              # (the width the user gave the right pane is kept per tab)
+            if old and self.hpane.winfo_width() > 400 and len(self.hpane.panes()) == 2:
+                self.__dict__.setdefault("_ps_rw", {})[old] = self.hpane.winfo_width() - self.hpane.sashpos(0)
+        except tk.TclError:
+            pass
+        self._ps_rtab = which
+        hp = self.hpane
+        try:
+            pos = hp.sashpos(0)
+        except tk.TclError:
+            pos = None
+        panes = [str(p) for p in hp.panes()]
+        want, other = (self.ps_right, self.out_panel) if which == "presets" else (self.out_panel, self.ps_right)
+        if str(other) in panes:
+            hp.forget(other)
+        if str(want) not in [str(p) for p in hp.panes()]:
+            hp.add(want, weight=0)
+        if which == "outputs":
+            self.ps_out_strip.pack(side="top", fill="x", pady=(0, 6), before=self.out_panel.winfo_children()[0])
+            self.ps_rbtns.pack_forget()
+        else:
+            self.ps_out_strip.pack_forget()
+            self.ps_rbtns.pack(side="right")
+        try:                                              # presets: a column; outputs: their panels as wide as they need
+            W = self.hpane.winfo_width()
+            want_w = self._out_area_need() if which == "outputs" else px(340)
+            mem = self.__dict__.setdefault("_ps_rw", {}).get(which)
+            pos = W - (mem or want_w) if W > 400 else pos
+        except Exception:
+            pass
+        if pos is not None:
+            for ms in (0, 60, 200):
+                self.root.after(ms, lambda p_=pos: self._ps_sash(p_))
+
+    def _ps_sash(self, pos):
+        try:
+            self.root.update_idletasks()
+            self.hpane.sashpos(0, max(300, int(pos)))
+        except tk.TclError:
+            pass
+
+    def _ps_view_bar(self):
+        """View All / one button per output above PROGRAM: all the screens side by side, or one output's screen only."""
+        vb = self.__dict__.get("ps_vbar")
+        if vb is None:
+            return
+        sig = tuple((o.num, o.name) for o in self.outs) + (self.__dict__.get("_ps_only"),)
+        if sig == self.__dict__.get("_ps_vsig"):
+            return
+        self._ps_vsig = sig
+        for c in vb.winfo_children():
+            c.destroy()
+        only = self.__dict__.get("_ps_only")
+        if only is not None and not any(o.num == only for o in self.outs):
+            only = self._ps_only = None
+        ttk.Button(vb, text=self.t("ps_view_all"), takefocus=False, style="Accent.TButton" if only is None else "TButton",
+                   command=lambda: self._ps_set_only(None)).pack(side="left", padx=(0, 4))
+        for o in self.outs:
+            ttk.Button(vb, text=o.name, takefocus=False, style="Accent.TButton" if only == o.num else "TButton",
+                       command=lambda n=o.num: self._ps_set_only(n)).pack(side="left", padx=(0, 4))
+
+    def _ps_set_only(self, num):
+        self._ps_only = num
+        self._ps_vsig = None
+        self._ps_view_bar()
+        self._ps_draw_all()
+
+    def _ps_rename_out(self, o):
+        name = simpledialog.askstring(self.t("ps_title"), self.t("ps_out_name_q"), initialvalue=o.name, parent=self.root)
+        if name and name.strip() and o in self.outs:
+            o.name_var.set(name.strip())
+            self._commit_output_name(o)
+            self._ps_vsig = None
+            self._ps_view_bar()
+            self._ps_draw_all()
+            self._ps_draw_src()
 
     def _ps_prog_to_prev(self):
         for o in self.outs:
@@ -32883,20 +32986,32 @@ class App:
         self._ps_draw("prev")
 
     def _ps_enter(self):
-        if self.__dict__.get("ps_body") is None:
+        if self.__dict__.get("ps_main") is None:
             self._ps_build()
         try:
             self.ps_view_btn.configure(text=self.t("btn_view") + ": " + self.t("view_presets") + " ▾")
         except tk.TclError:
             pass
-        if not self.ps_body.winfo_manager():
-            if self._main_body.winfo_manager():
-                self.ps_body.pack(side="top", fill="both", expand=True, after=self._main_body)
-                self._main_body.pack_forget()
+        if not self._main_body.winfo_manager():
+            self._main_body.pack(side="top", fill="both", expand=True)
+        hp = self.hpane
+        try:
+            self._ps_saved_sash = hp.sashpos(0)
+        except tk.TclError:
+            self._ps_saved_sash = None
+        panes = [str(p) for p in hp.panes()]
+        left = self.vpane.master
+        if str(left) in panes:
+            hp.forget(left)
+        if str(self.ps_main) not in [str(p) for p in hp.panes()]:
+            if hp.panes():
+                hp.insert(0, self.ps_main, weight=1)
             else:
-                self.ps_body.pack(side="top", fill="both", expand=True)
+                hp.add(self.ps_main, weight=1)
+        self._ps_right_tab(self.__dict__.get("_ps_rtab") or "presets")
         self._ps_fill_list()
         self.root.update_idletasks()
+        self._ps_view_bar()
         self._ps_draw_all()
         self._ps_draw_src()
         if not self.__dict__.get("_ps_loop"):
@@ -32904,12 +33019,22 @@ class App:
             self._ps_tick()
 
     def _ps_leave(self):
-        if not self._main_body.winfo_manager():
-            if self.ps_body.winfo_manager():
-                self._main_body.pack(side="top", fill="both", expand=True, after=self.ps_body)
+        hp = self.hpane
+        for w in (self.ps_main, self.ps_right):
+            if str(w) in [str(p) for p in hp.panes()]:
+                hp.forget(w)
+        left = self.vpane.master
+        if str(left) not in [str(p) for p in hp.panes()]:
+            if hp.panes():
+                hp.insert(0, left, weight=1)
             else:
-                self._main_body.pack(side="top", fill="both", expand=True)
-        self.ps_body.pack_forget()
+                hp.add(left, weight=1)
+        if str(self.out_panel) not in [str(p) for p in hp.panes()]:
+            hp.add(self.out_panel, weight=0)
+        self.ps_out_strip.pack_forget()
+        pos = self.__dict__.get("_ps_saved_sash")
+        if pos:
+            self.root.after_idle(lambda: self._ps_sash(pos))
 
     def _ps_tick(self):
         """PROGRAM follows the outputs (changed elsewhere: list, shortcuts, triggers…): redrawn when it changes."""
@@ -32920,10 +33045,9 @@ class App:
                len(self.items))
         if sig != self.__dict__.get("_ps_sig") and not self.__dict__.get("_ps_drag"):
             self._ps_sig = sig
-            self._ps_draw("prog")
-            if len(self.items) != self.__dict__.get("_ps_nitems"):
-                self._ps_nitems = len(self.items)
-                self._ps_draw_src()
+            self._ps_view_bar()
+            self._ps_draw_all()
+            self._ps_draw_src()
         self.root.after(400, self._ps_tick)
 
     def _ps_fill_list(self):
@@ -32932,7 +33056,8 @@ class App:
             return
         lb.delete(0, "end")
         for k, p in enumerate(self._ps_list()):
-            lb.insert("end", f"{k + 1}.  {p['name']}")
+            outs = ", ".join(sorted((p.get("outs") or {}).keys(), key=lambda x: int(x) if str(x).isdigit() else 0))
+            lb.insert("end", f"{k + 1}.  {p['name']}   [{outs}]")
         k = self.__dict__.get("_ps_sel")
         if k is not None and 0 <= k < lb.size():
             lb.selection_set(k)
@@ -32943,43 +33068,53 @@ class App:
         self._ps_draw("prev")
 
     def _ps_draw_src(self):
-        cv = self.__dict__.get("ps_src")
-        if cv is None:
+        srcs = self.__dict__.get("ps_srcs")
+        if not srcs:
             return
         theme = THEMES[self.theme_name]
-        cv.delete("all")
-        W = max(60, cv.winfo_width())
-        tw = W - 16
-        th = int(tw * 9 / 16)
-        y = 6
-        self._ps_src_rows = []
-        keep = []
-        for it in self.items:
-            if it.get("is_group"):
-                continue
-            ph = self._thumb_photo(it, tw, th)
-            keep.append(ph)
-            cv.create_rectangle(7, y - 1, 9 + tw, y + th + 1, outline=theme["LINE"])
-            if ph is not None:
-                cv.create_image(8, y, image=ph, anchor="nw")
-            name = it.get("name") or os.path.basename(str(it.get("path") or ""))
-            cv.create_rectangle(8, y + th - 16, 8 + tw, y + th, fill="#000000", stipple="gray50", outline="")
-            cv.create_text(12, y + th - 8, text=name[:30], anchor="w", fill="white", font=(UI_FONT, 8))
-            self._ps_src_rows.append((y, y + th, it["id"]))
-            y += th + 8
-        cv._keep = keep
-        cv.configure(scrollregion=(0, 0, W, y))
+        self._ps_src_rows = {"in": [], "out": []}
+        for kind, cv in srcs.items():
+            cv.delete("all")
+            W = max(60, cv.winfo_width())
+            tw = W - 16
+            th = int(tw * 9 / 16)
+            y = 6
+            keep = []
+            if kind == "in":
+                rows = [(it["id"], it, it.get("name") or os.path.basename(str(it.get("path") or "")), theme["LINE"])
+                        for it in self.items if not it.get("is_group")]
+            else:
+                rows = [(o.num, self._cur_item(o) if o.m is not None else None, f"{o.num}  {o.name}", self._out_color(o))
+                        for o in self.outs]
+            for key, it, name, col in rows:
+                cv.create_rectangle(6, y - 2, 10 + tw, y + th + 2, outline=col, width=2 if kind == "out" else 1)
+                ph = self._thumb_photo(it, tw, th) if it is not None else None
+                if ph is not None:
+                    keep.append(ph)
+                    cv.create_image(8, y, image=ph, anchor="nw")
+                else:
+                    cv.create_rectangle(8, y, 8 + tw, y + th, fill="#000000", outline="")
+                cv.create_rectangle(8, y + th - 16, 8 + tw, y + th, fill="#000000", stipple="gray50", outline="")
+                cv.create_text(12, y + th - 8, text=str(name)[:30], anchor="w", fill="white", font=(UI_FONT, 8, "bold" if kind == "out" else "normal"))
+                self._ps_src_rows[kind].append((y, y + th, key))
+                y += th + 8
+            cv._keep = keep
+            cv.configure(scrollregion=(0, 0, W, y))
+
+    def _ps_incl(self, o):
+        return bool(self.__dict__.setdefault("ps_incl", {}).get(o.num, True))
 
     def _ps_screens(self, area):
-        """Layout of the simulated screens of `area`: [(out, x0, y0, w, h)] side by side, each with its output's aspect."""
+        """Layout of the simulated screens of `area`: [(out, x0, y0, w, h)] side by side (or one: View Output N)."""
         ent = self.ps_areas[area]
         cv = ent["cv"]
         W, H = max(100, cv.winfo_width()), max(60, cv.winfo_height())
-        outs = list(self.outs)
+        only = self.__dict__.get("_ps_only")
+        outs = [o for o in self.outs if only is None or o.num == only] or list(self.outs)
         if not outs:
             ent["screens"] = []
             return []
-        gap, top = 12, 22
+        gap, top = 12, 24
         asp = [self._ps_aspect(o) for o in outs]
         avail_w = W - gap * (len(outs) + 1)
         sh = min(H - top - 8, avail_w / max(0.1, sum(asp)))
@@ -33001,6 +33136,7 @@ class App:
         theme = THEMES[self.theme_name]
         cv.delete("all")
         keep = []
+        ent["heads"] = []
         screens = self._ps_screens(area)
         if not screens:
             cv.create_text(20, 30, text=self.t("pp_no_outputs"), anchor="w", fill=theme["MUTED"], font=(UI_FONT, 10))
@@ -33008,7 +33144,14 @@ class App:
         drag = self.__dict__.get("_ps_drag")
         for o, x0, y0, sw, sh in screens:
             col = self._out_color(o)
-            cv.create_text(x0, y0 - 11, text=f"{o.num}  {o.name}", anchor="w", fill=col, font=(UI_FONT, 9, "bold"))
+            on = self._ps_incl(o)                                   # the checkbox: this output goes into the presets
+            bx, by = x0, y0 - 19
+            cv.create_rectangle(bx, by, bx + 13, by + 13, outline=col, width=2, fill=col if on else "")
+            if on:
+                cv.create_text(bx + 7, by + 7, text="✓", fill="white", font=(UI_FONT, 8, "bold"))
+            tid = cv.create_text(bx + 20, by + 7, text=f"{o.num}  {o.name}  ✎", anchor="w", fill=col, font=(UI_FONT, 9, "bold"))
+            tb = cv.bbox(tid) or (bx + 20, by, bx + 120, by + 14)
+            ent["heads"].append((o, (bx - 2, by - 2, bx + 15, by + 15), tb))
             cv.create_rectangle(x0 - 1, y0 - 1, x0 + sw + 1, y0 + sh + 1, outline=col, width=2)
             cv.create_rectangle(x0, y0, x0 + sw, y0 + sh, fill="#000000", outline="")
             st = self._ps_state(area, o)
@@ -33018,11 +33161,12 @@ class App:
             for i, l_ in enumerate(st.get("layers") or []):
                 parts.append(("layer", i, l_["item"], tuple(l_["rect"])))
             for kind, i, iid, r in parts:
-                if drag and drag.get("area") == area and drag.get("out") is o and drag.get("idx") == i and kind == "layer":
+                moving = drag and drag.get("area") == area and drag.get("out") is o and drag.get("idx") == i and kind == "layer"
+                if moving:
                     r = drag["rect"]
                 it = self._ps_item(iid)
                 rx, ry, rw, rh = x0 + r[0] * sw, y0 + r[1] * sh, max(4, r[2] * sw), max(4, r[3] * sh)
-                if it is not None and not (drag and drag.get("area") == area and drag.get("out") is o and drag.get("idx") == i):
+                if it is not None and not moving:
                     ph = self._thumb_photo(it, max(8, int(rw)), max(8, int(rh)))
                     if ph is not None:
                         keep.append(ph)
@@ -33038,6 +33182,9 @@ class App:
                     cv.create_text(rx + rw / 2, ry + rh / 2, text="?", fill=theme["MUTED"])
             if not parts:
                 cv.create_text(x0 + sw / 2, y0 + sh / 2, text=self.t("ps_drop_here"), fill=theme["MUTED"], font=(UI_FONT, 9))
+            hl = self.__dict__.get("_ps_hover")
+            if hl and hl[0] == area and hl[1] is o:
+                cv.create_rectangle(x0 + 2, y0 + 2, x0 + sw - 2, y0 + sh - 2, outline=theme["ACCENT"], width=3, dash=(6, 3))
         cv._keep = keep
 
     # -- mouse on the screens
@@ -33060,6 +33207,15 @@ class App:
     def _ps_press(self, area, e):
         ent = self.ps_areas[area]
         ent["cv"].focus_set()
+        for o, cb, tb in ent.get("heads") or []:                 # the checkbox / the name above a screen
+            if cb[0] <= e.x <= cb[2] and cb[1] <= e.y <= cb[3]:
+                inc = self.__dict__.setdefault("ps_incl", {})
+                inc[o.num] = not self._ps_incl(o)
+                self._ps_draw_all()
+                return
+            if tb[0] <= e.x <= tb[2] and tb[1] <= e.y <= tb[3]:
+                self._ps_rename_out(o)
+                return
         h = self._ps_hit(area, e.x, e.y)
         if h is None:
             ent["sel"] = None
@@ -33181,50 +33337,78 @@ class App:
         finally:
             m.grab_release()
 
-    # -- dragging an input from the left onto a screen
-    def _ps_src_press(self, e):
-        y = self.ps_src.canvasy(e.y)
-        hit = next((iid for y0, y1, iid in self.__dict__.get("_ps_src_rows", []) if y0 <= y <= y1), None)
-        self._ps_srcdrag = {"iid": hit, "moved": False} if hit else None
+    # -- dragging an input (or an output) from the left onto a screen: LEFT button replaces, RIGHT button adds a PiP layer
+    def _ps_src_press(self, kind, e, button=1):
+        cv = self.ps_srcs[kind]
+        y = cv.canvasy(e.y)
+        hit = next((key for y0, y1, key in (self.__dict__.get("_ps_src_rows") or {}).get(kind, []) if y0 <= y <= y1), None)
+        self._ps_srcdrag = {"kind": kind, "key": hit, "moved": False, "button": button} if hit is not None else None
 
-    def _ps_src_motion(self, e):
+    def _ps_src_motion(self, kind, e):
         d = self.__dict__.get("_ps_srcdrag")
-        if d:
-            d["moved"] = True
-            try:
-                self.root.configure(cursor="plus")
-            except tk.TclError:
-                pass
+        if not d:
+            return
+        d["moved"] = True
+        try:
+            self.root.configure(cursor="plus" if d["button"] == 3 else "hand2")
+        except tk.TclError:
+            pass
+        hov = None
+        w = self.root.winfo_containing(e.x_root, e.y_root)
+        for area, ent in (self.__dict__.get("ps_areas") or {}).items():
+            if w is ent["cv"]:
+                h = self._ps_hit(area, e.x_root - w.winfo_rootx(), e.y_root - w.winfo_rooty())
+                if h is not None:
+                    hov = (area, h[0])
+        if hov != self.__dict__.get("_ps_hover"):
+            old = self.__dict__.get("_ps_hover")
+            self._ps_hover = hov
+            for a in {x[0] for x in (old, hov) if x}:
+                self._ps_draw(a)
 
-    def _ps_src_release(self, e):
+    def _ps_src_release(self, kind, e):
         d, self._ps_srcdrag = self.__dict__.get("_ps_srcdrag"), None
+        hov, self._ps_hover = self.__dict__.get("_ps_hover"), None
         try:
             self.root.configure(cursor="")
         except tk.TclError:
             pass
+        if hov:
+            self._ps_draw(hov[0])
         if not d or not d["moved"]:
             return
         w = self.root.winfo_containing(e.x_root, e.y_root)
         for area, ent in (self.__dict__.get("ps_areas") or {}).items():
             cv = ent["cv"]
             if w is cv:
-                x, y = e.x_root - cv.winfo_rootx(), e.y_root - cv.winfo_rooty()
-                self._ps_drop(area, d["iid"], x, y)
+                self._ps_drop(area, d, e.x_root - cv.winfo_rootx(), e.y_root - cv.winfo_rooty())
                 return
 
-    def _ps_drop(self, area, iid, x, y):
-        """An input dropped on a screen: an empty screen -> its main (full) picture; else a new layer where it was dropped."""
+    def _ps_drop(self, area, d, x, y):
+        """Dropped on a screen. An INPUT: left button = replaces what is under the mouse (a layer keeps its place and size; else
+        the screen's main picture); right button = a new PiP layer there. An OUTPUT: what that output shows (its PROGRAM / its
+        PREVIEW in the same area): left = replaces the whole screen, right = its main picture as a PiP layer. Never onto itself."""
         h = self._ps_hit(area, x, y)
         if h is None:
             return
-        o, _i, _r, _c, (x0, y0, sw, sh) = h
-        st = self._ps_state(area, o)
-        if not st.get("main"):
-            if area == "prev":
-                self._ps_prev_state(o)["main"] = iid
-            else:
-                self._ps_prog_main(o, iid)
+        o, i, _r, _c, (x0, y0, sw, sh) = h
+        src_state = None
+        if d["kind"] == "out":
+            so = next((x_ for x_ in self.outs if x_.num == d["key"]), None)
+            if so is None:
+                return
+            if so is o:
+                self.status_t("ps_self", THEMES[self.theme_name]["RED"])
+                return
+            src_state = self._ps_copy(self._ps_state(area, so))
+            iid = src_state.get("main") or next((l_["item"] for l_ in src_state["layers"]), None)
+            if iid is None:
+                self.status_t("ps_src_empty", THEMES[self.theme_name]["RED"], name=so.name)
+                return
         else:
+            iid = d["key"]
+        st = self._ps_state(area, o)
+        if d["button"] == 3:                                        # a PiP layer at the mouse
             if len(st.get("layers") or []) >= self.PS_MAX_LAYERS:
                 self.status_t("ps_full_err", THEMES[self.theme_name]["RED"], n=self.PS_MAX_LAYERS)
                 return
@@ -33235,7 +33419,94 @@ class App:
                 self._ps_prev_state(o)["layers"].append({"item": iid, "rect": rect})
             else:
                 self._ps_prog_layer_add(o, iid, rect)
-        self.root.after(200 if area == "prog" else 0, lambda: self._ps_draw(area))
+        elif src_state is not None:                                 # an output onto another: the whole screen as that one
+            if area == "prev":
+                self.__dict__.setdefault("ps_prev", {})[o.num] = src_state
+            else:
+                self._ps_take(o, src_state)
+        elif i is not None and i >= 0:                              # onto a layer: that layer's input changes, same place / size
+            if area == "prev":
+                self._ps_prev_state(o)["layers"][i]["item"] = iid
+            else:
+                lay = self._ps_prog_state(o)["layers"]
+                if 0 <= i < len(lay):
+                    it = self._ps_item(iid)
+                    if it is not None:
+                        self._ps_cfg_rect(o, lay[i]["n"], lay[i]["rect"])
+                        self._pip_play(o, it, lay[i]["n"])
+        else:                                                       # the main picture
+            if area == "prev":
+                self._ps_prev_state(o)["main"] = iid
+            else:
+                self._ps_prog_main(o, iid)
+        self.root.after(250 if area == "prog" else 0, lambda: self._ps_draw(area))
+
+    # -- presets list to / from a file
+    def _ps_export(self):
+        if not self._ps_list():
+            self.status_t("ps_none", THEMES[self.theme_name]["RED"])
+            return
+        path = filedialog.asksaveasfilename(parent=self.root, title=self.t("ps_save_list"), defaultextension=".mmppresets",
+                                            filetypes=[(self.t("ps_title"), "*.mmppresets"), ("JSON", "*.json")])
+        if not path:
+            return
+        refs = {k + 1: {"path": it.get("path") or "", "name": it.get("name") or ""} for k, it in enumerate(self.items)}
+        data = {"app": APP_ID, "kind": "presets", "presets": self._ps_data(), "items": {str(k): v for k, v in refs.items()}}
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=1)
+            self.status_t("ps_exported", n=len(self._ps_list()), f=os.path.basename(path))
+        except OSError as exc:
+            messagebox.showerror(self.t("ps_title"), str(exc), parent=self.root)
+
+    def _ps_import(self):
+        path = filedialog.askopenfilename(parent=self.root, title=self.t("ps_load_list"),
+                                          filetypes=[(self.t("ps_title"), "*.mmppresets *.json"), ("*", "*")])
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(self.t("ps_title"), str(exc), parent=self.root)
+            return
+        raw = data.get("presets") if isinstance(data, dict) else None
+        if not isinstance(raw, list):
+            messagebox.showerror(self.t("ps_title"), self.t("ps_bad_file"), parent=self.root)
+            return
+        refs = data.get("items") if isinstance(data.get("items"), dict) else {}
+        # the file's items are found in THIS list by path, then by name, then by position
+        by_path = {}
+        by_name = {}
+        for it in self.items:
+            by_path.setdefault(str(it.get("path") or ""), it)
+            by_name.setdefault(str(it.get("name") or ""), it)
+        new = list(self.items)
+
+        def remap(v):
+            r = refs.get(str(v)) if isinstance(v, int) else None
+            it = None
+            if isinstance(r, dict):
+                it = by_path.get(str(r.get("path") or "")) if r.get("path") else None
+                it = it or (by_name.get(str(r.get("name") or "")) if r.get("name") else None)
+            if it is None and isinstance(v, int) and 1 <= v <= len(new):
+                it = new[v - 1]
+            return (new.index(it) + 1) if it is not None else None
+        for p in raw:
+            for st in (p.get("outs") or {}).values() if isinstance(p, dict) else ():
+                if isinstance(st, dict):
+                    st["main"] = remap(st.get("main"))
+                    for l_ in st.get("layers") or []:
+                        if isinstance(l_, dict):
+                            l_["item"] = remap(l_.get("item"))
+        keep = list(self._ps_list())
+        self._ps_load(raw, new)
+        added = list(self._ps_list())
+        if keep and messagebox.askyesno(self.t("ps_title"), self.t("ps_merge_q", n=len(added)), parent=self.root):
+            self._ps_list()[:] = keep + added
+        self._ps_fill_list()
+        self.status_t("ps_imported", n=len(added))
+
 
     # ---------------------------------------------------------------- «Preview/Program» view (vMix-like)
     def _pp_build(self):
@@ -51594,7 +51865,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.201", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.202", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -56695,6 +56966,8 @@ class App:
             pass
 
     def _save_panes(self):
+        if self.__dict__.get("view_mode") == "presets":
+            return                                       # (the Presets view uses the same panes for other things)
         try:
             lay = {"h": int(self.hpane.sashpos(0)), "v": int(self.vpane.sashpos(0)),
                    "W": int(self.root.winfo_width()), "H": int(self.root.winfo_height())}

@@ -6,7 +6,7 @@
 
 A media player for Windows, macOS and Linux built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
 
-Current version: **Beta V0.16** (each release also shows its internal build number, e.g. build v5.38.213).
+Current version: **Beta V0.16** (each release also shows its internal build number, e.g. build v5.38.214).
 
 The interface is available in Portuguese and English (switch live, remembered between sessions).
 
@@ -89,7 +89,7 @@ Created by Tiago Ventura.
 
 Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
 
-Versão atual: **Beta V0.16** (cada release indica também o número de build interno, p. ex. build v5.38.213).
+Versão atual: **Beta V0.16** (cada release indica também o número de build interno, p. ex. build v5.38.214).
 
 A interface está disponível em português e inglês (muda-se em qualquer momento e fica guardada entre sessões).
 

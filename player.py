@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.213)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.214)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.213":
+            if fh.read().strip() == "v5.38.214":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.213")
+                fh.write("v5.38.214")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.213")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.214")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.213\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.214\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.213\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.214\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.213 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.214 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -10224,6 +10224,2011 @@ class IsfSource(MFCaptureSource):
             return "?"
 
 
+# ==== Countdown scenes: the 24 looks of the Countdown Arena plugin (Resolume FFGL, github.com/tiagoventura7/CountdownArena) ====
+# The plugin's own GLSL shaders, palettes and layout, drawn by OpenGL (core profile) on a thread of their own and served to the
+# players of the countdown like a camera. The «classic» theme stays the ASS drawing (cd_ass).
+# ---- the plugin's shaders (GLSL 4.10 core), as they are in CountdownArena/src/Shaders.h ----
+CDA_FULLSCREEN_VS = r"""#version 410 core
+out vec2 vUV;
+void main()
+{
+	vec2 p = vec2( float( ( gl_VertexID << 1 ) & 2 ), float( gl_VertexID & 2 ) );
+	vUV = p;
+	gl_Position = vec4( p * 2.0 - 1.0, 0.0, 1.0 );
+}
+"""
+
+CDA_TEXT_VS = r"""#version 410 core
+layout( location = 0 ) in vec4 aPosLocal;// xy: pixels, zw: cell-local em
+layout( location = 1 ) in vec4 aCell;    // cell box in em (x0, y0, x1, y1)
+layout( location = 2 ) in vec4 aPlaneA;  // previous glyph: plane bounds (em)
+layout( location = 3 ) in vec4 aUvA;     //                 atlas rect
+layout( location = 4 ) in vec4 aPlaneB;  // current glyph
+layout( location = 5 ) in vec4 aUvB;
+layout( location = 6 ) in vec4 aMisc;    // progress, transition, alpha, seed
+layout( location = 7 ) in vec4 aMisc2;   // card, brightness, 0, 0
+uniform vec2 uViewport;
+out vec2 vLocal;
+flat out vec4 vCell, vPlaneA, vUvA, vPlaneB, vUvB, vMisc, vMisc2;
+void main()
+{
+	gl_Position = vec4( aPosLocal.xy / uViewport * 2.0 - 1.0, 0.0, 1.0 );
+	vLocal = aPosLocal.zw;
+	vCell = aCell; vPlaneA = aPlaneA; vUvA = aUvA; vPlaneB = aPlaneB; vUvB = aUvB; vMisc = aMisc; vMisc2 = aMisc2;
+}
+"""
+
+CDA_TEXT_FS = r"""#version 410 core
+uniform sampler2D uAtlas;
+uniform int uStyle;
+uniform int uImage;      // 1: the quad is an RGBA image (logo), uv in vUvB
+uniform vec3 uColA, uColB, uColC;
+uniform float uTime;
+uniform float uSpreadEm;
+in vec2 vLocal;
+flat in vec4 vCell, vPlaneA, vUvA, vPlaneB, vUvB, vMisc, vMisc2;
+out vec4 fragColor;
+
+const float PI = 3.14159265;
+float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float noise( vec2 p )
+{
+	vec2 i = floor( p ), f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( hash( i ), hash( i + vec2( 1, 0 ) ), f.x ), mix( hash( i + vec2( 0, 1 ) ), hash( i + vec2( 1, 1 ) ), f.x ), f.y );
+}
+
+vec2 cellMin, cellSize;
+float emPerPx;
+
+float sdfAt( vec4 plane, vec4 uvr, vec2 p )
+{
+	vec2 sz = plane.zw - plane.xy;
+	if( sz.x <= 0.0 || sz.y <= 0.0 ) return 0.0;
+	vec2 q = ( p - plane.xy ) / sz;
+	if( q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 ) return 0.0;
+	return texture( uAtlas, mix( uvr.xy, uvr.zw, q ) ).r;
+}
+
+// Premultiplied colour of the number style for an SDF value s at normalised cell position n.
+vec4 shade( float s, vec2 n )
+{
+	float d  = ( s - 0.5 ) * 2.0 * uSpreadEm;// em, > 0 inside
+	float aw = max( emPerPx * 0.75, 1e-4 );
+	float fill = smoothstep( -aw, aw, d );
+	vec3 c = uColA;
+	float a = fill;
+	if( uStyle == 0 )// solid
+	{
+		c = mix( uColB, uColA, smoothstep( -0.1, 0.9, n.y ) );
+		c = mix( c, uColA, 0.5 );
+	}
+	else if( uStyle == 1 )// neon tube: bright core along the stroke, faint fill
+	{
+		float th   = 0.04;
+		float tube = 1.0 - smoothstep( th - aw, th + aw, abs( d - th ) );
+		float core = 1.0 - smoothstep( 0.0, th * 0.9, abs( d - th ) );
+		c = mix( uColA, vec3( 1.0 ), core * core * 0.8 );
+		a = max( tube, fill * 0.12 );
+		c = mix( uColA * 0.5, c, tube );
+	}
+	else if( uStyle == 2 || uStyle == 4 )// liquid metal / gold
+	{
+		float y = n.y + 0.05 * sin( n.x * 5.0 + uTime * 1.3 );
+		vec3 hi = uStyle == 2 ? vec3( 1.0 ) : vec3( 1.0, 0.96, 0.8 );
+		vec3 lo = uStyle == 2 ? uColB * 0.25 : uColB * 0.45;
+		vec3 top = mix( uColA * 0.75, hi, smoothstep( 0.5, 1.05, y ) );
+		vec3 bot = mix( lo, uColA, smoothstep( 0.0, 0.48, y ) );
+		c = y > 0.5 ? top : bot;
+		float bevel = smoothstep( 0.05, 0.0, d ) * step( 0.0, d );
+		c = mix( c, hi, bevel * 0.55 );
+		float sx = n.x * 0.8 + n.y * 0.5 - ( fract( uTime * 0.18 ) * 3.6 - 1.2 );
+		c += hi * exp( -sx * sx * 40.0 ) * 0.7;
+		if( uStyle == 4 )
+		{
+			vec2 g = floor( n * 18.0 );
+			float tw = hash( g + floor( uTime * 2.0 ) );
+			float sp = step( 0.985, tw ) * ( 1.0 - length( fract( n * 18.0 ) - 0.5 ) * 2.5 );
+			c += vec3( 1.0, 0.95, 0.8 ) * max( sp, 0.0 ) * 1.5;
+		}
+	}
+	else if( uStyle == 3 )// outline
+	{
+		float th = 0.028;
+		float band = 1.0 - smoothstep( th - aw, th + aw, abs( d ) );
+		c = mix( uColA, uColC, n.x );
+		a = max( band, fill * 0.08 );
+	}
+	else if( uStyle == 5 )// glass
+	{
+		float rim = 1.0 - smoothstep( 0.0, 0.05, abs( d - 0.02 ) );
+		float hl  = smoothstep( 0.55, 0.75, n.y ) * 0.35;
+		c = mix( uColA, vec3( 1.0 ), max( rim * 0.7, hl ) );
+		a = fill * 0.35 + rim * fill * 0.65;
+		a = max( a, rim * 0.6 );
+	}
+	else if( uStyle == 6 || uStyle == 7 )// split-flap / LED: flat colour
+	{
+		c = uColA;
+	}
+	else if( uStyle == 8 )// gradient (synthwave chrome)
+	{
+		float y = n.y;
+		vec3 top = mix( uColA, vec3( 1.0 ), smoothstep( 0.55, 1.0, y ) * 0.6 );
+		vec3 bot = mix( uColB, uColA, smoothstep( 0.0, 0.5, y ) );
+		c = y > 0.5 ? top : bot;
+		float edge = 1.0 - smoothstep( 0.0, 0.03, abs( d - 0.012 ) );
+		c = mix( c, uColC, edge * 0.8 );
+	}
+	else if( uStyle == 9 )// candy cane: diagonal stripes with a glossy highlight
+	{
+		float st = smoothstep( 0.46, 0.54, fract( ( n.x * 0.55 + n.y ) * 3.0 - uTime * 0.12 ) );
+		c = mix( uColA, vec3( 1.0, 0.97, 0.94 ), st );
+		float rim = smoothstep( 0.04, 0.0, d ) * step( 0.0, d );
+		c = mix( c, uColA * 0.45, rim * 0.6 );
+		c += vec3( 1.0 ) * exp( -pow( ( n.y - 0.8 ) * 7.0, 2.0 ) ) * 0.22 * smoothstep( 0.0, 0.05, d );
+	}
+	return vec4( c * a, a );
+}
+
+vec4 glyphA( vec2 n ) { vec2 p = cellMin + n * cellSize; return shade( sdfAt( vPlaneA, vUvA, p ), n ); }
+vec4 glyphB( vec2 n ) { vec2 p = cellMin + n * cellSize; return shade( sdfAt( vPlaneB, vUvB, p ), n ); }
+
+// Split-flap card with the glyph printed on it.
+vec4 card( int which, vec2 n )
+{
+	if( n.x < 0.0 || n.y < 0.0 || n.x > 1.0 || n.y > 1.0 ) return vec4( 0.0 );
+	vec2 q = abs( n - 0.5 ) * cellSize;
+	vec2 hs = cellSize * 0.5;
+	float r = min( hs.x, hs.y ) * 0.12;
+	float dd = length( max( q - hs + r, 0.0 ) ) - r;
+	float mask = 1.0 - smoothstep( -emPerPx, emPerPx, dd );
+	vec3 base = mix( vec3( 0.09, 0.09, 0.1 ), vec3( 0.17, 0.17, 0.19 ), n.y );
+	base *= n.y > 0.5 ? 1.0 : 0.85;
+	vec4 g = which == 0 ? glyphA( n ) : glyphB( n );
+	vec3 col = base * ( 1.0 - g.a ) + g.rgb;
+	float line = 1.0 - smoothstep( 0.0, emPerPx * 1.5 + 0.004, abs( n.y - 0.5 ) * cellSize.y - 0.004 );
+	col *= 1.0 - line * 0.85;
+	return vec4( col, 1.0 ) * mask;
+}
+
+vec4 flip( vec2 n, float t, bool cards )
+{
+	// Top half: the new digit is revealed behind a flap carrying the old top half,
+	// which folds down; then the new bottom half folds down over the old one.
+	float sc;
+	if( n.y >= 0.5 )
+	{
+		if( t < 0.5 )
+		{
+			sc = cos( t * PI );
+			if( n.y <= 0.5 + 0.5 * sc )
+			{
+				vec2 src = vec2( n.x, 0.5 + ( n.y - 0.5 ) / max( sc, 1e-3 ) );
+				vec4 c = cards ? card( 0, src ) : glyphA( src );
+				c.rgb *= 0.55 + 0.45 * sc;
+				return c;
+			}
+		}
+		return cards ? card( 1, n ) : glyphB( n );
+	}
+	if( t >= 0.5 )
+	{
+		sc = -cos( t * PI );
+		if( n.y >= 0.5 - 0.5 * sc )
+		{
+			vec2 src = vec2( n.x, 0.5 - ( 0.5 - n.y ) / max( sc, 1e-3 ) );
+			vec4 c = cards ? card( 1, src ) : glyphB( src );
+			c.rgb *= 0.55 + 0.45 * sc;
+			return c;
+		}
+	}
+	return cards ? card( 0, n ) : glyphA( n );
+}
+
+void main()
+{
+	float alpha = vMisc.z;
+	cellMin  = vCell.xy;
+	cellSize = max( vCell.zw - vCell.xy, vec2( 1e-4 ) );
+	vec2 n   = ( vLocal - cellMin ) / cellSize;
+	emPerPx  = length( fwidth( vLocal ) ) * 0.7071;
+
+	if( uImage == 1 )
+	{
+		if( n.x < 0.0 || n.y < 0.0 || n.x > 1.0 || n.y > 1.0 ) discard;
+		vec4 t = texture( uAtlas, mix( vUvB.xy, vUvB.zw, n ) );
+		fragColor = vec4( t.rgb * t.a, t.a ) * alpha;
+		return;
+	}
+
+	float t   = clamp( vMisc.x, 0.0, 1.0 );
+	int tr    = int( vMisc.y + 0.5 );
+	float seed = vMisc.w;
+	bool cards = vMisc2.x > 0.5;
+	vec4 col  = vec4( 0.0 );
+
+	if( cards && ( t >= 1.0 || tr == 0 ) )
+		col = card( 1, n );
+	else if( cards && tr != 3 )
+		col = card( 0, n ) * ( 1.0 - t ) + card( 1, n ) * t;
+	else if( tr == 3 && t < 1.0 )
+		col = flip( n, t, cards );
+	else if( t >= 1.0 || tr == 0 )
+		col = glyphB( n );
+	else if( tr == 1 )// fade
+		col = glyphA( n ) * ( 1.0 - t ) + glyphB( n ) * t;
+	else if( tr == 2 )// roll (odometer)
+	{
+		float e = t * t * ( 3.0 - 2.0 * t );
+		float inside = step( 0.0, n.y ) * step( n.y, 1.0 );
+		col = ( glyphA( vec2( n.x, n.y - e ) ) * ( 1.0 - e * 0.6 ) + glyphB( vec2( n.x, n.y + ( 1.0 - e ) ) ) ) * inside;
+	}
+	else if( tr == 4 )// neon flicker
+	{
+		float f  = floor( uTime * 22.0 );
+		float rA = hash( vec2( f, seed ) ), rB = hash( vec2( f + 0.37, seed + 7.3 ) );
+		float onA = t < 0.45 ? step( t / 0.45, rA ) : 0.0;
+		float pB  = clamp( ( t - 0.3 ) / 0.6, 0.0, 1.0 );
+		float onB = t < 0.3 ? 0.0 : ( t > 0.9 ? 1.0 : step( 1.0 - pB, rB ) * ( 0.35 + 0.65 * pB ) );
+		col = glyphA( n ) * onA + glyphB( n ) * onB;
+	}
+	else if( tr == 5 )// metal flow: the old number melts down, the new one fills up
+	{
+		float nx  = noise( vec2( n.x * 7.0, seed * 3.1 ) );
+		float dy  = t * t * ( 0.25 + 1.1 * nx );
+		vec4 a    = glyphA( vec2( n.x, n.y + dy ) ) * ( 1.0 - smoothstep( 0.35, 0.95, t ) );
+		float nn  = noise( n * 5.0 + seed );
+		float thr = n.y * 0.55 + nn * 0.45;
+		float rev = smoothstep( thr - 0.06, thr + 0.06, t * 1.25 - 0.15 );
+		col = a + glyphB( n ) * rev;
+	}
+	else if( tr == 6 )// particles: break apart and reform
+	{
+		float N = 16.0;
+		float eA = smoothstep( 0.0, 0.55, t ), eB = 1.0 - smoothstep( 0.4, 1.0, t );
+		vec2 bA = floor( n * N ), bB = floor( n * N );
+		vec2 dA = vec2( hash( bA + seed ), hash( bA + seed + 3.1 ) ) - 0.5;
+		vec2 dB = vec2( hash( bB + seed + 9.7 ), hash( bB + seed + 1.9 ) ) - 0.5;
+		dA.y += 0.35;
+		vec2 fa = fract( n * N ) - 0.5, fb = fa;
+		float ma = step( max( abs( fa.x ), abs( fa.y ) ), 0.5 * ( 1.0 - eA ) + 0.08 );
+		float mb = step( max( abs( fb.x ), abs( fb.y ) ), 0.5 * ( 1.0 - eB ) + 0.08 );
+		vec4 a = glyphA( n - dA * eA * 1.6 ) * ( 1.0 - eA ) * ( eA > 0.02 ? ma : 1.0 );
+		vec4 b = glyphB( n - dB * eB * 1.6 ) * ( 1.0 - eB ) * ( eB > 0.02 ? mb : 1.0 );
+		col = a + b;
+	}
+	else if( tr == 7 )// zoom
+	{
+		float e = t * t * ( 3.0 - 2.0 * t );
+		col = glyphA( 0.5 + ( n - 0.5 ) / ( 1.0 + e * 0.7 ) ) * ( 1.0 - e ) + glyphB( 0.5 + ( n - 0.5 ) / ( 0.55 + 0.45 * e ) ) * e;
+	}
+	col *= vMisc2.y;
+	col.a = min( col.a, 1.0 );
+	fragColor = col * alpha;
+}
+"""
+
+CDA_DOWN_FS = r"""#version 410 core
+uniform sampler2D uSrc;
+uniform vec2 uTexel;// of the source
+in vec2 vUV;
+out vec4 fragColor;
+void main()
+{
+	vec4 s = texture( uSrc, vUV + uTexel * vec2( -1.0, -1.0 ) ) + texture( uSrc, vUV + uTexel * vec2( 1.0, -1.0 ) )
+	       + texture( uSrc, vUV + uTexel * vec2( -1.0, 1.0 ) ) + texture( uSrc, vUV + uTexel * vec2( 1.0, 1.0 ) );
+	fragColor = s * 0.25;
+}
+"""
+
+CDA_BLUR_FS = r"""#version 410 core
+uniform sampler2D uSrc;
+uniform vec2 uStep;// texel * direction
+in vec2 vUV;
+out vec4 fragColor;
+void main()
+{
+	const float w[ 7 ] = float[]( 0.1650, 0.1507, 0.1147, 0.0727, 0.0383, 0.0168, 0.0061 );
+	vec4 s = texture( uSrc, vUV ) * w[ 0 ];
+	for( int i = 1; i < 7; ++i )
+		s += ( texture( uSrc, vUV + uStep * float( i ) ) + texture( uSrc, vUV - uStep * float( i ) ) ) * w[ i ];
+	fragColor = s / 0.9636;
+}
+"""
+
+CDA_COMPOSITE_FS = r"""#version 410 core
+uniform sampler2D uText;
+uniform sampler2D uBloom;
+uniform sampler2D uBloom2;
+uniform vec2 uRes;
+uniform float uTime;   // seconds, scaled by background speed
+uniform float uClock;  // real seconds
+uniform int uBg;       // background, -1 = transparent
+uniform vec3 uColA, uColB, uColC, uColD, uSolid;
+uniform float uBgDim, uGlow, uTension, uPulse, uEdgePulse, uFade, uLedPx;
+uniform int uLed;
+uniform int uZeroFx;   // 0 none, 1 burst, 2 flash, 3 transform, 4 confetti
+uniform float uZeroT;  // seconds since zero (< 0: not yet)
+uniform vec2 uCenter;  // numbers centre (uv)
+uniform int uProg;     // 0 none, 1 ring, 2 bar
+uniform float uProgress, uProgAlpha, uProgR, uProgT;
+uniform vec2 uProgC;   // ring centre (px)
+uniform vec4 uBar;     // bar centre x, y, width, height (px)
+in vec2 vUV;
+out vec4 fragColor;
+
+const float PI = 3.14159265;
+float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float hash1( float n ) { return fract( sin( n * 91.345 ) * 47453.5453 ); }
+float noise( vec2 p )
+{
+	vec2 i = floor( p ), f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( hash( i ), hash( i + vec2( 1, 0 ) ), f.x ), mix( hash( i + vec2( 0, 1 ) ), hash( i + vec2( 1, 1 ) ), f.x ), f.y );
+}
+float fbm( vec2 p )
+{
+	float s = 0.0, a = 0.5;
+	for( int i = 0; i < 5; ++i ) { s += a * noise( p ); p = p * 2.03 + 11.7; a *= 0.5; }
+	return s;
+}
+vec3 hsv( float h, float s, float v ) { vec3 k = clamp( abs( mod( h * 6.0 + vec3( 0, 4, 2 ), 6.0 ) - 3.0 ) - 1.0, 0.0, 1.0 ); return v * mix( vec3( 1.0 ), k, s ); }
+
+// One firework explosion: q relative to its centre, e seconds since it exploded.
+vec3 burst( vec2 q, float e, vec3 col, float seed, float size )
+{
+	float fade = exp( -e * 1.3 );
+	if( fade < 0.015 ) return vec3( 0.0 );
+	q.y += e * e * 0.06;// gravity
+	float R  = size * ( 1.0 - exp( -e * 3.2 ) );
+	float a  = atan( q.y, q.x );
+	float N  = 30.0;
+	float ai = floor( a / ( 2.0 * PI ) * N + 0.5 );
+	float ac = ai / N * 2.0 * PI;
+	vec2 dir = vec2( cos( ac ), sin( ac ) );
+	float rr = R * ( 0.8 + 0.35 * hash1( ai + seed * 7.0 ) );
+	float d  = length( q - dir * rr );
+	float tw = 0.65 + 0.35 * sin( e * 28.0 + ai * 3.0 );
+	float spark = smoothstep( 0.011, 0.0, d ) * tw;
+	float along = dot( q, dir );
+	float streak = smoothstep( 0.0045, 0.0, abs( dot( q, vec2( -dir.y, dir.x ) ) ) ) * step( rr * 0.55, along ) * step( along, rr ) * ( along / max( rr, 1e-3 ) );
+	vec3 c = col * ( spark * 1.7 + streak * 0.45 ) * fade;
+	c += col * exp( -length( q ) * 9.0 ) * 0.35 * exp( -e * 4.0 );
+	return c;
+}
+
+// A sky of fireworks launched in a loop.
+vec3 fireworks( vec2 p, float t, int count, float period, float seed, float aspect, float top )
+{
+	vec3 c = vec3( 0.0 );
+	for( int b = 0; b < 10; ++b )
+	{
+		if( b >= count ) break;
+		float fb  = float( b );
+		float ph  = t / period + hash1( fb * 3.7 + seed );
+		float cyc = floor( ph );
+		float lt  = fract( ph ) * period;
+		float k   = cyc * 13.1 + fb * 7.7 + seed;
+		vec2 ctr  = vec2( ( hash1( k ) - 0.5 ) * aspect * 0.85, top - 0.28 * hash1( k + 1.3 ) );
+		vec3 col  = hsv( hash1( k + 2.9 ), 0.6, 1.0 );
+		float rise = 0.8;
+		if( lt < rise )
+		{
+			float y  = mix( -0.55, ctr.y, 1.0 - ( 1.0 - lt / rise ) * ( 1.0 - lt / rise ) );
+			vec2 rp  = vec2( ctr.x, y );
+			c += vec3( 1.0, 0.85, 0.6 ) * smoothstep( 0.006, 0.0, length( p - rp ) ) * 1.4;
+			float below = rp.y - p.y;
+			c += vec3( 1.0, 0.6, 0.3 ) * smoothstep( 0.003, 0.0, abs( p.x - rp.x ) ) * step( 0.0, below ) * smoothstep( 0.12, 0.0, below ) * 0.5;
+		}
+		else
+			c += burst( p - ctr, lt - rise, col, k, 0.2 + 0.18 * hash1( k + 4.1 ) );
+	}
+	return c;
+}
+
+float snowfall( vec2 uv, float t, float aspect )
+{
+	float s = 0.0;
+	for( int l = 0; l < 3; ++l )
+	{
+		float fl = float( l );
+		float sc = 7.0 + fl * 7.0;
+		vec2 q = vec2( uv.x * aspect, uv.y ) * sc + vec2( sin( t * 0.4 + fl * 2.0 ) * 0.6, t * ( 0.9 + fl * 0.45 ) );
+		vec2 id = floor( q );
+		vec2 f = fract( q ) - 0.5;
+		float h = hash( id + fl * 19.0 );
+		f.x += sin( t * 1.3 + h * 6.28 ) * 0.18;
+		f -= ( vec2( hash( id + 3.1 ), hash( id + 5.7 ) ) - 0.5 ) * 0.5;
+		float r = 0.09 - fl * 0.022;
+		s += smoothstep( r, r * 0.3, length( f ) ) * step( 0.35, h ) * ( 0.45 + 0.28 * fl );
+	}
+	return s;
+}
+
+vec3 background( vec2 uv )
+{
+	float aspect = uRes.x / uRes.y;
+	vec2 p = ( uv - 0.5 ) * vec2( aspect, 1.0 );
+	float t = uTime;
+	float vig = 1.0 - smoothstep( 0.45, 1.25, length( p * vec2( 0.8, 1.0 ) ) );
+	vec3 c = uColD;
+	if( uBg == 0 )
+		return uSolid;
+	if( uBg == 1 )// brick wall lit by the sign
+	{
+		vec2 b = uv * vec2( aspect, 1.0 ) * 11.0;
+		b.x += mod( floor( b.y ), 2.0 ) * 0.5;
+		vec2 f = fract( b );
+		float mortar = smoothstep( 0.0, 0.06, f.x ) * smoothstep( 1.0, 0.94, f.x ) * smoothstep( 0.0, 0.1, f.y ) * smoothstep( 1.0, 0.9, f.y );
+		float tone = 0.75 + 0.25 * hash( floor( b ) ) + 0.15 * noise( uv * 60.0 );
+		c = vec3( 0.075, 0.055, 0.06 ) * tone * ( 0.35 + 0.65 * mortar );
+		float lit = exp( -length( ( uv - uCenter ) * vec2( aspect * 0.8, 1.6 ) ) * 2.2 );
+		c += uColC * lit * 0.22;
+		return c * vig;
+	}
+	if( uBg == 2 )// flap board
+	{
+		vec2 g = uv * vec2( aspect, 1.0 ) * 26.0;
+		float line = smoothstep( 0.04, 0.0, abs( fract( g.y ) - 0.5 ) - 0.46 );
+		c = vec3( 0.045, 0.045, 0.05 ) + 0.012 * noise( uv * 300.0 );
+		c *= 1.0 - line * 0.25;
+		return c * ( 0.6 + 0.4 * vig );
+	}
+	if( uBg == 3 )// stars
+	{
+		c = uColD * 0.6 + uColB * 0.06 * fbm( p * 2.0 + t * 0.02 );
+		for( int l = 0; l < 3; ++l )
+		{
+			float sc = 40.0 + float( l ) * 45.0;
+			vec2 q = uv * vec2( aspect, 1.0 ) * sc + vec2( t * ( 0.3 + float( l ) * 0.5 ), 0.0 );
+			vec2 id = floor( q );
+			float h = hash( id + float( l ) * 17.0 );
+			vec2 off = vec2( hash( id + 3.3 ), hash( id + 7.7 ) ) - 0.5;
+			float d = length( fract( q ) - 0.5 - off * 0.6 );
+			float tw = 0.6 + 0.4 * sin( uClock * ( 2.0 + h * 5.0 ) + h * 30.0 );
+			c += vec3( 0.8, 0.9, 1.0 ) * step( 0.92, h ) * smoothstep( 0.12, 0.0, d ) * tw * ( 0.5 + float( l ) * 0.25 );
+		}
+		return c * ( 0.4 + 0.6 * vig );
+	}
+	if( uBg == 4 )// synthwave sun + grid
+	{
+		float hz = 0.38;
+		vec3 sky = mix( uColD * 2.0, uColB * 0.35, smoothstep( hz, 1.0, uv.y ) );
+		c = sky;
+		vec2 sp = vec2( p.x, uv.y - 0.62 );
+		float r = length( sp );
+		if( uv.y > hz )
+		{
+			float stripes = step( 0.0, sin( ( uv.y - 0.62 ) * 90.0 + t * 2.0 ) ) + step( 0.6, uv.y );
+			vec3 sun = mix( uColB, uColA, smoothstep( 0.45, 0.85, uv.y ) ) * 0.6;
+			c = mix( c, sun, ( 1.0 - smoothstep( 0.27, 0.275, r ) ) * min( stripes, 1.0 ) );
+			c += uColB * 0.25 * exp( -r * 4.0 );
+		}
+		else
+		{
+			float z = 0.3 / max( hz - uv.y, 0.001 );
+			vec2 g = vec2( p.x * z, z + t * 1.5 );
+			vec2 f = abs( fract( g ) - 0.5 );
+			float w = 0.02 * z;
+			float line = max( 1.0 - smoothstep( 0.0, w, 0.5 - f.x ), 1.0 - smoothstep( 0.0, w * 1.5, 0.5 - f.y ) );
+			c = uColD * 0.8 + uColC * line * exp( -( hz - uv.y ) * 2.0 ) * 1.2;
+			c += uColB * 0.35 * exp( -( hz - uv.y ) * 18.0 );
+		}
+		return c;
+	}
+	if( uBg == 5 )// aurora
+	{
+		c = uColD;
+		for( int i = 0; i < 3; ++i )
+		{
+			float fi = float( i );
+			float y = 0.55 + 0.12 * fi + 0.08 * sin( p.x * 2.0 + t * 0.3 + fi * 2.0 ) + 0.1 * fbm( vec2( p.x * 1.5 + t * 0.05, fi ) );
+			float band = exp( -abs( uv.y - y ) * ( 9.0 + fi * 3.0 ) ) * ( 0.5 + 0.5 * fbm( vec2( p.x * 6.0 - t * 0.2, fi * 3.0 ) ) );
+			c += mix( uColC, uColB, fi / 2.0 ) * band * 0.45;
+		}
+		c += vec3( 1.0 ) * step( 0.997, hash( floor( uv * uRes / 2.0 ) ) ) * 0.4 * smoothstep( 0.4, 1.0, uv.y );
+		return c * ( 0.5 + 0.5 * vig );
+	}
+	if( uBg == 6 )// sweeping light rays
+	{
+		vec2 o = vec2( 0.0, -0.7 );
+		vec2 d = p - o;
+		float ang = atan( d.x, d.y );
+		float rays = 0.0;
+		for( int i = 0; i < 2; ++i )
+		{
+			float a0 = sin( t * ( 0.35 + 0.15 * float( i ) ) + float( i ) * 2.0 ) * 0.7;
+			rays += exp( -pow( ( ang - a0 ) * 7.0, 2.0 ) );
+		}
+		rays += 0.25 * ( 0.5 + 0.5 * sin( ang * 18.0 + t ) );
+		float haze = fbm( p * 3.0 + vec2( t * 0.05, 0.0 ) );
+		c = uColD + uColC * rays * 0.16 * ( 0.6 + 0.6 * haze ) * smoothstep( 1.6, 0.0, length( d ) );
+		return c * vig;
+	}
+	if( uBg == 7 )// bokeh
+	{
+		c = uColD * 1.2;
+		for( int i = 0; i < 26; ++i )
+		{
+			float fi = float( i );
+			vec2 pos = vec2( hash1( fi ) * 2.0 - 1.0, hash1( fi + 5.0 ) * 1.2 - 0.6 ) * vec2( aspect * 0.55, 1.0 );
+			pos.y += sin( t * 0.2 + fi ) * 0.05;
+			pos.x += cos( t * 0.15 + fi * 1.7 ) * 0.05;
+			float r = 0.04 + 0.09 * hash1( fi + 9.0 );
+			float dd = length( p - pos );
+			float disc = smoothstep( r, r * 0.85, dd ) * ( 0.6 + 0.4 * smoothstep( r * 0.5, r, dd ) );
+			c += mix( uColA, uColC, hash1( fi + 2.0 ) ) * disc * ( 0.12 + 0.1 * hash1( fi + 3.0 ) );
+		}
+		return c * ( 0.5 + 0.5 * vig );
+	}
+	if( uBg == 8 )// plasma
+	{
+		float v = sin( p.x * 4.0 + t ) + sin( p.y * 5.0 - t * 1.3 ) + sin( ( p.x + p.y ) * 3.0 + t * 0.7 ) + sin( length( p ) * 8.0 - t * 2.0 );
+		c = hsv( fract( v * 0.12 + t * 0.03 ), 0.75, 0.32 );
+		return c * ( 0.55 + 0.45 * vig );
+	}
+	if( uBg == 9 )// tunnel
+	{
+		float r = length( p ), a = atan( p.y, p.x );
+		float z = 0.3 / max( r, 0.02 ) + t * 0.8;
+		float rings = smoothstep( 0.42, 0.5, abs( fract( z ) - 0.5 ) );
+		float spokes = smoothstep( 0.46, 0.5, abs( fract( a / PI * 8.0 ) - 0.5 ) );
+		c = uColD + mix( uColB, uColC, fract( z * 0.1 ) ) * ( rings + spokes * 0.5 ) * smoothstep( 0.0, 0.5, r ) * 0.4;
+		return c;
+	}
+	if( uBg == 10 )// liquid metal waves
+	{
+		vec2 q = p * 1.6;
+		float f = fbm( q + vec2( fbm( q + t * 0.1 ), fbm( q - t * 0.08 + 3.0 ) ) );
+		float sh = pow( abs( sin( f * 9.0 ) ), 6.0 );
+		c = uColD + uColB * f * 0.25 + uColA * sh * 0.12;
+		return c * ( 0.5 + 0.5 * vig );
+	}
+	if( uBg == 11 )// LED panel: dark dots
+	{
+		vec2 cell = uv * uRes / uLedPx;
+		float dd = length( fract( cell ) - 0.5 );
+		c = uColD * 0.8 + vec3( 0.03 ) * smoothstep( 0.4, 0.3, dd );
+		return c;
+	}
+	if( uBg == 13 )// snowy night: sky, moon, hills with pines, falling snow
+	{
+		c = mix( uColD * 1.4, mix( uColD, vec3( 0.02, 0.05, 0.16 ), 0.7 ), smoothstep( 0.0, 1.0, uv.y ) );
+		vec2 mp = vec2( aspect * 0.4, 0.37 );
+		float md = length( p - mp );
+		c += vec3( 0.95, 0.95, 0.85 ) * smoothstep( 0.06, 0.055, md ) * 0.9 + vec3( 0.5, 0.6, 0.8 ) * exp( -md * 6.0 ) * 0.25;
+		c += vec3( 1.0 ) * step( 0.996, hash( floor( uv * uRes / 2.0 ) ) ) * 0.5 * smoothstep( 0.0, 0.4, p.y );
+		float h1 = -0.35 + 0.05 * sin( p.x * 2.1 + 0.5 ) + 0.03 * sin( p.x * 5.3 );
+		float h2 = -0.43 + 0.04 * sin( p.x * 1.6 + 2.0 ) + 0.02 * sin( p.x * 7.0 );
+		// pines on the far hill
+		float cell = floor( p.x * 9.0 );
+		float tx = ( fract( p.x * 9.0 ) - 0.5 ) / 9.0;
+		float th = 0.06 + 0.07 * hash1( cell );
+		float base = -0.35 + 0.05 * sin( ( cell + 0.5 ) / 9.0 * 2.1 + 0.5 ) + 0.03 * sin( ( cell + 0.5 ) / 9.0 * 5.3 );
+		float tree = step( 0.45, hash1( cell + 7.0 ) ) * step( base, p.y ) * step( p.y, base + th ) * step( abs( tx ), ( base + th - p.y ) * 0.32 );
+		vec3 farHill = vec3( 0.55, 0.62, 0.78 ) * ( 0.75 + 0.25 * smoothstep( h1 - 0.15, h1, p.y ) );
+		if( p.y < h1 ) c = farHill;
+		c = mix( c, vec3( 0.03, 0.08, 0.08 ), tree );
+		if( p.y < h2 ) c = vec3( 0.75, 0.8, 0.92 ) * ( 0.85 + 0.15 * smoothstep( h2 - 0.2, h2, p.y ) );
+		c += vec3( 0.95, 0.97, 1.0 ) * snowfall( uv, t, aspect );
+		return c;
+	}
+	if( uBg == 14 )// fireworks over a skyline
+	{
+		c = mix( uColD * 1.5 + vec3( 0.03, 0.02, 0.06 ), uColD * 0.5, smoothstep( 0.0, 1.0, uv.y ) );
+		c += fireworks( p, t, 6, 3.2, 1.0, aspect, 0.38 ) * 0.9;
+		// skyline
+		float bx = floor( p.x * 14.0 );
+		float bh = -0.36 + 0.13 * hash1( bx * 1.7 ) + 0.06 * step( 0.85, hash1( bx + 3.0 ) );
+		if( p.y < bh )
+		{
+			c = vec3( 0.012, 0.012, 0.025 );
+			vec2 w = vec2( fract( p.x * 14.0 ) * 6.0, ( p.y + 1.0 ) * 70.0 );
+			vec2 wid = floor( w );
+			float win = step( 0.25, fract( w.x ) ) * step( fract( w.x ), 0.75 ) * step( 0.3, fract( w.y ) ) * step( fract( w.y ), 0.75 );
+			c += vec3( 1.0, 0.8, 0.45 ) * win * step( 0.72, hash( wid + bx * 9.0 ) ) * 0.35 * step( p.y, bh - 0.015 );
+		}
+		c += uColC * 0.06 * exp( -abs( p.y + 0.36 ) * 12.0 );
+		return c;
+	}
+	if( uBg == 15 )// Christmas lights: garlands of twinkling bulbs + warm bokeh
+	{
+		c = uColD * 1.3 + uColB * 0.05 * fbm( p * 2.0 + t * 0.03 );
+		for( int i = 0; i < 14; ++i )
+		{
+			float fi = float( i );
+			vec2 pos = vec2( hash1( fi * 2.1 ) * 2.0 - 1.0, hash1( fi + 5.5 ) * 1.1 - 0.6 ) * vec2( aspect * 0.55, 1.0 );
+			float r = 0.05 + 0.08 * hash1( fi + 9.0 );
+			float dd = length( p - pos );
+			vec3 bc = i % 3 == 0 ? uColA : ( i % 3 == 1 ? uColB : uColC );
+			c += bc * smoothstep( r, r * 0.8, dd ) * 0.08;
+		}
+		const vec3 bulbs[ 4 ] = vec3[]( vec3( 1.0, 0.15, 0.1 ), vec3( 0.15, 0.9, 0.3 ), vec3( 1.0, 0.75, 0.2 ), vec3( 0.25, 0.5, 1.0 ) );
+		for( int g = 0; g < 2; ++g )
+		{
+			float fg = float( g );
+			float span = 0.55 + 0.25 * fg;
+			float x = p.x / span + fg * 0.5;
+			float fx = fract( x ) * 2.0 - 1.0;
+			float y0 = 0.47 - fg * 0.1;
+			float wire = y0 - 0.1 * ( 1.0 - fx * fx );
+			c = mix( c, vec3( 0.02, 0.05, 0.02 ), smoothstep( 0.004, 0.0, abs( p.y - wire ) ) * 0.9 );
+			float nb = 7.0;
+			float bi = floor( fract( x ) * nb );
+			float bxl = ( bi + 0.5 ) / nb;
+			float bfx = bxl * 2.0 - 1.0;
+			vec2 bp = vec2( ( floor( x ) + bxl - fg * 0.5 ) * span, y0 - 0.1 * ( 1.0 - bfx * bfx ) - 0.022 );
+			float id = floor( x ) * nb + bi + fg * 31.0;
+			vec3 bc = bulbs[ int( mod( id, 4.0 ) ) ];
+			float tw = 0.55 + 0.45 * sin( uClock * ( 1.5 + hash1( id ) * 2.5 ) + hash1( id + 3.0 ) * 6.28 );
+			vec2 dq = ( p - bp ) * vec2( 1.0, 0.75 );
+			float db = length( dq );
+			c += bc * ( smoothstep( 0.016, 0.01, db ) * 1.3 + exp( -db * 28.0 ) * 0.55 ) * tw;
+		}
+		return c * ( 0.6 + 0.4 * vig );
+	}
+	if( uBg == 16 )// champagne: warm gradient with rising bubbles
+	{
+		c = mix( uColD * 1.2, uColB * 0.32, smoothstep( -0.1, 1.0, uv.y ) );
+		for( int l = 0; l < 3; ++l )
+		{
+			float fl = float( l );
+			float sc = 6.0 + fl * 6.0;
+			vec2 q = vec2( uv.x * aspect, uv.y ) * sc - vec2( 0.0, t * ( 0.6 + fl * 0.35 ) );
+			vec2 id = floor( q );
+			vec2 f = fract( q ) - 0.5;
+			float h = hash( id + fl * 11.0 );
+			f.x += sin( t * 2.0 + h * 6.28 + q.y ) * 0.12;
+			float r = 0.08 + 0.12 * hash( id + 4.0 );
+			float d = length( f );
+			float ring = smoothstep( r, r - 0.03, d ) - smoothstep( r - 0.04, r - 0.09, d ) * 0.7;
+			float hl = smoothstep( 0.03, 0.0, length( f - vec2( -r * 0.35, r * 0.35 ) ) );
+			c += mix( uColA, vec3( 1.0 ), 0.4 ) * ( ring * 0.35 + hl * 0.6 ) * step( 0.5, h ) * ( 0.5 + 0.3 * fl );
+		}
+		c += vec3( 1.0, 0.9, 0.7 ) * step( 0.997, hash( floor( uv * uRes / 2.0 ) + floor( uClock * 3.0 ) ) ) * 0.6;
+		return c * ( 0.6 + 0.4 * vig );
+	}
+	if( uBg == 17 )// disco: mirror-ball reflections + sweeping beams
+	{
+		c = uColD;
+		float ang = t * 0.25;
+		mat2 rot = mat2( cos( ang ), -sin( ang ), sin( ang ), cos( ang ) );
+		vec2 q = rot * ( p * vec2( 1.0, 1.25 ) ) * 7.0;
+		vec2 id = floor( q );
+		vec2 f = fract( q ) - 0.5;
+		float h = hash( id );
+		float spot = smoothstep( 0.2, 0.08, length( f ) ) * step( 0.55, h );
+		c += hsv( fract( h * 3.0 + t * 0.05 ), 0.6, 1.0 ) * spot * ( 0.35 + 0.25 * sin( uClock * 3.0 + h * 20.0 ) );
+		for( int i = 0; i < 3; ++i )
+		{
+			float fi = float( i );
+			vec2 o = vec2( ( fi - 1.0 ) * 0.5 * aspect, 0.6 );
+			vec2 d = p - o;
+			float a0 = sin( t * ( 0.5 + fi * 0.2 ) + fi * 2.0 ) * 0.6;
+			float a = atan( d.x, -d.y );
+			c += hsv( fi / 3.0 + t * 0.03, 0.7, 1.0 ) * exp( -pow( ( a - a0 ) * 10.0, 2.0 ) ) * 0.18 * smoothstep( 1.8, 0.2, length( d ) );
+		}
+		return c * ( 0.6 + 0.4 * vig );
+	}
+	if( uBg == 18 )// keynote: deep radial gradient with a slow light sweep
+	{
+		float r = length( p * vec2( 0.75, 1.0 ) );
+		c = mix( uColD * 2.2 + uColB * 0.03, uColD * 0.35, smoothstep( 0.0, 1.1, r ) );
+		float sweep = p.x * 0.55 + p.y - ( fract( t * 0.035 ) * 4.0 - 2.0 );
+		c += uColB * exp( -sweep * sweep * 5.0 ) * 0.045;
+		c += uColC * exp( -length( ( uv - vec2( 0.5, 1.05 ) ) * vec2( aspect * 0.6, 1.5 ) ) * 2.5 ) * 0.08;
+		c += ( hash( uv * uRes + fract( uClock ) ) - 0.5 ) * 0.008;
+		return c;
+	}
+	if( uBg == 19 )// circuit: grid with travelling data pulses and blinking nodes
+	{
+		c = uColD * ( 0.6 + 0.6 * vig );
+		float sc = 9.0;
+		vec2 g = vec2( uv.x * aspect, uv.y ) * sc;
+		vec2 id = floor( g ), f = fract( g );
+		float px = sc / uRes.y;
+		float lx = smoothstep( px * 1.5, 0.0, abs( f.y ) ) * step( 0.5, hash( vec2( id.y, 3.0 ) ) );// horizontal traces
+		float ly = smoothstep( px * 1.5, 0.0, abs( f.x ) ) * step( 0.6, hash( vec2( id.x, 7.0 ) ) );// vertical traces
+		c += uColC * ( lx + ly ) * 0.09;
+		float sp = 0.12 + 0.2 * hash( vec2( id.y, 1.0 ) );
+		float head = fract( t * sp + hash( vec2( id.y, 9.0 ) ) ) * ( aspect * sc + 4.0 ) - 2.0;
+		float dx = g.x - head;
+		c += uColC * lx * exp( -max( -dx, 0.0 ) * 1.2 ) * step( dx, 0.0 ) * 0.9;
+		float spv = 0.1 + 0.2 * hash( vec2( id.x, 2.0 ) );
+		float headv = fract( t * spv + hash( vec2( id.x, 5.0 ) ) ) * ( sc + 4.0 ) - 2.0;
+		float dy = g.y - headv;
+		c += uColB * ly * exp( -max( -dy, 0.0 ) * 1.2 ) * step( dy, 0.0 ) * 0.7;
+		float node = smoothstep( 0.09, 0.05, length( f - 0.0 ) ) + smoothstep( 0.09, 0.05, length( f - vec2( 1.0, 0.0 ) ) );
+		c += uColC * node * step( 0.7, hash( id ) ) * ( 0.25 + 0.35 * step( 0.5, sin( uClock * 2.0 + hash( id + 1.0 ) * 30.0 ) ) );
+		return c;
+	}
+	if( uBg == 20 )// gradient mesh: soft brand-colour blobs drifting
+	{
+		vec2 q1 = vec2( sin( t * 0.11 ) * 0.7, cos( t * 0.09 ) * 0.4 );
+		vec2 q2 = vec2( cos( t * 0.07 + 1.0 ) * 0.8, sin( t * 0.12 + 2.0 ) * 0.45 );
+		vec2 q3 = vec2( sin( t * 0.05 + 4.0 ) * 0.6, cos( t * 0.08 + 3.0 ) * 0.5 );
+		float w1 = 1.0 / ( 0.05 + dot( p - q1, p - q1 ) );
+		float w2 = 1.0 / ( 0.05 + dot( p - q2, p - q2 ) );
+		float w3 = 1.0 / ( 0.05 + dot( p - q3, p - q3 ) );
+		float w0 = 1.6;
+		c = ( uColD * w0 + uColC * 0.75 * w1 + uColB * 0.45 * w2 + mix( uColC, uColD, 0.5 ) * w3 ) / ( w0 + w1 + w2 + w3 );
+		c *= 0.8;
+		c += ( hash( uv * uRes + fract( uClock ) ) - 0.5 ) * 0.012;
+		return c;
+	}
+	if( uBg == 21 )// geometric: slowly rotating outlined polygons
+	{
+		c = mix( uColD * 1.6, uColD * 0.6, smoothstep( 0.0, 1.2, length( p ) ) );
+		for( int i = 0; i < 7; ++i )
+		{
+			float fi = float( i );
+			vec2 ctr = vec2( ( hash1( fi * 3.1 ) - 0.5 ) * aspect * 1.1, ( hash1( fi + 1.7 ) - 0.5 ) * 1.1 );
+			ctr += vec2( sin( t * 0.05 + fi ), cos( t * 0.04 + fi * 2.0 ) ) * 0.05;
+			float ang = t * ( 0.03 + 0.04 * hash1( fi + 4.0 ) ) * ( mod( fi, 2.0 ) * 2.0 - 1.0 ) + fi;
+			vec2 q = p - ctr;
+			q = mat2( cos( ang ), -sin( ang ), sin( ang ), cos( ang ) ) * q;
+			float nside = i % 2 == 0 ? 3.0 : 6.0;
+			float a = atan( q.y, q.x );
+			float seg = 2.0 * PI / nside;
+			float d = cos( floor( 0.5 + a / seg ) * seg - a ) * length( q );
+			float rad = 0.12 + 0.25 * hash1( fi + 8.0 );
+			float edge = smoothstep( 0.004, 0.0, abs( d - rad ) );
+			c += uColC * edge * 0.22 + uColB * step( d, rad ) * 0.015;
+		}
+		return c;
+	}
+	if( uBg == 22 )// clean light
+	{
+		c = mix( uColD, vec3( 1.0 ), smoothstep( -0.6, 0.8, p.y - p.x * 0.2 ) * 0.5 );
+		vec2 a1 = vec2( sin( t * 0.07 ) * 0.6 + 0.4, cos( t * 0.05 ) * 0.3 - 0.2 );
+		c -= ( vec3( 1.0 ) - uColB ) * exp( -length( p - a1 ) * 2.5 ) * 0.05;
+		float stripe = smoothstep( 0.0015, 0.0, abs( fract( ( p.x + p.y ) * 3.0 + t * 0.02 ) - 0.5 ) - 0.497 );
+		c -= stripe * 0.008;
+		return c;
+	}
+	// 12 soft gradient blobs
+	vec2 a1 = vec2( sin( t * 0.13 ), cos( t * 0.11 ) ) * 0.5;
+	vec2 a2 = vec2( cos( t * 0.09 + 2.0 ), sin( t * 0.12 + 1.0 ) ) * 0.6;
+	c = uColD + uColB * 0.16 * exp( -length( p - a1 ) * 2.2 ) + uColC * 0.12 * exp( -length( p - a2 ) * 2.0 );
+	c += 0.01 * ( hash( uv * uRes + fract( uClock ) ) - 0.5 );
+	return c;
+}
+
+void main()
+{
+	vec2 uv = vUV;
+	float aspect = uRes.x / uRes.y;
+	vec2 pc = ( uv - uCenter ) * vec2( aspect, 1.0 );
+	float zt = uZeroT;
+
+	// Shockwave ("transform"): bends the text layer around an expanding ring.
+	vec2 suv = uv;
+	if( uZeroFx == 3 && zt >= 0.0 && zt < 2.5 )
+	{
+		float r = zt * 1.1;
+		float dd = length( pc ) - r;
+		float w = exp( -dd * dd * 60.0 ) * ( 1.0 - zt / 2.5 );
+		suv -= normalize( pc + 1e-5 ) / vec2( aspect, 1.0 ) * w * 0.04;
+	}
+
+	vec4 txt;
+	vec3 glow;
+	if( uLed == 1 )
+	{
+		vec2 cell = suv * uRes / uLedPx;
+		vec2 cc = ( floor( cell ) + 0.5 ) * uLedPx / uRes;
+		float dd = length( fract( cell ) - 0.5 );
+		float dotm = smoothstep( 0.42, 0.3, dd );
+		txt = texture( uText, cc ) * dotm;
+		txt.rgb *= 1.25;
+	}
+	else
+		txt = texture( uText, suv );
+	glow = ( texture( uBloom, suv ).rgb * 0.75 + texture( uBloom2, suv ).rgb * 0.9 ) * uGlow;
+	glow *= 1.0 + uTension * 0.8 + uPulse * 1.2;
+
+	vec3 bg = vec3( 0.0 );
+	if( uBg >= 0 )
+		bg = background( uv ) * uBgDim * ( 1.0 + uPulse * 0.35 );
+
+	// Edge pulse (last seconds)
+	vec2 e2 = abs( uv - 0.5 ) * 2.0;
+	float edge = pow( max( e2.x, e2.y ), 6.0 ) * uEdgePulse;
+	vec3 fx = uColC * edge * 0.9 + uColC * uPulse * 0.06 * ( 1.0 - length( uv - 0.5 ) );
+
+	if( zt >= 0.0 )
+	{
+		if( uZeroFx == 1 )// light burst
+		{
+			float a = atan( pc.y, pc.x );
+			float r = length( pc );
+			float rays = pow( 0.5 + 0.5 * sin( a * 14.0 + zt * 1.5 ), 6.0 ) + pow( 0.5 + 0.5 * sin( a * 9.0 - zt * 2.0 + 1.0 ), 8.0 );
+			float fade = exp( -zt * 0.9 );
+			fx += uColC * rays * fade * exp( -r * 1.4 ) * 0.6;
+			float ring = exp( -pow( ( r - zt * 1.4 ) * 12.0, 2.0 ) ) * exp( -zt * 1.5 );
+			fx += mix( uColC, vec3( 1.0 ), 0.5 ) * ring * 0.9;
+			fx += vec3( 1.0 ) * exp( -zt * 7.0 ) * 0.45;
+			for( int i = 0; i < 40; ++i )
+			{
+				float fi = float( i );
+				float ang = hash1( fi ) * 2.0 * PI;
+				float sp = 0.5 + hash1( fi + 3.0 ) * 1.3;
+				vec2 pos = vec2( cos( ang ), sin( ang ) ) * sp * zt * ( 1.0 - zt * 0.08 );
+				pos.y -= zt * zt * 0.08;
+				float d = length( pc - pos );
+				fx += mix( uColA, vec3( 1.0 ), hash1( fi + 1.0 ) ) * smoothstep( 0.012, 0.0, d ) * exp( -zt * 0.7 ) * 1.5;
+			}
+		}
+		else if( uZeroFx == 2 )// flash
+			fx += vec3( 1.0 ) * exp( -zt * 3.0 ) * 1.2;
+		else if( uZeroFx == 3 )// transform: ring + soft flash
+		{
+			float r = length( pc );
+			float ring = exp( -pow( ( r - zt * 1.1 ) * 14.0, 2.0 ) ) * exp( -zt * 1.0 );
+			fx += uColC * ring * 1.3 + vec3( 1.0 ) * exp( -zt * 5.0 ) * 0.5;
+		}
+		else if( uZeroFx == 5 )// fireworks: a big burst at the centre, then a sky full
+		{
+			fx += burst( pc, zt, mix( uColC, vec3( 1.0 ), 0.3 ), 3.0, 0.55 ) * 1.3;
+			fx += burst( pc + vec2( 0.35 * aspect * 0.5, -0.12 ), zt - 0.35, hsv( 0.95, 0.6, 1.0 ), 5.0, 0.35 );
+			fx += burst( pc + vec2( -0.4 * aspect * 0.5, -0.18 ), zt - 0.6, hsv( 0.55, 0.6, 1.0 ), 7.0, 0.35 );
+			fx += fireworks( ( uv - 0.5 ) * vec2( aspect, 1.0 ), zt + 0.8, 8, 2.2, 11.0, aspect, 0.4 ) * smoothstep( 14.0, 9.0, zt );
+			fx += vec3( 1.0 ) * exp( -zt * 6.0 ) * 0.5;
+		}
+		else if( uZeroFx == 4 )// confetti
+		{
+			for( int l = 0; l < 3; ++l )
+			{
+				float fl = float( l );
+				float sc = 9.0 + fl * 5.0;
+				vec2 q = uv * vec2( aspect, 1.0 ) * sc;
+				float fall = zt * ( 1.2 + fl * 0.4 ) * sc * 0.25;
+				q.y += fall - sc * 1.2;
+				vec2 id = floor( q );
+				if( id.y < 0.0 ) continue;
+				float h = hash( id + fl * 31.0 );
+				if( h < 0.55 ) continue;
+				vec2 f = fract( q ) - 0.5;
+				f.x += sin( zt * 3.0 + h * 20.0 ) * 0.2;
+				float ang = zt * ( 3.0 + h * 6.0 ) + h * 10.0;
+				mat2 rot = mat2( cos( ang ), -sin( ang ), sin( ang ), cos( ang ) );
+				vec2 g = rot * f;
+				float flipw = abs( cos( zt * ( 4.0 + h * 5.0 ) ) );
+				float m = step( abs( g.x ), 0.12 * flipw + 0.02 ) * step( abs( g.y ), 0.06 );
+				vec3 col = hsv( hash( id + 7.0 ), 0.75, 1.0 );
+				fx += col * m * smoothstep( 9.0, 6.0, zt );
+			}
+			fx += vec3( 1.0 ) * exp( -zt * 5.0 ) * 0.4;
+		}
+	}
+
+	// progress ring / bar (premultiplied layer between background and text)
+	vec4 pl = vec4( 0.0 );
+	if( uProg != 0 )
+	{
+		vec2 px = uv * uRes;
+		vec3 fillC = mix( uColC, uColA, 0.15 );
+		vec3 trackC = mix( uColA, uColD, 0.75 );
+		float aa = 1.0;
+		if( uProg == 1 )
+		{
+			vec2 d = px - uProgC;
+			float r = length( d );
+			float band = 1.0 - smoothstep( uProgT * 0.5 - aa, uProgT * 0.5 + aa, abs( r - uProgR ) );
+			float ang = atan( d.x, d.y );// 0 at the top, clockwise
+			float f = fract( ang / ( 2.0 * PI ) + 1.0 );
+			float on = smoothstep( uProgress + 0.0015, uProgress - 0.0015, f );
+			vec2 hp = uProgC + vec2( sin( uProgress * 2.0 * PI ), cos( uProgress * 2.0 * PI ) ) * uProgR;
+			float head = 1.0 - smoothstep( uProgT * 0.5 - aa, uProgT * 0.5 + aa, length( px - hp ) );
+			vec3 cc = mix( trackC, fillC, on );
+			float a2 = band * mix( 0.35, 1.0, on );
+			pl = vec4( cc * a2, a2 );
+			pl = mix( pl, vec4( fillC, 1.0 ), head * step( 0.001, uProgress ) );
+			pl.rgb += fillC * exp( -abs( r - uProgR ) / ( uProgT * 1.2 ) ) * 0.35 * on * uGlow;
+		}
+		else
+		{
+			vec2 d = abs( px - uBar.xy ) - uBar.zw * 0.5;
+			float rr = uBar.w * 0.5;
+			float sd = length( max( d + rr, 0.0 ) ) - rr + min( max( d.x + rr, d.y + rr ), 0.0 );
+			float inside = 1.0 - smoothstep( -aa, aa, sd );
+			float fx0 = ( px.x - ( uBar.x - uBar.z * 0.5 ) ) / uBar.z;
+			float on = step( fx0, uProgress );
+			vec3 cc = mix( trackC, fillC, on );
+			float a2 = inside * mix( 0.35, 1.0, on );
+			pl = vec4( cc * a2, a2 );
+		}
+		pl *= uProgAlpha;
+	}
+
+	vec3 under = bg * ( 1.0 - pl.a ) + pl.rgb;
+	vec3 col = under * ( 1.0 - txt.a ) + txt.rgb + glow + fx;
+	float a = 1.0;
+	if( uBg < 0 )
+	{
+		vec3 extra = glow + fx;
+		a = clamp( max( max( txt.a, pl.a ), max( extra.r, max( extra.g, extra.b ) ) ), 0.0, 1.0 );
+		col = min( col, vec3( a ) );
+	}
+	fragColor = vec4( col, a ) * uFade;
+}
+"""
+
+
+CDA_PALETTES = (
+    ((0.35, 0.95, 1.0), (0.1, 0.55, 1.0), (0.0, 0.8, 1.0), (0.03, 0.05, 0.09)),   # Neon Cyan
+    ((1.0, 0.35, 0.8), (0.75, 0.2, 1.0), (1.0, 0.15, 0.65), (0.08, 0.02, 0.07)),   # Hot Pink
+    ((0.98, 0.96, 0.88), (1.0, 0.82, 0.25), (1.0, 0.75, 0.15), (0.05, 0.05, 0.06)),   # Airport
+    ((0.85, 0.9, 1.0), (0.45, 0.55, 0.75), (0.6, 0.8, 1.0), (0.04, 0.05, 0.08)),   # Chrome
+    ((0.8, 0.95, 1.0), (0.4, 0.7, 1.0), (0.5, 0.85, 1.0), (0.01, 0.03, 0.07)),   # Ice
+    ((1.0, 1.0, 1.0), (0.75, 0.78, 0.82), (0.9, 0.92, 1.0), (0.06, 0.06, 0.07)),   # Pure White
+    ((1.0, 0.85, 0.3), (1.0, 0.2, 0.6), (0.3, 0.8, 1.0), (0.08, 0.02, 0.12)),   # Synth Sunset
+    ((1.0, 0.82, 0.55), (0.95, 0.55, 0.2), (1.0, 0.65, 0.3), (0.05, 0.03, 0.02)),   # Cinema Amber
+    ((0.6, 1.0, 0.8), (0.4, 0.5, 1.0), (0.3, 1.0, 0.7), (0.01, 0.03, 0.06)),   # Aurora
+    ((1.0, 0.18, 0.12), (1.0, 0.4, 0.1), (1.0, 0.1, 0.05), (0.03, 0.01, 0.01)),   # LED Red
+    ((1.0, 0.86, 0.5), (0.75, 0.5, 0.15), (1.0, 0.78, 0.35), (0.05, 0.03, 0.01)),   # Gold
+    ((1.0, 0.3, 0.4), (0.3, 0.6, 1.0), (1.0, 0.9, 0.2), (0.04, 0.02, 0.08)),   # Rainbow
+    ((0.45, 1.0, 0.55), (0.1, 0.7, 0.45), (0.2, 1.0, 0.5), (0.01, 0.05, 0.03)),   # Emerald
+    ((0.75, 0.55, 1.0), (0.45, 0.25, 1.0), (0.65, 0.35, 1.0), (0.04, 0.02, 0.08)),   # Violet
+    ((1.0, 0.75, 0.2), (1.0, 0.25, 0.05), (1.0, 0.45, 0.1), (0.07, 0.02, 0.0)),   # Fire
+    ((0.4, 0.85, 1.0), (0.1, 0.35, 0.9), (0.15, 0.6, 1.0), (0.0, 0.03, 0.07)),   # Ocean
+    ((0.7, 1.0, 0.9), (0.3, 0.9, 0.8), (0.4, 1.0, 0.85), (0.02, 0.05, 0.05)),   # Mint
+    ((1.0, 0.3, 0.35), (0.7, 0.05, 0.2), (1.0, 0.15, 0.25), (0.06, 0.0, 0.02)),   # Ruby
+    ((0.95, 0.15, 0.15), (0.1, 0.6, 0.25), (1.0, 0.8, 0.35), (0.02, 0.06, 0.04)),   # Christmas
+    ((0.92, 0.97, 1.0), (0.55, 0.75, 1.0), (0.7, 0.88, 1.0), (0.02, 0.04, 0.1)),   # Snow
+    ((1.0, 0.88, 0.55), (0.85, 0.88, 0.95), (1.0, 0.75, 0.3), (0.01, 0.02, 0.07)),   # New Year Gold
+    ((1.0, 0.92, 0.72), (0.8, 0.6, 0.3), (1.0, 0.85, 0.55), (0.08, 0.05, 0.02)),   # Champagne
+    ((1.0, 0.45, 0.95), (0.35, 0.9, 1.0), (1.0, 0.85, 0.2), (0.03, 0.01, 0.06)),   # Disco
+    ((0.97, 0.98, 1.0), (0.55, 0.72, 1.0), (0.04, 0.52, 1.0), (0.02, 0.05, 0.12)),   # Corporate Blue
+    ((1.0, 1.0, 1.0), (0.78, 0.72, 1.0), (0.49, 0.3, 1.0), (0.07, 0.04, 0.18)),   # Brand Purple
+    ((0.06, 0.12, 0.26), (0.12, 0.33, 0.75), (0.0, 0.45, 1.0), (0.93, 0.95, 0.97)),   # Daylight
+    ((0.96, 1.0, 1.0), (0.37, 0.92, 0.83), (0.08, 0.72, 0.65), (0.015, 0.07, 0.09)),   # Teal
+    ((0.96, 0.96, 0.96), (0.6, 0.62, 0.66), (1.0, 0.48, 0.1), (0.07, 0.08, 0.09)),   # Graphite
+)
+
+CDA_SCENES = (
+    {"key": "neon", "name": "Neon", "bg": 1, "style": 1, "tr": 4, "pal": 0, "glow": 1.4,
+     "nf": ("Arial Rounded MT Bold", "Segoe UI Semibold", "Arial Rounded MT", "Helvetica Neue", "Arial", "DejaVu Sans",), "tf": ("Arial Rounded MT Bold", "Segoe UI Semibold", "Helvetica Neue", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "pink_neon", "name": "Pink neon", "bg": 1, "style": 1, "tr": 4, "pal": 1, "glow": 1.5,
+     "nf": ("Segoe UI Semibold", "Arial Rounded MT Bold", "Helvetica Neue", "Arial", "DejaVu Sans",), "tf": ("Segoe UI Semibold", "Helvetica Neue", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "split_flap", "name": "Split-flap", "bg": 2, "style": 6, "tr": 3, "pal": 2, "glow": 0.25,
+     "nf": ("Bahnschrift SemiBold Condensed", "Bahnschrift", "DIN Condensed Bold", "DIN Condensed", "Helvetica Neue Condensed Bold", "Arial Narrow Bold", "Roboto Condensed", "DejaVu Sans Condensed Bold",), "tf": ("Bahnschrift", "DIN Alternate Bold", "Helvetica Neue", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "liquid_metal", "name": "Liquid metal", "bg": 10, "style": 2, "tr": 5, "pal": 3, "glow": 0.6,
+     "nf": ("Impact", "Arial Black", "Helvetica Neue Condensed Black", "Futura Condensed ExtraBold", "DejaVu Sans Bold",), "tf": ("Segoe UI Semibold", "Helvetica Neue Medium", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "particles", "name": "Particles", "bg": 3, "style": 0, "tr": 6, "pal": 4, "glow": 1.0,
+     "nf": ("Segoe UI Semilight", "Segoe UI Light", "Helvetica Neue Light", "Avenir Next", "Arial", "DejaVu Sans",), "tf": ("Segoe UI Light", "Helvetica Neue Light", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "minimal", "name": "Minimal", "bg": 12, "style": 0, "tr": 1, "pal": 5, "glow": 0.15,
+     "nf": ("Segoe UI Light", "Helvetica Neue UltraLight", "Helvetica Neue Light", "Avenir Next Ultra Light", "Arial", "DejaVu Sans",), "tf": ("Segoe UI Light", "Helvetica Neue Light", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "synthwave", "name": "Synthwave", "bg": 4, "style": 8, "tr": 2, "pal": 6, "glow": 1.0,
+     "nf": ("Arial Black", "Futura Bold", "Futura", "Impact", "DejaVu Sans Bold",), "tf": ("Segoe UI Semibold", "Futura", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "cinema", "name": "Cinema", "bg": 6, "style": 0, "tr": 7, "pal": 7, "glow": 0.8,
+     "nf": ("Bahnschrift", "Futura Medium", "Futura", "Century Gothic", "Avenir Next", "Arial",), "tf": ("Bahnschrift", "Futura", "Century Gothic", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "aurora", "name": "Aurora", "bg": 5, "style": 5, "tr": 1, "pal": 8, "glow": 0.9,
+     "nf": ("Segoe UI Semibold", "Avenir Next Demi Bold", "Helvetica Neue Medium", "Arial", "DejaVu Sans",), "tf": ("Segoe UI", "Avenir Next", "Helvetica Neue", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "led_board", "name": "LED board", "bg": 11, "style": 7, "tr": 0, "pal": 9, "glow": 0.9,
+     "nf": ("Consolas Bold", "Consolas", "Menlo Bold", "Menlo", "Courier New Bold", "DejaVu Sans Mono Bold",), "tf": ("Consolas Bold", "Menlo Bold", "Courier New Bold", "DejaVu Sans Mono Bold",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "gold_gala", "name": "Gold gala", "bg": 7, "style": 4, "tr": 7, "pal": 10, "glow": 0.7,
+     "nf": ("Didot", "Bodoni 72", "Bodoni MT", "Times New Roman Bold", "Georgia Bold", "DejaVu Serif Bold",), "tf": ("Didot", "Bodoni MT", "Times New Roman", "Georgia",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "party", "name": "Party", "bg": 8, "style": 3, "tr": 2, "pal": 11, "glow": 1.2,
+     "nf": ("Arial Black", "Impact", "Helvetica Neue Condensed Black", "DejaVu Sans Bold",), "tf": ("Arial Black", "Helvetica Neue Bold", "Arial",), "fx": 1, "zero": None, "prog": 0},
+    {"key": "christmas", "name": "Christmas", "bg": 15, "style": 4, "tr": 7, "pal": 18, "glow": 0.9,
+     "nf": ("Cooper Black", "Georgia Bold", "Bodoni 72 Bold", "Times New Roman Bold", "DejaVu Serif Bold",), "tf": ("Georgia", "Baskerville", "Times New Roman", "DejaVu Serif",), "fx": 4, "zero": 'FELIZ NATAL!', "prog": 0},
+    {"key": "candy_cane", "name": "Candy cane", "bg": 13, "style": 9, "tr": 2, "pal": 18, "glow": 0.5,
+     "nf": ("Arial Rounded MT Bold", "Cooper Black", "Arial Black", "DejaVu Sans Bold",), "tf": ("Arial Rounded MT Bold", "Segoe UI Semibold", "Helvetica Neue", "Arial",), "fx": 4, "zero": 'FELIZ NATAL!', "prog": 0},
+    {"key": "snowy_night", "name": "Snowy night", "bg": 13, "style": 5, "tr": 1, "pal": 19, "glow": 0.9,
+     "nf": ("Segoe UI Semibold", "Avenir Next Demi Bold", "Helvetica Neue Medium", "Arial", "DejaVu Sans",), "tf": ("Segoe UI", "Avenir Next", "Helvetica Neue", "Arial",), "fx": 2, "zero": 'FELIZ NATAL!', "prog": 0},
+    {"key": "new_year", "name": "New Year", "bg": 14, "style": 4, "tr": 3, "pal": 20, "glow": 0.8,
+     "nf": ("Bahnschrift SemiBold", "Bahnschrift", "Futura Bold", "Futura", "Century Gothic", "DejaVu Sans Bold",), "tf": ("Bahnschrift", "Futura", "Century Gothic", "Arial",), "fx": 5, "zero": 'FELIZ {ano}!', "prog": 0},
+    {"key": "champagne", "name": "Champagne", "bg": 16, "style": 8, "tr": 6, "pal": 21, "glow": 0.7,
+     "nf": ("Didot", "Bodoni 72", "Bodoni MT", "Times New Roman Bold", "DejaVu Serif Bold",), "tf": ("Didot", "Bodoni MT", "Times New Roman", "DejaVu Serif",), "fx": 5, "zero": 'FELIZ ANO NOVO!', "prog": 0},
+    {"key": "disco", "name": "Disco", "bg": 17, "style": 1, "tr": 2, "pal": 22, "glow": 1.4,
+     "nf": ("Arial Black", "Futura Bold", "Impact", "DejaVu Sans Bold",), "tf": ("Arial Black", "Futura", "Arial",), "fx": 4, "zero": None, "prog": 0},
+    {"key": "keynote", "name": "Keynote", "bg": 18, "style": 0, "tr": 1, "pal": 23, "glow": 0.25,
+     "nf": ("Segoe UI Light", "SF Pro Display Light", "Helvetica Neue Light", "Avenir Next", "Arial", "DejaVu Sans",), "tf": ("Segoe UI", "SF Pro Display", "Helvetica Neue", "Arial",), "fx": 2, "zero": 'BEM-VINDOS', "prog": 0},
+    {"key": "progress_ring", "name": "Progress ring", "bg": 18, "style": 0, "tr": 2, "pal": 23, "glow": 0.35,
+     "nf": ("Segoe UI Semibold", "SF Pro Display Semibold", "Helvetica Neue Medium", "Avenir Next Demi Bold", "Arial", "DejaVu Sans",), "tf": ("Segoe UI", "SF Pro Display", "Helvetica Neue", "Arial",), "fx": 3, "zero": None, "prog": 1},
+    {"key": "tech_launch", "name": "Tech launch", "bg": 19, "style": 0, "tr": 7, "pal": 26, "glow": 0.9,
+     "nf": ("Bahnschrift SemiBold", "Bahnschrift", "DIN Alternate Bold", "Eurostile", "Helvetica Neue Medium", "DejaVu Sans Bold",), "tf": ("Bahnschrift", "DIN Alternate", "Helvetica Neue", "Arial",), "fx": 1, "zero": None, "prog": 2},
+    {"key": "gradient_flow", "name": "Gradient flow", "bg": 20, "style": 0, "tr": 2, "pal": 24, "glow": 0.3,
+     "nf": ("Segoe UI Semibold", "Avenir Next Demi Bold", "Helvetica Neue Medium", "Arial", "DejaVu Sans Bold",), "tf": ("Segoe UI", "Avenir Next", "Helvetica Neue", "Arial",), "fx": 4, "zero": None, "prog": 0},
+    {"key": "clean_light", "name": "Clean light", "bg": 22, "style": 0, "tr": 1, "pal": 25, "glow": 0.0,
+     "nf": ("Segoe UI Semibold", "SF Pro Display Semibold", "Helvetica Neue Medium", "Avenir Next Demi Bold", "Arial", "DejaVu Sans Bold",), "tf": ("Segoe UI", "SF Pro Display", "Helvetica Neue", "Arial",), "fx": 3, "zero": 'BEM-VINDOS', "prog": 2},
+    {"key": "geometric", "name": "Geometric", "bg": 21, "style": 0, "tr": 3, "pal": 27, "glow": 0.4,
+     "nf": ("Bahnschrift", "Futura Medium", "Futura", "Century Gothic", "Avenir Next", "Arial",), "tf": ("Bahnschrift", "Futura", "Century Gothic", "Arial",), "fx": 3, "zero": None, "prog": 0},
+)
+
+
+CDA_TRANS_TIME = (0.0, 0.35, 0.45, 0.55, 0.6, 0.75, 0.7, 0.45)
+CDA_TEXT_DEFAULT = ("Segoe UI Semibold", "Segoe UI", "Helvetica Neue Medium", "Helvetica Neue", "Avenir Next", "Arial", "DejaVu Sans")
+CDA_ZERO_STR = {"FELIZ NATAL!": "cd_end_xmas", "FELIZ {ano}!": "cd_end_year", "FELIZ ANO NOVO!": "cd_end_newyear",
+                "BEM-VINDOS": "cd_end_welcome"}
+CDA_KEYS = tuple(s_["key"] for s_ in CDA_SCENES)
+CDA_FPV = 32                        # floats per vertex of the text quads (8 x vec4)
+
+
+def cda_scene(cd):
+    """The Countdown Arena scene of a countdown (dict), or None for the classic look."""
+    th = (cd or {}).get("theme")
+    return next((s_ for s_ in CDA_SCENES if s_["key"] == th), None)
+
+
+def _cda_norm(s):
+    return "".join(ch for ch in str(s).lower() if ch.isalnum())
+
+
+_CDA_FONTS = {"index": None, "lock": threading.Lock()}
+
+
+def cda_font_index():
+    """[(path, face index, normalised family, normalised style, normalised file stem)] of the installed fonts (read once)."""
+    with _CDA_FONTS["lock"]:
+        if _CDA_FONTS["index"] is not None:
+            return _CDA_FONTS["index"]
+        from PIL import ImageFont
+        dirs = []
+        if sys.platform == "win32":
+            dirs += [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+                     os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")]
+        elif sys.platform == "darwin":
+            dirs += ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts",
+                     os.path.expanduser("~/Library/Fonts")]
+        else:
+            dirs += ["/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts"),
+                     os.path.expanduser("~/.local/share/fonts")]
+        out = []
+        for d in dirs:
+            if not d or not os.path.isdir(d):
+                continue
+            for root, _dn, files in os.walk(d):
+                if root.count(os.sep) - d.count(os.sep) > 4:
+                    continue
+                for fn in files:
+                    ext = os.path.splitext(fn)[1].lower()
+                    if ext not in (".ttf", ".otf", ".ttc"):
+                        continue
+                    p = os.path.join(root, fn)
+                    for idx in range(64 if ext == ".ttc" else 1):
+                        try:
+                            fam, sty = ImageFont.truetype(p, 12, index=idx).getname()
+                        except Exception:
+                            break
+                        out.append((p, idx, _cda_norm(fam), _cda_norm(sty), _cda_norm(os.path.splitext(fn)[0])))
+        _CDA_FONTS["index"] = out
+        return out
+
+
+def cda_find_font(name):
+    """(path, face) of an installed font by its name ("Segoe UI Semibold", "Arial Black"...), or None."""
+    want = _cda_norm(name)
+    if not want:
+        return None
+    best, score = None, 0
+    for p, idx, fam, sty, stem in cda_font_index():
+        if fam + sty == want:
+            sc = 10
+        elif fam == want and sty in ("", "regular", "roman", "book", "normal"):
+            sc = 8
+        elif fam == want:
+            sc = 5
+        elif stem == want:
+            sc = 4
+        elif (fam + sty).startswith(want):
+            sc = 3
+        else:
+            continue
+        if sc > score:
+            best, score = (p, idx), sc
+    return best
+
+
+class CdaFont:
+    """A signed-distance-field atlas of one font (the plugin's FontAtlas: 96 px per em, 12 px spread, drawn at 3x and averaged)."""
+    EM, SPREAD, SUPER, SIZE = 96, 12, 3, 2048
+
+    def __init__(self, candidates):
+        from PIL import ImageFont
+        self.font, self.name = None, "(built-in)"
+        E = self.EM * self.SUPER
+        for c in candidates:
+            hit = cda_find_font(c) if c else None
+            if hit is None:
+                continue
+            try:
+                f = ImageFont.truetype(hit[0], E, index=hit[1])
+                if all(f.getlength(ch) > 0 for ch in "0A5e"):
+                    self.font, self.name = f, c
+                    break
+            except Exception:
+                continue
+        if self.font is None:
+            for c in ("DejaVuSans.ttf", "arial.ttf", "Arial.ttf"):
+                try:
+                    self.font = ImageFont.truetype(c, E)
+                    break
+                except Exception:
+                    pass
+        if self.font is None:
+            self.font = ImageFont.load_default(E)
+        try:
+            a, d = self.font.getmetrics()
+        except Exception:
+            a, d = E * 0.8, E * 0.2
+        self.ascent, self.descent = a / E, -d / E
+        try:
+            self.digit_top = -self.font.getbbox("0", anchor="ls")[1] / E
+        except Exception:
+            self.digit_top = self.ascent * 0.9
+        self.digit_adv = max([0.3] + [self.font.getlength(str(i)) / E for i in range(10)])
+        self.glyphs, self.kerns = {}, {}
+        self.pixels = np.zeros((self.SIZE, self.SIZE), np.uint8)
+        self.shelf = [1, 1, 0]
+        self.tex, self.dirty = 0, (0, self.SIZE)
+
+    def _reset(self):
+        self.glyphs.clear()
+        self.pixels[:] = 0
+        self.shelf = [1, 1, 0]
+        self.dirty = (0, self.SIZE)
+
+    def _pack(self, w, h):
+        x, y, sh = self.shelf
+        if x + w + 1 > self.SIZE:
+            x, y, sh = 1, y + sh + 1, 0
+        if y + h + 1 > self.SIZE:
+            return None
+        self.shelf = [x + w + 1, y, max(sh, h)]
+        return x, y
+
+    @staticmethod
+    def _sdf(inside, R):
+        """Distance (in pixels) of every pixel to the nearest pixel of the other kind: inside > 0, outside < 0."""
+        try:
+            import cv2
+            din = cv2.distanceTransform(inside.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+            dout = cv2.distanceTransform((~inside).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+            return np.where(inside, din - 0.5, -(dout - 0.5))
+        except ImportError:
+            pass
+
+        def near(tgt):                                   # squared distance to the nearest `tgt` pixel, up to R (separable)
+            h, w = tgt.shape
+            big = float(R * R * 4)
+            col = np.full((h, w), big, np.float32)
+            for dy in range(-R, R + 1):
+                sh = np.zeros_like(tgt)
+                if dy >= 0:
+                    sh[:h - dy] = tgt[dy:]
+                else:
+                    sh[-dy:] = tgt[:h + dy]
+                col = np.where(sh, np.minimum(col, dy * dy), col)
+            res = col.copy()
+            for dx in range(-R, R + 1):
+                sh = np.full_like(col, big)
+                if dx >= 0:
+                    sh[:, :w - dx] = col[:, dx:]
+                else:
+                    sh[:, -dx:] = col[:, :w + dx]
+                res = np.minimum(res, sh + dx * dx)
+            return np.sqrt(res)
+        return np.where(inside, near(~inside) - 0.5, -(near(inside) - 0.5))
+
+    def get(self, cp):
+        g = self.glyphs.get(cp)
+        if g is not None:
+            return g
+        from PIL import Image, ImageDraw
+        E, S, P = self.EM * self.SUPER, self.SUPER, self.SPREAD * self.SUPER
+        ch = chr(cp)
+        g = {"empty": True, "adv": 0.0}
+        try:
+            g["adv"] = self.font.getlength(ch) / E
+            x0, y0, x1, y1 = self.font.getbbox(ch, anchor="ls")
+        except Exception:
+            x0 = y0 = x1 = y1 = 0
+        bw, bh = x1 - x0, y1 - y0
+        if bw > 0 and bh > 0 and not ch.isspace():
+            W, H = bw + 2 * P, bh + 2 * P
+            W, H = (W + S - 1) // S * S, (H + S - 1) // S * S
+            w, h = W // S, H // S
+            at = self._pack(w, h)
+            if at is None:
+                diag_log("countdown scenes: font atlas full, reset")
+                self._reset()
+                at = self._pack(w, h)
+            im = Image.new("L", (W, H), 0)
+            ImageDraw.Draw(im).text((P - x0, P - y0), ch, font=self.font, fill=255, anchor="ls")
+            inside = np.asarray(im) >= 128
+            sd = self._sdf(inside, P + S)
+            d = sd.reshape(h, S, w, S).mean(axis=(1, 3)) / S
+            v = np.clip(np.rint((0.5 + d / (2.0 * self.SPREAD)) * 255.0), 0, 255).astype(np.uint8)
+            ax, ay = at
+            self.pixels[ay:ay + h, ax:ax + w] = v
+            pl, pt = (x0 - P) / E, -(y0 - P) / E
+            g.update(empty=False, pl=pl, pr=pl + W / E, pt=pt, pb=pt - H / E, u0=ax / self.SIZE, u1=(ax + w) / self.SIZE,
+                     v0=(ay + h) / self.SIZE, v1=ay / self.SIZE)
+            lo, hi = self.dirty if self.dirty else (ay, ay + h)
+            self.dirty = (min(lo, ay), max(hi, ay + h))
+        self.glyphs[cp] = g
+        return g
+
+    def kern(self, a, b):
+        k = self.kerns.get((a, b))
+        if k is None:
+            try:
+                E = self.EM * self.SUPER
+                k = (self.font.getlength(chr(a) + chr(b)) - self.font.getlength(chr(a)) - self.font.getlength(chr(b))) / E
+            except Exception:
+                k = 0.0
+            self.kerns[(a, b)] = k
+        return k
+
+    def texture(self):
+        gl = _gl
+        if not self.tex:
+            self.tex = gl.glGenTextures(1)
+            gl.glBindTexture(gl.GL_TEXTURE_2D, self.tex)
+            for p, v in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR), (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
+                         (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE), (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
+                gl.glTexParameteri(gl.GL_TEXTURE_2D, p, v)
+            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_R8, self.SIZE, self.SIZE, 0, gl.GL_RED, gl.GL_UNSIGNED_BYTE, None)
+            self.dirty = (0, self.SIZE)
+        if self.dirty:
+            y0, y1 = self.dirty
+            if y1 > y0:
+                gl.glBindTexture(gl.GL_TEXTURE_2D, self.tex)
+                gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 1)
+                gl.glTexSubImage2D(gl.GL_TEXTURE_2D, 0, 0, y0, self.SIZE, y1 - y0, gl.GL_RED, gl.GL_UNSIGNED_BYTE,
+                                   np.ascontiguousarray(self.pixels[y0:y1]))
+            self.dirty = None
+        return self.tex
+
+    def release(self):
+        if self.tex:
+            try:
+                _gl.glDeleteTextures([self.tex])
+            except Exception:
+                pass
+        self.tex = 0
+
+
+def _cda_mix(a, b, w):
+    return tuple(a[i] + (b[i] - a[i]) * w for i in range(3))
+
+
+def _cda_c01(x):
+    return 0.0 if x < 0.0 else (1.0 if x > 1.0 else x)
+
+
+def _cda_ease_back(t):
+    c1, c3 = 1.70158, 2.70158
+    return 1.0 + c3 * (t - 1.0) ** 3 + c1 * (t - 1.0) ** 2
+
+
+class CdaRenderer:
+    """The Countdown Arena plugin's frame (ProcessOpenGL), ported: the same shaders, layout, transitions, bloom and zero effects.
+    Lives on one thread with a current OpenGL >= 3.3 core context. render(state) draws into its own picture (W x H)."""
+
+    def __init__(self, W, H, glsl="410"):
+        gl = _gl
+        self.W, self.H = W, H
+        ver = "#version 410 core" if glsl == "410" else "#version 330 core"
+        fix = lambda s_: s_.replace("#version 410 core", ver)
+        self.p_text = self._prog(fix(CDA_TEXT_VS), fix(CDA_TEXT_FS))
+        self.p_down = self._prog(fix(CDA_FULLSCREEN_VS), fix(CDA_DOWN_FS))
+        self.p_blur = self._prog(fix(CDA_FULLSCREEN_VS), fix(CDA_BLUR_FS))
+        self.p_comp = self._prog(fix(CDA_FULLSCREEN_VS), fix(CDA_COMPOSITE_FS))
+        self.vao = gl.glGenVertexArrays(1)
+        self.vbo = gl.glGenBuffers(1)
+        gl.glBindVertexArray(self.vao)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self.vbo)
+        for i in range(8):
+            gl.glEnableVertexAttribArray(i)
+            gl.glVertexAttribPointer(i, 4, gl.GL_FLOAT, gl.GL_FALSE, CDA_FPV * 4, ctypes.c_void_p(i * 16))
+        gl.glBindVertexArray(0)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
+        self.empty_vao = gl.glGenVertexArrays(1)
+        self.rt = {}
+        self._target("out", W, H, gl.GL_RGBA8)
+        self._target("text", W, H, gl.GL_RGBA8)
+        for name, div in (("bA", 4), ("bB", 4), ("b2A", 12), ("b2B", 12)):
+            self._target(name, max(1, W // div), max(1, H // div), gl.GL_RGBA16F)
+        self.locs = {}
+        self.fonts, self.font_key = {}, {}
+        self.logo = (None, 0, 0, 0)                    # (path, texture, w, h)
+        self.cells, self.shown = [], None
+        self.em_s, self.tension_s, self.bg_time, self.last = 0.0, 0.0, 0.0, None
+
+    # -- GL helpers -----------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _prog(vs_src, fs_src):
+        gl = _gl
+
+        def sh(kind, src):
+            s_ = gl.glCreateShader(kind)
+            gl.glShaderSource(s_, src)
+            gl.glCompileShader(s_)
+            if not gl.glGetShaderiv(s_, gl.GL_COMPILE_STATUS):
+                log = gl.glGetShaderInfoLog(s_)
+                raise RuntimeError("shader: " + (log.decode("utf-8", "replace") if isinstance(log, bytes) else str(log))[:600])
+            return s_
+        v, f = sh(gl.GL_VERTEX_SHADER, vs_src), sh(gl.GL_FRAGMENT_SHADER, fs_src)
+        p = gl.glCreateProgram()
+        gl.glAttachShader(p, v)
+        gl.glAttachShader(p, f)
+        gl.glLinkProgram(p)
+        gl.glDeleteShader(v)
+        gl.glDeleteShader(f)
+        if not gl.glGetProgramiv(p, gl.GL_LINK_STATUS):
+            log = gl.glGetProgramInfoLog(p)
+            raise RuntimeError("link: " + (log.decode("utf-8", "replace") if isinstance(log, bytes) else str(log))[:600])
+        return p
+
+    def _target(self, name, w, h, fmt):
+        gl = _gl
+        t = gl.glGenTextures(1)
+        gl.glBindTexture(gl.GL_TEXTURE_2D, t)
+        for p, v in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR), (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
+                     (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE), (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
+            gl.glTexParameteri(gl.GL_TEXTURE_2D, p, v)
+        gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, fmt, w, h, 0, gl.GL_RGBA,
+                        gl.GL_HALF_FLOAT if fmt == gl.GL_RGBA16F else gl.GL_UNSIGNED_BYTE, None)
+        f = gl.glGenFramebuffers(1)
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, f)
+        gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, t, 0)
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0)
+        self.rt[name] = (f, t, w, h)
+
+    def _loc(self, prog, name):
+        k = (prog, name)
+        v = self.locs.get(k)
+        if v is None:
+            v = self.locs[k] = _gl.glGetUniformLocation(prog, name)
+        return v
+
+    def release(self):
+        gl = _gl
+        try:
+            for f, t, _w, _h in self.rt.values():
+                gl.glDeleteFramebuffers(1, [f])
+                gl.glDeleteTextures([t])
+            for p in (self.p_text, self.p_down, self.p_blur, self.p_comp):
+                gl.glDeleteProgram(p)
+            for f in self.fonts.values():
+                f.release()
+            if self.logo[1]:
+                gl.glDeleteTextures([self.logo[1]])
+        except Exception:
+            pass
+
+    # -- fonts / logo ---------------------------------------------------------------------------------------------------
+    def _font(self, role, cands):
+        key = tuple(cands)
+        if self.font_key.get(role) != key:
+            old = self.fonts.get(role)
+            if old is not None:
+                old.release()
+            self.fonts[role] = CdaFont(cands)
+            self.font_key[role] = key
+            if role == "num":
+                self.cells, self.shown = [], None          # (the glyphs belong to the old font)
+            diag_log(f"countdown scenes: {role} font {self.fonts[role].name}")
+        return self.fonts[role]
+
+    def _logo(self, path):
+        gl = _gl
+        if self.logo[0] == path:
+            return self.logo
+        if self.logo[1]:
+            gl.glDeleteTextures([self.logo[1]])
+        self.logo = (path, 0, 0, 0)
+        if path and os.path.isfile(path):
+            try:
+                from PIL import Image
+                im = Image.open(path).convert("RGBA")
+                im.thumbnail((2048, 2048))
+                t = gl.glGenTextures(1)
+                gl.glBindTexture(gl.GL_TEXTURE_2D, t)
+                for p, v in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR), (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
+                             (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE), (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
+                    gl.glTexParameteri(gl.GL_TEXTURE_2D, p, v)
+                gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 1)
+                gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, im.width, im.height, 0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, im.tobytes())
+                gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
+                self.logo = (path, t, im.width, im.height)
+            except Exception as exc:
+                diag_log(f"countdown scenes: logo «{path}»: {exc}")
+        return self.logo
+
+    # -- layout (CountdownArena::UpdateCells / EmitQuad / LayoutNumbers / LayoutText) --------------------------------------
+    def _cells(self, text, now):
+        if text == self.shown:
+            return
+        cps = [ord(c) for c in text]
+        n, o = len(cps), len(self.cells)
+        nxt = []
+        for i in range(n):
+            fr = n - 1 - i
+            c = dict(self.cells[o - 1 - fr]) if fr < o else {"cur": 32, "prev": 32, "changed": -1e9}
+            if c["cur"] != cps[i]:
+                c["prev"], c["cur"] = c["cur"], cps[i]
+                c["changed"] = -1e9 if self.shown is None else now
+            nxt.append(c)
+        self.cells, self.shown = nxt, text
+
+    @staticmethod
+    def _quad(v, ga, gax, gb, gbx, cx0, cy0, cx1, cy1, margin, em, ox, base, xf, t, tr, alpha, seed, card, bright):
+        pa = (gax + ga["pl"], ga["pb"], gax + ga["pr"], ga["pt"]) if not ga["empty"] else (0, 0, 0, 0)
+        ua = (ga["u0"], ga["v0"], ga["u1"], ga["v1"]) if not ga["empty"] else (0, 0, 0, 0)
+        pb = (gbx + gb["pl"], gb["pb"], gbx + gb["pr"], gb["pt"]) if not gb["empty"] else (0, 0, 0, 0)
+        ub = (gb["u0"], gb["v0"], gb["u1"], gb["v1"]) if not gb["empty"] else (0, 0, 0, 0)
+        if ga["empty"] and gb["empty"] and not card:
+            return
+        x0, x1, y0, y1 = cx0 - margin, cx1 + margin, cy0 - margin, cy1 + margin
+        xcx, xcy, xs, xox, xoy = xf
+        rest = (cx0, cy0, cx1, cy1) + pa + ua + pb + ub + (t, float(tr), alpha, seed, 1.0 if card else 0.0, bright, 0.0, 0.0)
+        for lx, ly in ((x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)):
+            px, py = ox + lx * em, base + ly * em
+            px, py = xcx + (px - xcx) * xs + xox, xcy + (py - xcy) * xs + xoy
+            v.extend((px, py, lx, ly))
+            v.extend(rest)
+
+    def _numbers(self, v, f, em, ox, base, xf, alpha, tr, tdur, cards, now, dry=False):
+        gap = 0.1 if cards else 0.0
+        y0, y1 = (-0.2 if cards else -0.14), f.digit_top + (0.2 if cards else 0.14)
+        widths, total = [], 0.0
+        for i, c in enumerate(self.cells):
+            ch = c["cur"]
+            if 48 <= ch <= 57:
+                w = f.digit_adv * (1.12 if cards else 1.0)
+            else:
+                w = f.get(ch)["adv"] * (1.25 if cards else 1.0)
+                if ch == 32:
+                    w *= 0.6
+            widths.append(w)
+            total += w + (gap if i else 0.0)
+        if dry:
+            return total
+        x = 0.0
+        for i, c in enumerate(self.cells):
+            w = widths[i]
+            gb, ga = f.get(c["cur"]), f.get(c["prev"])
+            t = (now - c["changed"]) / tdur if tdur > 0 else 1.0
+            if c["prev"] == c["cur"]:
+                t = 1.0
+            t = _cda_c01(t)
+            dig_c, dig_p = 48 <= c["cur"] <= 57, 48 <= c["prev"] <= 57
+            card = cards and (dig_c or (t < 1.0 and dig_p))
+            trn = tr
+            if trn == 3 and not card and not (dig_c and dig_p):
+                trn = 1
+            margin = w * 0.45 if trn in (6, 7, 5) and t < 1.0 else 0.02
+            seed = i * 7.13 + math.fmod(c["changed"], 13.0)
+            self._quad(v, ga, x + (w - ga["adv"]) * 0.5, gb, x + (w - gb["adv"]) * 0.5, x, y0, x + w, y1, margin, em, ox, base, xf,
+                       t, trn, alpha, seed, card, 1.0)
+            x += w + gap
+        return total
+
+    def _text(self, v, f, text, em, cx, base, xf, alpha):
+        cps = [ord(c) for c in text]
+        width = sum(f.get(c)["adv"] + (f.kern(c, cps[i + 1]) if i + 1 < len(cps) else 0.0) for i, c in enumerate(cps))
+        if alpha <= 0.0:
+            return width
+        ox, x = cx - width * em * 0.5, 0.0
+        for i, c in enumerate(cps):
+            g = f.get(c)
+            self._quad(v, g, x, g, x, x, f.descent, x + max(g["adv"], 0.01), f.ascent, 0.02, em, ox, base, xf, 1.0, 0, alpha, 0.0,
+                       False, 1.0)
+            x += g["adv"] + (f.kern(c, cps[i + 1]) if i + 1 < len(cps) else 0.0)
+        return width
+
+    def _batch(self, v, tex, style, image, cols, now):
+        gl = _gl
+        if not v or not tex:
+            return
+        p = self.p_text
+        gl.glUseProgram(p)
+        gl.glUniform2f(self._loc(p, "uViewport"), float(self.W), float(self.H))
+        gl.glUniform1i(self._loc(p, "uAtlas"), 0)
+        gl.glUniform1i(self._loc(p, "uStyle"), style)
+        gl.glUniform1i(self._loc(p, "uImage"), 1 if image else 0)
+        for n_, c in zip(("uColA", "uColB", "uColC"), cols):
+            gl.glUniform3f(self._loc(p, n_), *c)
+        gl.glUniform1f(self._loc(p, "uTime"), now)
+        gl.glUniform1f(self._loc(p, "uSpreadEm"), CdaFont.SPREAD / CdaFont.EM)
+        gl.glActiveTexture(gl.GL_TEXTURE0)
+        gl.glBindTexture(gl.GL_TEXTURE_2D, tex)
+        gl.glBindVertexArray(self.vao)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self.vbo)
+        arr = np.asarray(v, np.float32)
+        gl.glBufferData(gl.GL_ARRAY_BUFFER, arr.nbytes, arr, gl.GL_STREAM_DRAW)
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, len(v) // CDA_FPV)
+        gl.glBindVertexArray(0)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
+
+    # -- one frame ------------------------------------------------------------------------------------------------------
+    def render(self, st, now):
+        """st: scene (dict of CDA_SCENES), numbers (str), alpha, overtime, zt (s since zero or -1), zero_text, logo (path),
+        zero_pos ((x, y, text size, logo size) or None = centred), title, below, msg, msg_alpha, msg_pos, tension, tension_s,
+        remaining, running, progress, size (0..1), cx, cy (0..1, y down), text_size (1 = the plugin's)."""
+        gl = _gl
+        W, H = self.W, self.H
+        dt = 0.0 if self.last is None else max(0.0, now - self.last)
+        self.last = now
+        sc = st["scene"]
+        style, trn = sc["style"], sc["tr"]
+        zero_fx = sc["fx"]
+        zt = st["zt"]
+        # tension / last seconds (the app's «tension at N seconds»: on = the plugin's tension + last-10-s enlarge and shake)
+        tension_t = pulse = edge = last10 = 0.0
+        rem = st["remaining"]
+        if st["tension"] and rem < 1e8 and st["running"]:
+            t_start = max(1.0, st["tension_s"])
+            tension_t = 0.75 * _cda_c01(1.0 - rem / t_start)
+            since = math.ceil(rem - 1e-9) - rem
+            pulse = tension_t * math.exp(-since * 5.0)
+            if rem <= min(10.0, t_start):
+                last10 = _cda_c01((1.0 - rem / min(10.0, t_start)) * 0.85 + 0.15)
+                edge = math.exp(-since * 4.0) * (0.35 + 0.65 * last10)
+        self.tension_s += (tension_t - self.tension_s) * min(1.0, dt * 3.0)
+        if 0 <= zt < 0.1:
+            self.tension_s = tension_t
+        tension = self.tension_s
+        pal = CDA_PALETTES[sc["pal"]]
+        ca, cb, cc, cdd = pal
+        w = min(1.0, tension * 1.1)
+        ca, cb, cc = _cda_mix(ca, (1.0, 0.62, 0.22), w), _cda_mix(cb, (1.0, 0.22, 0.05), w), _cda_mix(cc, (1.0, 0.35, 0.08), w)
+        if st["overtime"]:
+            ca, cc = _cda_mix(ca, (1.0, 0.3, 0.25), 0.7), _cda_mix(cc, (1.0, 0.15, 0.1), 0.7)
+        nf = self._font("num", list(st.get("num_fonts") or ()) + list(sc["nf"]))
+        tf = self._font("txt", list(st.get("txt_fonts") or ()) + list(sc["tf"]) + list(CDA_TEXT_DEFAULT))
+        zf = nf
+        self._cells(st["numbers"], now)
+        cards = style == 6
+        tdur = min(CDA_TRANS_TIME[trn], 0.85)
+        # ---- layout
+        cx, cy = W * st["cx"], H * (1.0 - st["cy"])
+        y0n, y1n = (-0.2 if cards else -0.14), nf.digit_top + (0.2 if cards else 0.14)
+        block = y1n - y0n
+        v_num, v_lab, v_zero, v_logo = [], [], [], []
+        width_em = self._numbers(None, nf, 1, 0, 0, None, 1, 0, 0, cards, now, dry=True)
+        prog = sc["prog"]
+        progress = st["progress"]
+        ring_r = min(max(st["size"] * H * 1.05, 0.12 * H), 0.46 * min(W, H))
+        em_t = st["size"] * H / block
+        max_w = 2.0 * ring_r * 0.74 if prog == 1 else 0.94 * W
+        if prog == 1:
+            em_t = min(em_t, ring_r * 0.62 / block)
+        if width_em > 0 and width_em * em_t > max_w:
+            em_t = max_w / width_em
+        if self.em_s <= 0 or dt <= 0 or abs(em_t - self.em_s) > self.em_s * 0.6:
+            self.em_s = em_t
+        else:
+            self.em_s += (em_t - self.em_s) * min(1.0, dt * 6.0)
+        em = self.em_s
+        max_sc = ((2.0 * ring_r * 0.8 if prog == 1 else 0.985 * W) / (width_em * em)) if width_em > 0 else 2.0
+        s_ = 1.0 + 0.22 * last10 + 0.05 * edge + 0.03 * pulse
+        xs = min(s_, max(1.0, max_sc))
+        amp = 0.5 * last10 * em * 0.035
+        xox = amp * (math.sin(now * 41.3) * 0.6 + math.sin(now * 23.1 + 1.3) * 0.4)
+        xoy = amp * (math.sin(now * 37.7 + 2.1) * 0.6 + math.sin(now * 19.9) * 0.4)
+        if zt >= 0 and zero_fx == 3:
+            xs *= 1.0 + zt * 1.5
+        xf = (cx, cy, xs, xox, xoy)
+        base = cy - em * (y0n + y1n) * 0.5
+        if st["alpha"] > 0.001 and st["numbers"]:
+            self._numbers(v_num, nf, em, cx - width_em * em * 0.5, base, xf, st["alpha"], trn, tdur, cards, now)
+        num_top = cy + block * em * 0.5 * xs
+        num_bot = cy - block * em * 0.5 * xs
+        cap_t = max(0.4, tf.digit_top)
+        lab_em = 0.22 * block * em / cap_t * st.get("text_size", 1.0)
+        none = (0.0, 0.0, 1.0, 0.0, 0.0)
+        show_zero, zero_a = st["show_zero"], st["zero_alpha"]
+        lab_a = (1.0 - zero_a if show_zero else 1.0) * (0.6 if st["overtime"] else 1.0)
+
+        def fit(f, s, e):
+            wd = self._text(None, f, s, 1, 0, 0, none, 0)
+            mw = min(0.94 * W, 2.0 * ring_r * 0.8) if prog == 1 else 0.94 * W
+            return mw / wd if wd > 0 and wd * e > mw else e
+        if st["title"] and lab_a > 0:
+            e = fit(tf, st["title"], lab_em)
+            self._text(v_lab, tf, st["title"], e, cx + xox, num_top + e * 0.32, none, lab_a)
+        below_y = num_bot - lab_em * (0.32 + cap_t)
+        ma = st["msg_alpha"]
+        if st["below"] and lab_a * (1.0 - (ma if st["msg_pos"] is None else 0.0)) > 0:
+            e = fit(tf, st["below"], lab_em)
+            self._text(v_lab, tf, st["below"], e, cx + xox, num_bot - e * (0.32 + cap_t), none,
+                       lab_a * (1.0 - (ma if st["msg_pos"] is None else 0.0)))
+        if ma > 0 and st["msg"]:
+            if st["msg_pos"] is None:                     # the plugin's place: under the numbers
+                e = fit(tf, st["msg"], lab_em * 1.1)
+                y = num_bot - e * (0.32 + cap_t) if not st["below"] else below_y
+                self._text(v_lab, tf, st["msg"], e, cx + xox, y, none, ma * lab_a)
+            else:                                         # its own place and size (% of the picture)
+                mx, my, ms = st["msg_pos"]
+                e = fit(tf, st["msg"], lab_em * 1.1 * ms)
+                self._text(v_lab, tf, st["msg"], e, W * mx, H * (1.0 - my) - cap_t * e * 0.5, none, ma)
+        draw_logo = False
+        if show_zero and zero_a > 0:
+            e_ = _cda_c01(zt / 0.6)
+            scl = 0.25 + 0.75 * _cda_ease_back(e_) if zero_fx == 3 else 0.85 + 0.15 * _cda_ease_back(e_)
+            lg = self._logo(st["logo"]) if st["logo"] else (None, 0, 0, 0)
+            want_logo = bool(lg[1] and lg[3] > 0)
+            ztext = st["zero_text"]
+            want_txt = bool(ztext)
+            zp = st["zero_pos"]
+            text_h = st["size"] * H * (0.4 if want_logo else 0.6) * (zp[2] if zp else 1.0)
+            logo_h = min(st["size"] * H * (1.0 if want_txt else 1.4) * (zp[3] if zp else 1.0), H * 0.95)
+            tcx = lcx = cx
+            text_cy = logo_cy = cy
+            if zp is not None:                            # their own places (% of the picture)
+                tcx, text_cy = W * zp[0][0], H * (1.0 - zp[0][1])
+                lcx, logo_cy = W * zp[1][0], H * (1.0 - zp[1][1])
+            elif want_txt and want_logo:
+                gap_px = text_h * 0.25
+                logo_h = max(0.1 * H, min(logo_h, 0.95 * H - gap_px - text_h))
+                tot = logo_h + gap_px + text_h
+                logo_cy = cy + tot * 0.5 - logo_h * 0.5
+                text_cy = cy - tot * 0.5 + text_h * 0.5
+            if want_txt:
+                cap_z = max(0.4, zf.digit_top)
+                ze = fit(zf, ztext, text_h / cap_z)
+                self._text(v_zero, zf, ztext, ze, tcx, text_cy - cap_z * ze * 0.5, (tcx, text_cy, scl, 0.0, 0.0), zero_a)
+            if want_logo:
+                lw = logo_h * lg[2] / float(lg[3])
+                if lw > W * 0.95:
+                    lw = W * 0.95
+                    logo_h = lw * lg[3] / float(lg[2])
+                lw, lh = lw * scl, logo_h * scl
+                img = {"empty": False, "u0": 0.0, "v0": 1.0, "u1": 1.0, "v1": 0.0, "pl": 0.0, "pb": 0.0, "pr": 1.0, "pt": 1.0}
+                self._quad(v_logo, img, 0, img, 0, lcx - lw * 0.5, logo_cy - lh * 0.5, lcx + lw * 0.5, logo_cy + lh * 0.5, 0, 1, 0, 0,
+                           none, 1, 0, zero_a, 0, False, 1)
+                draw_logo = True
+        # ---- text layer
+        gl.glDisable(gl.GL_DEPTH_TEST)
+        gl.glDisable(gl.GL_CULL_FACE)
+        gl.glDisable(gl.GL_SCISSOR_TEST)
+        fbo = self.rt["text"][0]
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, fbo)
+        gl.glViewport(0, 0, W, H)
+        gl.glClearColor(0, 0, 0, 0)
+        gl.glClear(gl.GL_COLOR_BUFFER_BIT)
+        gl.glEnable(gl.GL_BLEND)
+        gl.glBlendFunc(gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
+        metal = style in (4, 2)
+        lab_style = 0 if (metal or style in (6, 9)) else style
+        zero_style = 0 if style in (6, 9) else style
+        cols = (ca, cb, cc)
+        if v_num:
+            self._batch(v_num, nf.texture(), style, False, cols, now)
+        if v_zero:
+            self._batch(v_zero, zf.texture(), zero_style, False, cols, now)
+        if lab_style == 0 and style != 0:
+            lc = _cda_mix(cc, (1, 1, 1), 0.25) if metal else ca
+            cols = (lc, lc, cc)
+        if v_lab:
+            self._batch(v_lab, tf.texture(), lab_style, False, cols, now)
+        if draw_logo:
+            self._batch(v_logo, self.logo[1], 0, True, cols, now)
+        gl.glDisable(gl.GL_BLEND)
+        # ---- bloom
+        gl.glBindVertexArray(self.empty_vao)
+
+        def pas(dst, prog_, src_tex, ux, uy, uname):
+            f_, _t, w_, h_ = self.rt[dst]
+            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, f_)
+            gl.glViewport(0, 0, w_, h_)
+            gl.glUseProgram(prog_)
+            gl.glUniform1i(self._loc(prog_, "uSrc"), 0)
+            gl.glUniform2f(self._loc(prog_, uname), ux, uy)
+            gl.glActiveTexture(gl.GL_TEXTURE0)
+            gl.glBindTexture(gl.GL_TEXTURE_2D, src_tex)
+            gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
+        R = self.rt
+        pas("bA", self.p_down, R["text"][1], 1.0 / W, 1.0 / H, "uTexel")
+        pas("bB", self.p_blur, R["bA"][1], 1.0 / R["bA"][2], 0.0, "uStep")
+        pas("bA", self.p_blur, R["bB"][1], 0.0, 1.0 / R["bA"][3], "uStep")
+        pas("b2A", self.p_down, R["bA"][1], 1.0 / R["bA"][2], 1.0 / R["bA"][3], "uTexel")
+        pas("b2B", self.p_blur, R["b2A"][1], 1.0 / R["b2A"][2], 0.0, "uStep")
+        pas("b2A", self.p_blur, R["b2B"][1], 0.0, 1.0 / R["b2A"][3], "uStep")
+        # ---- composite
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, R["out"][0])
+        gl.glViewport(0, 0, W, H)
+        p = self.p_comp
+        gl.glUseProgram(p)
+        u1f = lambda n_, x_: gl.glUniform1f(self._loc(p, n_), float(x_))
+        u1i = lambda n_, x_: gl.glUniform1i(self._loc(p, n_), int(x_))
+        u3f = lambda n_, c_: gl.glUniform3f(self._loc(p, n_), *[float(x_) for x_ in c_])
+        self.bg_time += dt
+        u1i("uText", 0)
+        u1i("uBloom", 1)
+        u1i("uBloom2", 2)
+        gl.glUniform2f(self._loc(p, "uRes"), float(W), float(H))
+        gl.glUniform2f(self._loc(p, "uCenter"), cx / W, cy / H)
+        u1f("uTime", math.fmod(self.bg_time, 3600.0))
+        u1f("uClock", math.fmod(now, 3600.0))
+        u1i("uBg", sc["bg"])
+        u3f("uColA", ca)
+        u3f("uColB", cb)
+        u3f("uColC", cc)
+        u3f("uColD", cdd)
+        u3f("uSolid", (0.0, 0.0, 0.0))
+        u1f("uBgDim", 1.0)
+        u1f("uGlow", sc["glow"])
+        u1f("uTension", tension)
+        u1f("uPulse", pulse)
+        u1f("uEdgePulse", edge)
+        u1f("uFade", 1.0)
+        u1f("uLedPx", max(3.0, em * 0.045))
+        u1i("uLed", 1 if style == 7 else 0)
+        u1i("uZeroFx", zero_fx)
+        show_prog = prog != 0 and not show_zero and st["alpha"] > 0.01
+        u1i("uProg", prog if show_prog else 0)
+        u1f("uProgress", progress)
+        u1f("uProgAlpha", st["alpha"])
+        gl.glUniform2f(self._loc(p, "uProgC"), cx, cy)
+        u1f("uProgR", ring_r)
+        u1f("uProgT", max(3.0, ring_r * 0.045))
+        bar_w = min(max(width_em * em * 1.05, 0.3 * W), 0.85 * W)
+        bar_h = max(4.0, block * em * 0.06)
+        bar_y = num_bot - block * em * 0.16 - bar_h * 0.5
+        if st["below"] or (ma > 0 and st["msg_pos"] is None):
+            bar_y -= lab_em * 1.45
+        gl.glUniform4f(self._loc(p, "uBar"), cx, max(bar_y, bar_h * 2.0), bar_w, bar_h)
+        u1f("uZeroT", zt if 0 <= zt < 30 else -1.0)
+        for unit, name in ((0, "text"), (1, "bA"), (2, "b2A")):
+            gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
+            gl.glBindTexture(gl.GL_TEXTURE_2D, R[name][1])
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
+        for unit in (2, 1, 0):
+            gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
+            gl.glBindTexture(gl.GL_TEXTURE_2D, 0)
+        gl.glBindVertexArray(0)
+        gl.glUseProgram(0)
+        gl.glPixelStorei(gl.GL_PACK_ALIGNMENT, 1)
+        raw = gl.glReadPixels(0, 0, W, H, gl.GL_BGR, gl.GL_UNSIGNED_BYTE)
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0)
+        frame = np.frombuffer(raw if isinstance(raw, (bytes, bytearray)) else bytes(raw), np.uint8).reshape(H, W, 3)[::-1]
+        return np.ascontiguousarray(frame)
+
+
+CDA_FAIL = {"msg": "", "told": False}
+CDA_OLD_THEMES = {"sport": "tech_launch", "elegant": "gold_gala", "sunset": "synthwave", "retro": "led_board", "corporate": "keynote"}
+
+
+def cda_fmt(secs, up=False):
+    """The plugin's numbers: M:SS (H:MM:SS from one hour), no leading zero."""
+    s = int(math.floor(secs + 1e-6)) if up else int(math.ceil(max(0.0, secs) - 1e-6))
+    s = max(0, s)
+    h, m, ss = s // 3600, (s // 60) % 60, s % 60
+    return f"{h}:{m:02d}:{ss:02d}" if h else f"{s // 60}:{ss:02d}"
+
+
+def cda_year_text(text, left):
+    """{ano} / {year}: the year in which zero falls (so "FELIZ {ano}!" says 2027 during the last minutes of 2026)."""
+    if "{" not in text:
+        return text
+    y = time.localtime(time.time() + max(0.0, left)).tm_year
+    return text.replace("{ano}", str(y)).replace("{year}", str(y))
+
+
+class CdaSource(MFCaptureSource):
+    """A countdown drawn with one of the Countdown Arena plugin's scenes: OpenGL (core profile) in a hidden window, on its own
+    thread, shared like a Media Foundation camera (raw I420 over local TCP) with every player that shows the countdown. It reads
+    the countdown's settings (item["cd"]) on every picture: no restart when they change."""
+
+    def __init__(self, app, item):
+        super().__init__({"device": ""}, lambda _s: None)
+        self.app, self.item = app, item
+        self.W, self.H, self.fps = 1920, 1080, 30.0
+        self.w, self.h = self.W, self.H
+        self.win, self.glsl = None, "410"
+        self._zero_t0, self._msg = None, ("", 0.0)
+        self.used = time.monotonic()
+
+    def start(self):
+        if self._started:
+            return
+        self._started = True
+        while _ISF_DEAD:
+            try:
+                _glfw.destroy_window(_ISF_DEAD.pop())
+                GLEngine.wins = max(0, GLEngine.wins - 1)
+            except Exception:
+                pass
+        if not GLEngine.available():
+            CDA_FAIL["msg"] = "OpenGL: " + str(GLEngine.state or "")[:120]
+            self._set("error", CDA_FAIL["msg"])
+            return
+        for major, minor, glsl in ((4, 1, "410"), (3, 3, "330")):          # (macOS: a core profile is the only way past GL 2.1)
+            try:
+                _glfw.default_window_hints()
+                _glfw.window_hint(_glfw.VISIBLE, False)
+                _glfw.window_hint(_glfw.FOCUS_ON_SHOW, False)
+                _glfw.window_hint(_glfw.CONTEXT_VERSION_MAJOR, major)
+                _glfw.window_hint(_glfw.CONTEXT_VERSION_MINOR, minor)
+                _glfw.window_hint(_glfw.OPENGL_PROFILE, _glfw.OPENGL_CORE_PROFILE)
+                _glfw.window_hint(_glfw.OPENGL_FORWARD_COMPAT, True)
+                self.win = _glfw.create_window(64, 64, "Countdown", None, None)
+            except Exception as exc:
+                self.win = None
+                CDA_FAIL["msg"] = str(exc)
+            if self.win:
+                self.glsl = glsl
+                GLEngine.wins += 1
+                break
+        try:
+            _glfw.default_window_hints()
+            _glfw.make_context_current(None)
+        except Exception:
+            pass
+        if not self.win:
+            CDA_FAIL["msg"] = CDA_FAIL["msg"] or "no OpenGL 3.3 core context"
+            diag_log(f"countdown scenes: {CDA_FAIL['msg']}")
+            self._set("error", CDA_FAIL["msg"])
+            return
+        servers = []
+        for _k in range(2):
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(8)
+            servers.append(srv)
+            self._socks.append(srv)
+        self.full_port, self.small_port = servers[0].getsockname()[1], servers[1].getsockname()[1]
+        self.udp_ports = [self.small_port if 4 <= k <= 7 else self.full_port for k in range(UDP_PORTS)]
+        threading.Thread(target=self._serve, args=(servers[0], False), daemon=True, name="cda-srv").start()
+        threading.Thread(target=self._serve, args=(servers[1], True), daemon=True, name="cda-srv-small").start()
+        threading.Thread(target=self._run, daemon=True, name="cda").start()
+
+    def stop(self):
+        self._stop.set()
+        with self._cv:
+            self._cv.notify_all()
+        for s_ in list(self._socks):
+            try:
+                s_.close()
+            except OSError:
+                pass
+
+    def state_now(self, now):
+        """What the plugin's frame needs, from the countdown's settings (see CdaRenderer.render)."""
+        it = self.item
+        cd = it.get("cd") or cd_default()
+        sc = cda_scene(cd) or CDA_SCENES[0]
+        app = self.app
+        left, done = cd_value(cd, now)
+        total = max(1.0, float(cd.get("total") or 1.0))
+        down = cd.get("mode") == "down"
+        neg = bool(cd.get("negative"))
+        zero = down and done
+        st = dict(scene=sc, alpha=1.0, overtime=False, zt=-1.0, zero_text="", logo="", zero_pos=None, title="", below="", msg="",
+                  msg_alpha=0.0, msg_pos=None, tension=bool(cd.get("tension")) and down and not done,
+                  tension_s=float(cd.get("tension_s", 10.0)), remaining=left if down and not done else 1e9,
+                  running=bool(cd.get("running")), show_zero=False, zero_alpha=0.0,
+                  size=0.42 * float(cd.get("scale", 100.0)) / 100.0, cx=(640.0 + cd.get("dx", 0.0)) / 1280.0,
+                  cy=(360.0 + cd.get("dy", 0.0)) / 720.0, text_size=float(cd.get("text_size", 34.0)) / 34.0,
+                  num_fonts=[cd["counter_font"]] if cd.get("counter_font") else [],
+                  txt_fonts=[cd["text_font"]] if cd.get("text_font") else [])
+        if down:
+            st["progress"] = _cda_c01(max(0.0, left) / total)
+        else:
+            st["progress"] = _cda_c01(left / total)
+        wall = datetime.datetime.now()
+        days, months, full = app.t("cd_days"), app.t("cd_months"), app.t("cd_full_date")
+        if cd.get("show_name", True):
+            st["title"] = cda_year_text(it.get("name") or "", left)
+        st["below"] = cd_extras(cd, wall, days, months, full)
+        main = cd.get("main", "counter")
+        if main != "counter":
+            st["numbers"] = cd_wall_text(cd, wall, main, days, months, full)
+            self._zero_t0 = None
+            return st
+        if not zero:
+            self._zero_t0 = None
+            st["numbers"] = cda_fmt(left, up=not down)
+            m = cd_message_at(cd, left)
+            txt = cda_year_text((m or {}).get("text", "").strip(), left)
+            if txt != self._msg[0]:
+                self._msg = (txt, now)
+            if txt:
+                st["msg"], st["msg_alpha"] = txt, _cda_c01((now - self._msg[1]) / 0.4)
+                pos = (m.get("x", 50.0), m.get("y", 96.0), m.get("size", 100.0))
+                if any(abs(a - b) > 0.01 for a, b in zip(pos, (50.0, 96.0, 100.0))):
+                    st["msg_pos"] = (pos[0] / 100.0, pos[1] / 100.0, pos[2] / 100.0)
+            return st
+        # ---- zero reached
+        if neg and left < 0:
+            zt = -left
+        else:
+            if self._zero_t0 is None:
+                self._zero_t0 = now
+            zt = now - self._zero_t0
+        st["zt"] = zt
+        ztext = cda_year_text((cd.get("end_text") or "").strip(), 0.0)
+        logo = cd.get("end_logo") or ""
+        logo = logo if (logo and os.path.isfile(logo)) else ""
+        st["zero_text"], st["logo"] = ztext, logo
+        pos = (cd.get("end_tx", 50.0), cd.get("end_ty", 94.0), cd.get("logo_x", 50.0), cd.get("logo_y", 50.0),
+               cd.get("end_tsize", 100.0), cd.get("logo_size", 100.0))
+        if any(abs(a - b) > 0.01 for a, b in zip(pos, (50.0, 94.0, 50.0, 50.0, 100.0, 100.0))):
+            st["zero_pos"] = ((pos[0] / 100.0, pos[1] / 100.0), (pos[2] / 100.0, pos[3] / 100.0), pos[4] / 100.0, pos[5] / 100.0)
+        has = bool(ztext or logo)
+        hold = 5.0
+        if has and (not neg or zt < hold):
+            st["numbers"] = cda_fmt(0.0)
+            st["alpha"] = 1.0 - _cda_c01(zt / 0.3)
+            st["show_zero"] = True
+            st["zero_alpha"] = _cda_c01(zt / 0.25) * (_cda_c01((hold - zt) / 0.5) if neg else 1.0)
+        elif neg:
+            st["numbers"] = "+" + cda_fmt(zt, up=True)
+            st["alpha"] = _cda_c01((zt - hold) / 0.4) if has else 1.0
+            st["overtime"] = True
+        else:
+            st["numbers"] = cda_fmt(0.0)
+        return st
+
+    def _run(self):
+        gl = _gl
+        try:
+            _glfw.make_context_current(self.win)
+        except Exception as exc:
+            CDA_FAIL["msg"] = f"OpenGL context: {exc}"
+            self._set("error", CDA_FAIL["msg"])
+            return
+        rnd = None
+        n, t_rate, seq = 0, time.monotonic(), 0
+        nxt = time.monotonic()
+        try:
+            rnd = CdaRenderer(self.W, self.H, self.glsl)
+            diag_log(f"countdown scenes: OpenGL {IsfSource._gl_str(gl.GL_VERSION)} · {IsfSource._gl_str(gl.GL_RENDERER)} · "
+                     f"GLSL {self.glsl} · {self.W}x{self.H} @ {self.fps:g}")
+            errs = 0
+            while not self._stop.is_set():
+                now = time.monotonic()
+                if now < nxt:
+                    self._stop.wait(nxt - now)
+                    continue
+                gap = 1.0 / self.fps
+                nxt = max(nxt + gap, now - gap)
+                try:
+                    frame = rnd.render(self.state_now(now), now)
+                    errs = 0
+                except Exception as exc:
+                    errs += 1
+                    if errs == 1 or errs % 100 == 0:
+                        diag_log(f"countdown scenes: frame error ({exc}) at {traceback.format_exc().strip().splitlines()[-3][:200]}")
+                    if errs > 30 and seq == 0:
+                        raise
+                    continue
+                full = bgr_to_i420(frame)
+                sm = bgr_to_i420(_small_bgr(frame, self.SMALL)) if self._small_wanted > 0 else b""
+                seq += 1
+                with self._cv:
+                    self._frame = (seq, full, sm)
+                    self.bgr = frame
+                    self._cv.notify_all()
+                self._set("live")
+                n += 1
+                el = time.monotonic() - t_rate
+                if el >= 2.0:
+                    self.progress = f"countdown {self.W}x{self.H} {n / el:.1f} fps"
+                    n, t_rate = 0, time.monotonic()
+        except Exception as exc:
+            CDA_FAIL["msg"] = str(exc)[:300]
+            diag_log(f"countdown scenes stopped: {exc}")
+            self._set("error", CDA_FAIL["msg"])
+        finally:
+            try:
+                if rnd is not None:
+                    rnd.release()
+                _glfw.make_context_current(None)
+            except Exception:
+                pass
+            if self.win is not None:
+                _ISF_DEAD.append(self.win)
+                self.win = None
+
+
 # ==== Screen / window capture inside the app (Windows GDI), shared like a Media Foundation camera ==================================
 # ffmpeg's gdigrab + H.264 over UDP added seconds of delay; here the picture is read straight from Windows (BitBlt for a screen,
 # PrintWindow for a window: also when it is covered) and served raw (I420 over local TCP) to every window of the app.
@@ -15518,7 +17523,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.213"
+APP_BUILD = "v5.38.214"
 APP_VERSION = "Beta V0.16"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -16027,7 +18032,7 @@ STR = {
         "cd_mode_down": "Decrescente",
         "cd_mode_up": "Crescente",
         "cd_warn": "Aviso nos últimos (s)",
-        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_new_year": "Passagem de ano 🎆", "cd_th_neon": "Néon", "cd_th_minimal": "Minimalista", "cd_th_sport": "Desporto", "cd_th_elegant": "Elegante (dourado)", "cd_th_christmas": "Natal ❄", "cd_th_sunset": "Pôr do sol", "cd_th_retro": "Retro (LED âmbar)", "cd_th_corporate": "Corporativo", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
+        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_neon": "Néon", "cd_th_pink_neon": "Néon rosa", "cd_th_split_flap": "Painel de aeroporto (split-flap)", "cd_th_liquid_metal": "Metal líquido", "cd_th_particles": "Partículas", "cd_th_minimal": "Minimalista", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "Painel LED", "cd_th_gold_gala": "Gala dourada", "cd_th_party": "Festa", "cd_th_christmas": "Natal", "cd_th_candy_cane": "Bengala de Natal", "cd_th_snowy_night": "Noite de neve", "cd_th_new_year": "Passagem de ano", "cd_th_champagne": "Champanhe", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Anel de progresso", "cd_th_tech_launch": "Lançamento tech", "cd_th_gradient_flow": "Gradiente", "cd_th_clean_light": "Luz clara", "cd_th_geometric": "Geométrico", "cd_end_year": "FELIZ {ano}!", "cd_scene_fail": "Countdown: as cenas não podem ser desenhadas neste PC (precisa de OpenGL 3.3) - desenho clássico.", "cd_end_welcome": "BEM-VINDOS", "cd_scene_hint": "Cena do plugin Countdown Arena: fundo, cores, anel / barra e efeitos do zero vêm da cena (as fontes escolhidas abaixo têm prioridade). {ano} no texto = o ano.", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
         "cd_ring": "Mostrar o anel",
         "cd_info": "{name}\nContagem · {total}\n{state}",
         "cd_state_running": "a correr",
@@ -16564,7 +18569,7 @@ STR = {
         "cd_mode_down": "Count down",
         "cd_mode_up": "Count up",
         "cd_warn": "Warning in the last (s)",
-        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_new_year": "New Year's Eve 🎆", "cd_th_neon": "Neon", "cd_th_minimal": "Minimal", "cd_th_sport": "Sport", "cd_th_elegant": "Elegant (gold)", "cd_th_christmas": "Christmas ❄", "cd_th_sunset": "Sunset", "cd_th_retro": "Retro (amber LED)", "cd_th_corporate": "Corporate", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows with the end text. X / Y = position of the centre (% of the picture); Size = % of the text size / of the logo's own size / of the whole picture (video).", "cd_sec_msgs": "Text messages", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Size %", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows (at X / Y, at its size) from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
+        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_neon": "Neon", "cd_th_pink_neon": "Pink neon", "cd_th_split_flap": "Split-flap board", "cd_th_liquid_metal": "Liquid metal", "cd_th_particles": "Particles", "cd_th_minimal": "Minimal", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "LED board", "cd_th_gold_gala": "Gold gala", "cd_th_party": "Party", "cd_th_christmas": "Christmas", "cd_th_candy_cane": "Candy cane", "cd_th_snowy_night": "Snowy night", "cd_th_new_year": "New Year's Eve", "cd_th_champagne": "Champagne", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Progress ring", "cd_th_tech_launch": "Tech launch", "cd_th_gradient_flow": "Gradient flow", "cd_th_clean_light": "Clean light", "cd_th_geometric": "Geometric", "cd_end_year": "HAPPY {ano}!", "cd_scene_fail": "Countdown: the scenes cannot be drawn on this PC (needs OpenGL 3.3) - classic drawing.", "cd_end_welcome": "WELCOME", "cd_scene_hint": "Countdown Arena plugin scene: background, colours, ring / bar and zero effects come from the scene (the fonts chosen below come first). {ano} in a text = the year.", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows with the end text. X / Y = position of the centre (% of the picture); Size = % of the text size / of the logo's own size / of the whole picture (video).", "cd_sec_msgs": "Text messages", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Size %", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows (at X / Y, at its size) from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
         "cd_ring": "Show the ring",
         "cd_info": "{name}\nCountdown · {total}\n{state}",
         "cd_state_running": "running",
@@ -24278,33 +26283,13 @@ def cd_default():
 
 
 CD_RING_FILLS = ("auto", "drain", "fill")
-# look of the 10 themes: the keys set when a theme is chosen (everything else - times, texts, layout - stays). «deco» = what is
-# drawn besides the counter (new_year: twinkling stars + fireworks at zero; christmas: falling snow; neon: glow; sunset: gradient;
-# retro: scan lines). «end» = the text at the end it proposes (translated), «tension» = it turns on the tension of the last seconds.
+# look keys reset when a theme is chosen (everything else - times, texts, layout - stays). «classic» = the ASS drawing with its own
+# colours; every other theme is a scene of the Countdown Arena plugin (CDA_SCENES, drawn by CdaSource). «end» = the end text it
+# proposes (translated).
 CD_LOOK = ("bg_color", "counter_color", "text_color", "ring_color", "ring_track", "ring_auto", "ring", "ring_width", "bar",
            "counter_font", "text_font", "zero_red")
-CD_THEMES = {
-    "classic": {},
-    "new_year": {"bg_color": "#05071A", "counter_color": "#FFD54A", "text_color": "#E8D9A8", "ring_color": "#FFD54A",
-                 "ring_track": "#26264A", "ring_auto": False, "ring_width": 26.0, "counter_font": "Georgia", "text_font": "Georgia",
-                 "zero_red": False, "end": "cd_end_newyear", "tension": True},
-    "neon": {"bg_color": "#0A0014", "counter_color": "#FF2BD6", "text_color": "#7DF9FF", "ring_color": "#00F0FF",
-             "ring_track": "#2A0A3A", "ring_auto": False, "ring_width": 18.0},
-    "minimal": {"ring": False, "bar": "bottom", "text_color": "#8A8A8A", "counter_font": "Helvetica"},
-    "sport": {"bg_color": "#101010", "counter_color": "#FFD400", "ring_color": "#E53935", "ring_track": "#333333",
-              "ring_auto": False, "ring_width": 60.0, "counter_font": "Impact", "text_font": "Impact", "tension": True},
-    "elegant": {"bg_color": "#0D0D0D", "counter_color": "#F5F1E6", "text_color": "#C9A86A", "ring_color": "#C9A86A",
-                "ring_track": "#2B2B2B", "ring_auto": False, "ring_width": 8.0, "counter_font": "Georgia", "text_font": "Georgia",
-                "zero_red": False},
-    "christmas": {"bg_color": "#0B2E1A", "text_color": "#F2C14E", "ring_color": "#D62828", "ring_track": "#145A32",
-                  "ring_auto": False, "zero_red": False, "end": "cd_end_xmas"},
-    "sunset": {"bg_color": "#2B1055", "counter_color": "#FFE3B3", "text_color": "#FF9A8B", "ring_color": "#FF6A88",
-               "ring_track": "#3D1F5C", "ring_auto": False, "ring_width": 22.0},
-    "retro": {"bg_color": "#1A1200", "counter_color": "#FFB000", "text_color": "#C08400", "ring": False, "bar": "bottom",
-              "counter_font": "Consolas", "text_font": "Consolas"},
-    "corporate": {"bg_color": "#0B3D91", "text_color": "#BFD7FF", "ring_color": "#FFFFFF", "ring_track": "#2C5AA8",
-                  "ring_auto": False, "ring_width": 20.0},
-}
+CD_THEMES = {"classic": {}}
+CD_THEMES.update({s_["key"]: ({"end": CDA_ZERO_STR[s_["zero"]]} if s_["zero"] in CDA_ZERO_STR else {}) for s_ in CDA_SCENES})
 
 
 def cd_clean(raw):
@@ -24364,6 +26349,8 @@ def cd_clean(raw):
         cd["tp"] = tp_clean(raw["tp"])
     if raw.get("theme") in CD_THEMES or raw.get("theme") == "custom":
         cd["theme"] = raw["theme"]
+    elif raw.get("theme") in CDA_OLD_THEMES:              # (themes of v5.38.211-213: the nearest scene)
+        cd["theme"] = CDA_OLD_THEMES[raw["theme"]]
     elif "theme" not in raw:
         cd["theme"] = "custom"                            # (shows from before the themes: their own look)
     if isinstance(raw.get("tension"), bool):
@@ -24433,65 +26420,7 @@ def cd_tension(cd, left, done):
 
 def cd_animated(cd, now):
     left, done = cd_value(cd, now)
-    return cd.get("theme") in ("new_year", "christmas") or cd_tension(cd, left, done) is not None
-
-
-def _cd_dot(x, y, r):
-    pts = [(x + r * math.cos(a * math.pi / 4), y + r * math.sin(a * math.pi / 4)) for a in range(8)]
-    return f"m {pts[0][0]:.0f} {pts[0][1]:.0f} l " + " ".join(f"{px_:.0f} {py_:.0f}" for px_, py_ in pts[1:])
-
-
-def cd_deco(cd, now, zero, layer):
-    """Theme drawings (ASS, 1280x720). layer «under» = behind the counter, «over» = in front of it."""
-    th = cd.get("theme")
-    ev = []
-    plain = not cd.get("bg_image") and not cd.get("transparent")
-    if layer == "under" and th == "sunset" and plain:
-        top, bot = (0x2B, 0x10, 0x55), (0xD7, 0x5A, 0x8A)
-        for i in range(12):
-            f = i / 11.0
-            c = "%02X%02X%02X" % tuple(int(top[j] + (bot[j] - top[j]) * f) for j in (2, 1, 0))
-            ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H%s&}m 0 %d l 1280 %d 1280 %d 0 %d{\p0}" % (c, i * 60, i * 60, i * 60 + 61, i * 60 + 61))
-    if layer == "over" and th == "retro":
-        lines = " ".join("m 0 %d l 1280 %d 1280 %d 0 %d" % (y, y, y + 2, y + 2) for y in range(0, 720, 6))
-        ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H000000&\1a&HA0&}%s{\p0}" % lines)
-    if layer == "under" and th == "new_year":
-        import random as _r
-        rnd = _r.Random(2027)
-        dots = []
-        for i in range(70):
-            x, y = rnd.uniform(0, 1280), rnd.uniform(0, 720)
-            tw = 0.5 + 0.5 * math.sin(now * (1.3 + rnd.random()) + i)
-            if tw > 0.35:
-                dots.append(_cd_dot(x, y, 1.2 + 1.6 * tw))
-        if dots:
-            ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H9AE6FF&\1a&H40&}%s{\p0}" % " ".join(dots))
-    if layer == "over" and th == "new_year" and zero:
-        import random as _r
-        cols = ("4AD5FF", "6B6BFF", "FFD27A", "7AFF9E", "E27AFF", "FFFFFF")
-        for i in range(6):
-            period = 1.7
-            t = now + i * 0.29
-            ph = (t % period) / period
-            rnd = _r.Random(int(t / period) * 13 + i)
-            bx, by = rnd.uniform(140, 1140), rnd.uniform(90, 420)
-            col = rnd.choice(cols)
-            rad = 25 + 190 * (1 - (1 - ph) ** 2)
-            a = int(255 * min(1.0, ph ** 1.6))
-            dots = [_cd_dot(bx + rad * math.cos(j * math.pi / 9), by + rad * math.sin(j * math.pi / 9) + 40 * ph * ph, 4.5 - 2.5 * ph)
-                    for j in range(18)]
-            ev.append(r"{\an7\pos(0,0)\bord0\shad0\blur1\p1\1c&H%s&\1a&H%02X&}%s{\p0}" % (col, a, " ".join(dots)))
-    if layer == "over" and th == "christmas":
-        import random as _r
-        rnd = _r.Random(1225)
-        dots = []
-        for i in range(70):
-            sp, x0, y0 = rnd.uniform(25, 70), rnd.uniform(0, 1280), rnd.uniform(0, 760)
-            y = (y0 + now * sp) % 760 - 20
-            x = x0 + 18 * math.sin(now * 0.7 + i)
-            dots.append(_cd_dot(x, y, rnd.uniform(1.5, 3.8)))
-        ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&HFFFFFF&\1a&H30&}%s{\p0}" % " ".join(dots))
-    return ev
+    return cda_scene(cd) is None and cd_tension(cd, left, done) is not None
 
 
 def cd_elapsed(cd, now):
@@ -24599,7 +26528,6 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
                 cd.get("text_size", 34.0) * 1.6 * cd.get("end_tsize", 100.0) / 100.0, _bgr(cd.get("text_color", "#B4B4B4")),
                 re.sub(r"[{}\\]", "", msg)))
         return "\n".join(ev)
-    ev += cd_deco(cd, now, zero, "under")
     cfnt = (r"\fn" + cd["counter_font"]) if cd.get("counter_font") else ""
     tfnt = (r"\fn" + cd["text_font"]) if cd.get("text_font") else ""
     tcol, ccol = _bgr(cd.get("text_color", "#B4B4B4")), _bgr(cd.get("counter_color", "#FFFFFF"))
@@ -24651,8 +26579,6 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
     size = cd.get("counter_size", 150.0) * shrink * k
     pulse = cd_tension(cd, left, done) if main == "counter" else None
     look = r"\bord0\shad0"
-    if cd.get("theme") == "neon":
-        look = r"\bord3\shad0\blur9\3c&H%s&" % ccol
     ccol_now = color if (zero_now and cd.get("zero_red", True)) else ccol
     if pulse is not None:                               # tension: the number beats every second, red, with a red flash
         ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H1E1ED2&\1a&H%02X&}m 0 0 l 1280 0 1280 720 0 720{\p0}" % (255 - int(70 * pulse ** 2)))
@@ -24676,7 +26602,6 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
         ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord10\shad0\3c&H202020&\1c&H%s&}%s" % (
             note_m.get("x", 50.0) * 12.8, note_m.get("y", 96.0) * 7.2, tfnt, tsize * 1.25 * note_m.get("size", 100.0) / 100.0,
             "00BEFF", re.sub(r"[{}\\]", "", note_m["text"].strip())))
-    ev += cd_deco(cd, now, zero, "over")
     return "\n".join(ev)
 
 
@@ -41691,6 +43616,9 @@ class App:
             rx, ry = self._tp_res(player, item)
             self._osd_overlay(player, tp_ass(cd["tp"], self._tp_lines(item, rx), rx, ry), (rx, ry))
             return
+        if self._cda_on(item):                          # a plugin scene: drawn in the picture itself (CdaSource)
+            self._osd_overlay(player, "", (1280, 720))
+            return
         self._osd_overlay(player, cd_ass(cd, item.get("name") or "", time.monotonic(), "",
                                          wall=datetime.datetime.now(), days=self.t("cd_days"),
                                          months=self.t("cd_months"), full=self.t("cd_full_date")))
@@ -41717,6 +43645,24 @@ class App:
         except Exception:
             pass
         media = cd_end_media(cd) if (cd.get("mode") and cd_value(cd, time.monotonic())[1]) else None
+        if media != "video" and self._cda_on(item):
+            src = self._cda_src(item)                           # a plugin scene (its end logo is drawn in it too)
+            if src is not None and src.full_port:
+                self._setp(player, "aid", "no")
+                self._setp(player, "loop_file", "no")
+                self._setp(player, "start", "none")
+                self._setp(player, "end", "none")
+                opts = ",".join(["demuxer=rawvideo", f"demuxer-rawvideo-w={src.W}", f"demuxer-rawvideo-h={src.H}",
+                                 "demuxer-rawvideo-mp-format=yuv420p", f"demuxer-rawvideo-fps={src.fps:g}", "untimed=yes", "cache=no",
+                                 "demuxer-readahead-secs=0", "framedrop=no", "hwdec=no"])
+                with MPV_GRAB_LOCK:
+                    try:
+                        player.command("loadfile", f"tcp://127.0.0.1:{src.full_port}", "replace", -1, opts)
+                    except SHUTDOWN:
+                        raise
+                    except Exception:
+                        player.command("loadfile", f"tcp://127.0.0.1:{src.full_port}", "replace", opts)
+                return
         if media == "video" and (abs(cd.get("video_size", 100.0) - 100.0) > 0.1 or abs(cd.get("video_x", 50.0) - 50.0) > 0.1
                                  or abs(cd.get("video_y", 50.0) - 50.0) > 0.1):
             # the video at its own place and size (% of the picture) on black
@@ -41792,12 +43738,69 @@ class App:
         return False
 
     def _cd_reopen(self, it):
-        """Background changed: reload what every output / the preview shows for this countdown."""
+        """Background changed: reload what every output / the preview / the Multiview tiles show for this countdown."""
         for o in self.outs:
             if o.m and self._cur_item(o) is it:
                 self._rtmp_open(o, it)
         if self.ip_item is it:
             self._rtmp_open_ip(it)
+        for p in self._mv_players(it):
+            try:
+                self._cd_background(p, it)
+            except SHUTDOWN:
+                raise
+            except Exception:
+                pass
+            self._cd_draw(p, it)
+
+    def _cda_on(self, item):
+        """True when the countdown uses a Countdown Arena scene and the scenes can be drawn on this PC."""
+        cd = (item or {}).get("cd")
+        return bool(cd and cd.get("tp") is None and cda_scene(cd) is not None and not CDA_FAIL["msg"])
+
+    def _cda_src(self, item):
+        """The running scene renderer of a countdown (started on first use), or None."""
+        srcs = self.__dict__.setdefault("_cda", {})
+        src = srcs.get(item["id"])
+        if src is not None and (src.state == "error" or src._stop.is_set()):
+            srcs.pop(item["id"], None)
+            src = None
+        if src is None:
+            src = CdaSource(self, item)
+            src.start()
+            if src.state == "error":
+                return None
+            srcs[item["id"]] = src
+        src.item, src.used = item, time.monotonic()
+        return src
+
+    def _cda_gc(self, now):
+        """Scene renderers nobody shows any more (no output / preview / Multiview tile / open panel): stopped after 3 s.
+        If the scenes cannot be drawn on this PC (no OpenGL 3.3), the countdowns go back to the classic drawing."""
+        srcs = self.__dict__.get("_cda") or {}
+        for iid, src in list(srcs.items()):
+            it = next((x for x in self.items if x["id"] == iid), None)
+            busy = it is not None and self._cda_on(it) and (self._cd_players(it) or self._mv_players(it)
+                                                           or now - it.get("_cda_panel", -1e9) < 2.0)
+            if busy:
+                src.used = now
+            elif now - src.used > 3.0:
+                src.stop()
+                srcs.pop(iid, None)
+        while _ISF_DEAD and not srcs:
+            try:
+                _glfw.destroy_window(_ISF_DEAD.pop())
+                GLEngine.wins = max(0, GLEngine.wins - 1)
+            except Exception:
+                pass
+        if CDA_FAIL["msg"] and not CDA_FAIL["told"]:
+            CDA_FAIL["told"] = True
+            diag_log(f"countdown scenes unavailable: {CDA_FAIL['msg']} - classic drawing instead")
+            self.status_t("cd_scene_fail")
+            for it in self.items:
+                if it.get("is_countdown") and cda_scene(it.get("cd")) is not None and self._cd_players(it):
+                    it["_cd_stamp"] = None
+                    self._cd_reopen(it)
 
     def _cd_stop_audio(self):
         try:
@@ -41868,13 +43871,15 @@ class App:
 
     def _cd_tick_items(self, now):
         anim = False
+        self._cda_gc(now)
         for it in self.items:
             cd = it.get("cd")
             if not it.get("is_countdown") or not cd or cd.get("tp") is not None:
                 continue
             left, done = cd_value(cd, now)
             self._cd_run_sync(it)
-            phase = bool(done and cd_end_media(cd))
+            media = cd_end_media(cd) if done else None
+            phase = bool(media == "video" or (media and not self._cda_on(it)))
             if phase != bool(it.get("_cd_phase")):                   # zero reached / left: the end logo / video comes / goes
                 it["_cd_phase"] = phase
                 if self._cd_players(it):
@@ -41998,6 +44003,8 @@ class App:
         v_theme = tk.StringVar(value=th_names.get(cd.get("theme", "custom"), th_names["custom"]))
         th_box = ttk.Combobox(thf, textvariable=v_theme, values=[th_names[k] for k in CD_THEMES], state="readonly", width=24)
         th_box.pack(side="left", padx=6)
+        if cda_scene(cd) is not None:
+            ttk.Label(body, text=self.t("cd_scene_hint"), style="Hint.TLabel", wraplength=480, justify="left").pack(fill="x")
 
         def apply_theme(_e=None):
             name = next((k for k, n in th_names.items() if n == v_theme.get()), None)
@@ -42355,28 +44362,9 @@ class App:
             cv.delete("all")
             cv.configure(bg=cd["bg_color"])
             th = cd.get("theme")
-            import random as _r
-            if th == "sunset":                                   # the theme's own look in the frame too
-                top, bot = (0x2B, 0x10, 0x55), (0xD7, 0x5A, 0x8A)
-                for i_ in range(12):
-                    f_ = i_ / 11.0
-                    c_ = "#%02X%02X%02X" % tuple(int(top[j] + (bot[j] - top[j]) * f_) for j in range(3))
-                    cv.create_rectangle(0, i_ * PH / 12, PW, (i_ + 1) * PH / 12 + 1, fill=c_, outline="")
-            elif th == "new_year":
-                rnd = _r.Random(2027)
-                for _i in range(45):
-                    x_, y_, r_ = rnd.uniform(0, PW), rnd.uniform(0, PH), rnd.uniform(0.6, 1.8)
-                    cv.create_oval(x_ - r_, y_ - r_, x_ + r_, y_ + r_, fill="#FFE69A", outline="")
-                for bx_, by_, col_ in ((60, 40, "#FFD27A"), (262, 52, "#FF7AE2")):
-                    for j in range(12):
-                        a_ = j * math.pi / 6
-                        cv.create_line(bx_ + 6 * math.cos(a_), by_ + 6 * math.sin(a_), bx_ + 20 * math.cos(a_), by_ + 20 * math.sin(a_),
-                                       fill=col_, width=2)
-            elif th == "christmas":
-                rnd = _r.Random(1225)
-                for _i in range(50):
-                    x_, y_, r_ = rnd.uniform(0, PW), rnd.uniform(0, PH), rnd.uniform(0.8, 2.2)
-                    cv.create_oval(x_ - r_, y_ - r_, x_ + r_, y_ + r_, fill="#FFFFFF", outline="")
+            if self._cda_on(it):                            # a plugin scene: its live picture (refreshed while the panel is open)
+                draw_scene()
+                return
             k = cd["scale"] / 100.0
             cx, cy = (640 + cd["dx"]) / 1280 * PW, (360 + cd["dy"]) / 720 * PH
             r = 250 * k / 1280 * PW
@@ -42394,15 +44382,7 @@ class App:
                               outline="#78C850" if cd["ring_auto"] else cd["ring_color"], width=wd)
             fsz = max(6, int(150 * k / 720 * PH * 0.55))
             cfont = cd.get("counter_font") or UI_FONT
-            if th == "neon":
-                for d_ in ((-2, 0), (2, 0), (0, -2), (0, 2)):
-                    cv.create_text(cx + d_[0], cy + d_[1], text="00:00", fill=cd.get("counter_color", "#FFFFFF"), font=(cfont, fsz, "bold"))
-                cv.create_text(cx, cy, text="00:00", fill="#FFFFFF", font=(cfont, fsz, "bold"))
-            else:
-                cv.create_text(cx, cy, text="00:00", fill=cd.get("counter_color", "#FFFFFF"), font=(cfont, fsz, "bold"))
-            if th == "retro":
-                for y_ in range(0, PH, 3):
-                    cv.create_line(0, y_, PW, y_, fill="#000000", stipple="gray50")
+            cv.create_text(cx, cy, text="00:00", fill=cd.get("counter_color", "#FFFFFF"), font=(cfont, fsz, "bold"))
             # end text / text messages: where they go (dim)
             if cd.get("end_text"):
                 cv.create_text(cd.get("end_tx", 50.0) / 100 * PW, cd.get("end_ty", 94.0) / 100 * PH, text=cd["end_text"][:30],
@@ -42415,6 +44395,42 @@ class App:
             names_ = {k_: self.t("cd_th_" + k_) for k_ in CD_THEMES}
             cv.create_text(PW - 4, 4, text=names_.get(th, self.t("cd_th_custom")), anchor="ne", fill="#FFFFFF",
                            font=(UI_FONT, 7))
+
+        scene_img = {"img": None, "job": None}
+
+        def draw_scene():
+            """The scene renderer's newest picture in the frame (the renderer runs while the panel is open)."""
+            try:
+                if not cv.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            it["_cda_panel"] = time.monotonic()
+            src = self._cda_src(it) if self._cda_on(it) else None
+            frame = getattr(src, "bgr", None) if src is not None else None
+            cv.delete("all")
+            sc_ = cda_scene(cd)
+            if frame is not None:
+                try:
+                    from PIL import Image, ImageTk
+                    small = _small_bgr(frame, (PW, PH))
+                    scene_img["img"] = ImageTk.PhotoImage(Image.fromarray(np.ascontiguousarray(small[..., ::-1])), master=cv)
+                    cv.create_image(0, 0, image=scene_img["img"], anchor="nw")
+                except Exception:
+                    frame = None
+            if frame is None and sc_ is not None:
+                d_ = CDA_PALETTES[sc_["pal"]]
+                cv.configure(bg="#%02X%02X%02X" % tuple(int(255 * x_) for x_ in d_[3]))
+                cv.create_text(PW / 2, PH / 2, text="4:59", font=(UI_FONT, 28, "bold"),
+                               fill="#%02X%02X%02X" % tuple(int(255 * x_) for x_ in d_[0]))
+            if sc_ is not None:
+                cv.create_text(PW - 4, 4, text=self.t("cd_th_" + sc_["key"]), anchor="ne", fill="#FFFFFF", font=(UI_FONT, 7))
+            if scene_img["job"] is None:
+                def again():
+                    scene_img["job"] = None
+                    if self._cda_on(it):
+                        draw_scene()
+                scene_img["job"] = cv.after(150, again)
 
         def place(e):
             v_x.set(f"{max(-640.0, min(640.0, (e.x / PW - 0.5) * 1280)):.0f}")
@@ -53277,7 +55293,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.213", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.214", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.209)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.210)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.209":
+            if fh.read().strip() == "v5.38.210":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.209")
+                fh.write("v5.38.210")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.209")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.210")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.209\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.210\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.209\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.210\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.209 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.210 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -15518,7 +15518,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.209"
+APP_BUILD = "v5.38.210"
 APP_VERSION = "Beta V0.14"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -41023,9 +41023,31 @@ class App:
             self._setp(player, "start", "none")
             self._setp(player, "end", "none")
             player.play(bg)
+        elif self._is_gl_deck(player):
+            # 2-deck engine: a deck draws (its picture AND the countdown drawn on it) only while it plays something - stopped,
+            # it gave no picture at all and the output stayed black. A black picture (transparent: alpha 0) keeps it drawing.
+            src = "color=c=black@0.0:s=1920x1080:r=25,format=rgba" if cd.get("transparent") else "color=c=black:s=1920x1080:r=25"
+            self._setp(player, "aid", "no")
+            self._setp(player, "loop_file", "inf")
+            self._setp(player, "start", "none")
+            self._setp(player, "end", "none")
+            player.play("av://lavfi:" + src)
         else:
             self._setp(player, "aid", "auto")
             player.command("stop")
+
+    def _is_gl_deck(self, player):
+        """True for the mpv of a 2-deck engine deck (main or PiP) - drawn by the compositor, not in a window of its own."""
+        if player is None:
+            return False
+        for o in self.outs:
+            comp = getattr(o, "comp", None)
+            if comp is None:
+                continue
+            decks = list(getattr(comp, "decks", None) or []) + list((getattr(o, "pip_decks", None) or {}).values())
+            if any(getattr(d, "player", None) is player for d in decks):
+                return True
+        return False
 
     def _cd_reopen(self, it):
         """Background changed: reload what every output / the preview shows for this countdown."""
@@ -52308,7 +52330,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.209", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.210", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.208)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.209)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.208":
+            if fh.read().strip() == "v5.38.209":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.208")
+                fh.write("v5.38.209")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.208")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.209")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.208\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.209\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.208\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.209\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.208 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.209 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -15518,8 +15518,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.208"
-APP_VERSION = "Beta V0.13"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.209"
+APP_VERSION = "Beta V0.14"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -15660,7 +15660,7 @@ STR = {
         "btn_play": "Reproduzir",
         "btn_stop": "Parar",
         "btn_remove": "Remover",
-        "btn_clear": "Limpar lista", "btn_view": "Vista", "view_pp": "Preview/Program", "pp_hint": "Clique: item para PREVIEW · CUT ou duplo clique: vai para o PROGRAM · duplo clique num output da direita: passa a ser o PROGRAM", "pp_cut_tip": "Põe o item do PREVIEW no ar no output PROGRAM (com a transição desse output)", "pp_program_is": "Program:", "pp_outputs": "Outros outputs", "pp_pick_tip": "O output que está no PROGRAM", "pp_on_lbl": "Ligar / desligar", "pp_name_tip": "Nome do output (Enter para guardar)", "pp_small_name_tip": "Clique: mudar o nome deste output", "pp_items": "Itens", "pp_items_tip": "", "pp_tab_all": "Todos", "pp_tab_tip": "Clique: só os itens deste grupo · duplo clique: mudar o nome · botão direito: menu do grupo", "pp_no_outputs": "Sem outputs: adicione um output", "pp_small_tip": "Duplo clique na imagem: este output passa a ser o PROGRAM", "pp_next_tip": "Item seguinte da lista do PROGRAM", "wsrv_tip": "Web server: a app no browser de outro dispositivo (clica para configurar)", "wsrv_title": "Web server", "wsrv_hint": "Controla a app a partir de um browser na rede (telemóvel, tablet, outro PC): outputs, lista e a janela DMX completa. O nome .local é anunciado na rede por mDNS.", "wsrv_enable": "Ligar o web server", "wsrv_addr": "Endereço (mDNS)", "wsrv_addr_ex": "ex.: mmp.local:8080 ou nome-do-pc.local:8080", "wsrv_key": "Chave (opcional)", "wsrv_urls": "Abrir num browser:", "wsrv_running": "A funcionar · {n} ligado(s) agora", "wsrv_stopped": "Desligado", "wsrv_no_mdns": "Sem mDNS: falta o pacote zeroconf (pip install zeroconf). Usa o endereço IP.", "wsrv_mdns_err": "mDNS falhou: {err}", "wsrv_port_busy": "A porta {port} está ocupada ({err})", "wsrv_apply": "Aplicar", "wsrv_open": "Abrir no browser", "wsrv_on": "Ligar", "wsrv_off": "Desligar", "wsrv_items_hint": "Clique = selecionar · duplo clique = reproduzir", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Liga / desliga o timecode LTC deste output", "tc_edit_tip": "Definições do timecode (dispositivo, canal, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: posição na lista / tempo total de todos os itens da lista deste output", "tc_hint": "Envia timecode LTC (SMPTE) num canal de um dispositivo de áudio livre. O tempo é o da lista deste output: a soma dos itens já tocados + a posição do item atual (Σ).", "tc_dev": "Dispositivo", "about_deps_ok": "Todos os componentes estão instalados", "about_deps_missing": "Componentes em falta: {n}", "about_deps_install": "Instalar", "about_deps_done": "Instalação terminada.", "about_deps_restart": "Reinicie a app para usar as bibliotecas Python instaladas.", "about_deps_failed": "Não foi possível instalar:", "about_hw": "Este computador", "about_hw_wait": "a verificar…", "about_hw_again": "Verificar de novo", "about_hw_copy": "Copiar", "tc_grid_hint": "Como no Dante Controller: linhas = o timecode de cada output, colunas = os canais do dispositivo. Clique num cruzamento para enviar o LTC desse output para esse canal (outra vez: desliga). ♪ = canal já usado pelo som de um output.", "tc_grid_pick": "Escolha um dispositivo", "tc_grid_corner": "LTC ↓   canal →", "tp_tip": "Test pattern no ecrã (grelha, barras de cor; ou em movimento diagonal). Esc ou duplo clique no padrão desliga", "tp_static": "Padrão fixo (grelha + barras)", "tp_motion": "Padrão em movimento diagonal", "tp_sweep": "Linha diagonal com rasto (varrimento lento)", "tp_bars": "Barras de cor (ecrã inteiro)", "tp_ramp": "Rampas de cinzento / vermelho / verde / azul", "tp_checker": "Xadrez", "tp_white": "Branco", "tp_grey": "Cinzento 50 %", "tp_black": "Preto", "tp_red": "Vermelho", "tp_green": "Verde", "tp_blue": "Azul", "tp_off": "Desligar", "tp_no_screen": "Test pattern: escolhe primeiro um ecrã", "tp_err": "Test pattern: {err}", "tc_dev_none": "(nenhum)", "tc_route": "Saída de áudio", "tc_route_btn": "Opções de Áudio…", "tc_route_hint": "O dispositivo e o canal do timecode escolhem-se em Opções de Áudio › Hardware.", "tc_ch": "Canal", "tc_fps": "Frames por segundo", "tc_level": "Nível (dBFS)", "tc_start": "Timecode inicial", "tc_only_play": "Só enquanto o output está a reproduzir", "tc_auto": "Auto play", "cap_pv_grip_tip": "Arrasta para mudar a altura do preview (ou redimensiona a janela)", "stats_btn": "Statistics", "stats_tip": "Informação em tempo real por cima da imagem do output (janela do output e screens do composite): resolução, codec, descodificação, fps, frames perdidos / atrasados, sincronização A/V, cache e o ritmo do motor de 2 decks. Aparece também nas gravações / NDI enquanto estiver ligado", "cap_direct_mon": "Sinal direto (cru) no output · o dispositivo só pode ser aberto por um player", "ctx_cap_direct": "Sinal direto (cru, sem processamento)", "tc_auto_tip": "O timecode liga-se sozinho quando o output começa a reproduzir e desliga-se quando o output pára (em pausa continua ligado)", "tc_go": "Iniciar", "tc_stop_b": "Parar", "tc_running": "A enviar timecode.", "tc_stopped": "Timecode parado.", "tc_in_use": "em uso por {o}", "tc_need": "É preciso o sounddevice e o numpy (pip install sounddevice numpy).", "tc_no_dev": "Escolhe um dispositivo de áudio.", "tc_bad_ch": "Este dispositivo só tem {n} canais.", "dmx_tip": "DMX / Art-Net: iluminação com as cores do conteúdo deste output", "dmx_hint": "Arrasta os fixtures sobre a imagem do output (canto = redimensionar, Delete = remover). A cor média de cada célula é enviada por Art-Net para a iluminação.", "dmx_on": "Enviar Art-Net", "dmx_iface": "Placa de rede", "dmx_if_all": "Automática (todas)", "dmx_dest": "IP de destino", "dmx_port": "Porta", "dmx_master": "Master %", "dmx_full": "Pacotes de 512 canais", "dmx_stop": "Output sem imagem", "dmx_stop_black": "Apagar as luzes", "dmx_stop_hold": "Manter as últimas cores", "dmx_fixtures": "Fixtures", "dmx_name": "Nome", "dmx_univ": "Universo", "dmx_addr": "Endereço", "dmx_mode": "Modo", "dmx_cells": "Células", "dmx_cols": "Colunas", "dmx_rows": "Linhas", "dmx_gain": "Ganho %", "dmx_order": "Ordem das cores", "dmx_pix": "Ordem das células", "dmx_fx_on": "Ativo", "dmx_m_rgb": "RGB (3 canais)", "dmx_m_rgbw": "RGBW (4 canais)", "dmx_m_drgb": "Dimmer + RGB (4 canais)", "dmx_m_drgbw": "Dimmer + RGBW (5 canais)", "dmx_m_rgba": "RGBA (âmbar, 4 canais)", "dmx_m_rgbl": "RGBL (lima, 4 canais)", "dmx_m_rgbma": "RGBMA (menta + âmbar, 5 canais)", "dmx_m_rgbwa": "RGBWA (branco + âmbar, 5 canais)", "dmx_m_rgbwauv": "RGBWA+UV (6 canais)", "dmx_m_dim": "Intensidade (1 canal)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 canais)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 canais)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 canais)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Foco", "dmx_rb_iris": "Íris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Vel. pan/tilt", "dmx_rb_color": "Cor", "dmx_rb_cmy": "Cor da imagem (CMY) + dimmer", "dmx_rb_white": "Branco, dimmer = brilho da imagem", "dmx_p_lr": "Linhas, esquerda → direita", "dmx_p_snake": "Linhas em zigue-zague", "dmx_p_tb": "Colunas, cima → baixo", "dmx_p_tb_snake": "Colunas em zigue-zague", "dmx_add": "＋ Adicionar", "dmx_dup": "Duplicar", "dmx_del": "Remover", "dmx_none_sel": "Seleciona ou adiciona um fixture.", "dmx_uses": "Usa {n} canais: de {u}.{a} até {eu}.{ec}", "dmx_st_off": "Art-Net desligado.", "dmx_st_nonp": "Falta o numpy (pip install numpy).", "dmx_st_err": "Erro: {err}", "dmx_st_on": "A enviar {u} universo(s) para {d}:{p} · {n} pacotes", "gpu_texcodec_hap": "Este ficheiro é {codec} mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão com HAP/DXV (ex.: compilações shinchiro).", "gpu_texcodec_dxv": "Este ficheiro é {codec} (Resolume) mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão recente.", "gpu_title": "Placa gráfica", "gpu_gl": "A placa gráfica (ou o seu driver) não suporta o motor de 2 decks (OpenGL): transições suaves, PiPs compostos e o monitor do output usam o motor clássico. Detalhe: {err}", "gpu_dual": "O motor de 2 decks não arrancou nesta placa gráfica: este output usa o motor clássico (sem transições compostas). Detalhe: {err}", "gpu_hwdec": "A placa gráfica não descodifica vídeo {codec} por hardware: este vídeo é descodificado pelo processador (mais carga; pode travar em resoluções altas).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Selecionar todos", "ss_remove_sel": "Remover selecionados ({n})", "rta_bars": "Barras", "rta_mountain": "Montanha", "sc_hdr_in": "Inputs (itens da lista)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Silenciar (ligar/desligar)", "sc_in_loo": "Loop (ligar/desligar)", "sc_in_pip": "PiP ", "sc_out_onoff": "Ligar / desligar", "sc_out_stop": "Stop", "sc_out_mute": "Silenciar (ligar/desligar)", "sc_out_ndi": "NDI Output (ligar/desligar)", "sc_out_rec": "Gravação (iniciar/parar)", "sc_out_vcam": "Câmara virtual (ligar/desligar)", "view_details": "Detalhes", "view_thumbs": "Miniaturas", "view_icons": "Ícones", "ctx_on": "Ligado", "ctx_fade_ms": "Duração (s)", "ctx_pip_none": "Nenhum", "ctx_sched_time": "Hora (hh:mm:ss)",
+        "btn_clear": "Limpar lista", "btn_view": "Vista", "view_pp": "Preview/Program", "pp_hint": "Clique: item para PREVIEW · CUT ou duplo clique: vai para o PROGRAM · duplo clique num output da direita: passa a ser o PROGRAM", "pp_cut_tip": "Põe o item do PREVIEW no ar no output PROGRAM (com a transição desse output)", "pp_program_is": "Program:", "pp_outputs": "Outros outputs", "pp_pick_tip": "O output que está no PROGRAM", "pp_on_lbl": "Ligar / desligar", "pp_name_tip": "Nome do output (Enter para guardar)", "pp_small_name_tip": "Clique: mudar o nome deste output", "pp_items": "Itens", "pp_items_tip": "", "pp_tab_all": "Todos", "pp_tab_tip": "Clique: só os itens deste grupo · duplo clique: mudar o nome · botão direito: menu do grupo", "pp_no_outputs": "Sem outputs: adicione um output", "pp_small_tip": "Duplo clique na imagem: este output passa a ser o PROGRAM", "pp_next_tip": "Item seguinte da lista do PROGRAM", "wsrv_tip": "Web server: a app no browser de outro dispositivo (clica para configurar)", "wsrv_title": "Web server", "wsrv_hint": "Controla a app a partir de um browser na rede (telemóvel, tablet, outro PC): outputs, lista e a janela DMX completa. O nome .local é anunciado na rede por mDNS.", "wsrv_enable": "Ligar o web server", "wsrv_addr": "Endereço (mDNS)", "wsrv_addr_ex": "ex.: mmp.local:8080 ou nome-do-pc.local:8080", "wsrv_key": "Chave (opcional)", "wsrv_urls": "Abrir num browser:", "wsrv_running": "A funcionar · {n} ligado(s) agora", "wsrv_stopped": "Desligado", "wsrv_no_mdns": "Sem mDNS: falta o pacote zeroconf (pip install zeroconf). Usa o endereço IP.", "wsrv_mdns_err": "mDNS falhou: {err}", "wsrv_port_busy": "A porta {port} está ocupada ({err})", "wsrv_apply": "Aplicar", "wsrv_open": "Abrir no browser", "wsrv_on": "Ligar", "wsrv_off": "Desligar", "wsrv_items_hint": "Clique = selecionar · duplo clique = reproduzir", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Liga / desliga o timecode LTC deste output", "tc_edit_tip": "Definições do timecode (dispositivo, canal, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: posição na lista / tempo total de todos os itens da lista deste output", "tc_hint": "Envia timecode LTC (SMPTE) num canal de um dispositivo de áudio livre. O tempo é o da lista deste output: a soma dos itens já tocados + a posição do item atual (Σ).", "tc_dev": "Dispositivo", "about_deps_ok": "Todos os componentes estão instalados", "about_deps_missing": "Componentes em falta: {n}", "about_deps_install": "Instalar", "about_deps_done": "Instalação terminada.", "about_deps_restart": "Reinicie a app para usar as bibliotecas Python instaladas.", "about_deps_failed": "Não foi possível instalar:", "about_hw": "Este computador", "about_hw_wait": "a verificar…", "about_hw_again": "Verificar de novo", "about_hw_copy": "Copiar", "tc_grid_hint": "Como no Dante Controller: linhas = o timecode de cada output, colunas = os canais do dispositivo. Clique num cruzamento para enviar o LTC desse output para esse canal (outra vez: desliga). ♪ = canal já usado pelo som de um output.", "tc_grid_pick": "Escolha um dispositivo", "tc_grid_corner": "LTC ↓   canal →", "tp_tip": "Test pattern no ecrã (grelha, barras de cor; ou em movimento diagonal). Esc ou duplo clique no padrão desliga", "tp_static": "Padrão fixo (grelha + barras)", "tp_motion": "Padrão em movimento diagonal", "tp_sweep": "Linha diagonal com rasto (varrimento lento)", "tp_bars": "Barras de cor (ecrã inteiro)", "tp_ramp": "Rampas de cinzento / vermelho / verde / azul", "tp_checker": "Xadrez", "tp_white": "Branco", "tp_grey": "Cinzento 50 %", "tp_black": "Preto", "tp_red": "Vermelho", "tp_green": "Verde", "tp_blue": "Azul", "tp_off": "Desligar", "tp_no_screen": "Test pattern: escolhe primeiro um ecrã", "tp_err": "Test pattern: {err}", "tc_dev_none": "(nenhum)", "tc_route": "Saída de áudio", "tc_route_btn": "Opções de Áudio…", "tc_route_hint": "O dispositivo e o canal do timecode escolhem-se em Opções de Áudio › Hardware.", "tc_ch": "Canal", "tc_fps": "Frames por segundo", "tc_level": "Nível (dBFS)", "tc_start": "Timecode inicial", "tc_only_play": "Só enquanto o output está a reproduzir", "tc_auto": "Auto play", "cap_pv_grip_tip": "Arrasta para mudar a altura do preview (ou redimensiona a janela)", "show_mouse": "Mostrar rato (Show Mouse)", "show_mouse_tip": "O ponteiro do rato fica visível sobre o ecrã deste output (por defeito fica escondido)", "stats_btn": "Statistics", "stats_tip": "Informação em tempo real por cima da imagem do output (janela do output e screens do composite): resolução, codec, descodificação, fps, frames perdidos / atrasados, sincronização A/V, cache e o ritmo do motor de 2 decks. Aparece também nas gravações / NDI enquanto estiver ligado", "cap_direct_mon": "Sinal direto (cru) no output · o dispositivo só pode ser aberto por um player", "ctx_cap_direct": "Sinal direto (cru, sem processamento)", "tc_auto_tip": "O timecode liga-se sozinho quando o output começa a reproduzir e desliga-se quando o output pára (em pausa continua ligado)", "tc_go": "Iniciar", "tc_stop_b": "Parar", "tc_running": "A enviar timecode.", "tc_stopped": "Timecode parado.", "tc_in_use": "em uso por {o}", "tc_need": "É preciso o sounddevice e o numpy (pip install sounddevice numpy).", "tc_no_dev": "Escolhe um dispositivo de áudio.", "tc_bad_ch": "Este dispositivo só tem {n} canais.", "dmx_tip": "DMX / Art-Net: iluminação com as cores do conteúdo deste output", "dmx_hint": "Arrasta os fixtures sobre a imagem do output (canto = redimensionar, Delete = remover). A cor média de cada célula é enviada por Art-Net para a iluminação.", "dmx_on": "Enviar Art-Net", "dmx_iface": "Placa de rede", "dmx_if_all": "Automática (todas)", "dmx_dest": "IP de destino", "dmx_port": "Porta", "dmx_master": "Master %", "dmx_full": "Pacotes de 512 canais", "dmx_stop": "Output sem imagem", "dmx_stop_black": "Apagar as luzes", "dmx_stop_hold": "Manter as últimas cores", "dmx_fixtures": "Fixtures", "dmx_name": "Nome", "dmx_univ": "Universo", "dmx_addr": "Endereço", "dmx_mode": "Modo", "dmx_cells": "Células", "dmx_cols": "Colunas", "dmx_rows": "Linhas", "dmx_gain": "Ganho %", "dmx_order": "Ordem das cores", "dmx_pix": "Ordem das células", "dmx_fx_on": "Ativo", "dmx_m_rgb": "RGB (3 canais)", "dmx_m_rgbw": "RGBW (4 canais)", "dmx_m_drgb": "Dimmer + RGB (4 canais)", "dmx_m_drgbw": "Dimmer + RGBW (5 canais)", "dmx_m_rgba": "RGBA (âmbar, 4 canais)", "dmx_m_rgbl": "RGBL (lima, 4 canais)", "dmx_m_rgbma": "RGBMA (menta + âmbar, 5 canais)", "dmx_m_rgbwa": "RGBWA (branco + âmbar, 5 canais)", "dmx_m_rgbwauv": "RGBWA+UV (6 canais)", "dmx_m_dim": "Intensidade (1 canal)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 canais)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 canais)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 canais)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Foco", "dmx_rb_iris": "Íris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Vel. pan/tilt", "dmx_rb_color": "Cor", "dmx_rb_cmy": "Cor da imagem (CMY) + dimmer", "dmx_rb_white": "Branco, dimmer = brilho da imagem", "dmx_p_lr": "Linhas, esquerda → direita", "dmx_p_snake": "Linhas em zigue-zague", "dmx_p_tb": "Colunas, cima → baixo", "dmx_p_tb_snake": "Colunas em zigue-zague", "dmx_add": "＋ Adicionar", "dmx_dup": "Duplicar", "dmx_del": "Remover", "dmx_none_sel": "Seleciona ou adiciona um fixture.", "dmx_uses": "Usa {n} canais: de {u}.{a} até {eu}.{ec}", "dmx_st_off": "Art-Net desligado.", "dmx_st_nonp": "Falta o numpy (pip install numpy).", "dmx_st_err": "Erro: {err}", "dmx_st_on": "A enviar {u} universo(s) para {d}:{p} · {n} pacotes", "gpu_texcodec_hap": "Este ficheiro é {codec} mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão com HAP/DXV (ex.: compilações shinchiro).", "gpu_texcodec_dxv": "Este ficheiro é {codec} (Resolume) mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão recente.", "gpu_title": "Placa gráfica", "gpu_gl": "A placa gráfica (ou o seu driver) não suporta o motor de 2 decks (OpenGL): transições suaves, PiPs compostos e o monitor do output usam o motor clássico. Detalhe: {err}", "gpu_dual": "O motor de 2 decks não arrancou nesta placa gráfica: este output usa o motor clássico (sem transições compostas). Detalhe: {err}", "gpu_hwdec": "A placa gráfica não descodifica vídeo {codec} por hardware: este vídeo é descodificado pelo processador (mais carga; pode travar em resoluções altas).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Selecionar todos", "ss_remove_sel": "Remover selecionados ({n})", "rta_bars": "Barras", "rta_mountain": "Montanha", "sc_hdr_in": "Inputs (itens da lista)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Silenciar (ligar/desligar)", "sc_in_loo": "Loop (ligar/desligar)", "sc_in_pip": "PiP ", "sc_out_onoff": "Ligar / desligar", "sc_out_stop": "Stop", "sc_out_mute": "Silenciar (ligar/desligar)", "sc_out_ndi": "NDI Output (ligar/desligar)", "sc_out_rec": "Gravação (iniciar/parar)", "sc_out_vcam": "Câmara virtual (ligar/desligar)", "view_details": "Detalhes", "view_thumbs": "Miniaturas", "view_icons": "Ícones", "ctx_on": "Ligado", "ctx_fade_ms": "Duração (s)", "ctx_pip_none": "Nenhum", "ctx_sched_time": "Hora (hh:mm:ss)",
         "btn_up": "▲ Subir",
         "btn_down": "▼ Descer",
         "col_pos": "#",
@@ -16197,7 +16197,7 @@ STR = {
         "btn_play": "Play",
         "btn_stop": "Stop",
         "btn_remove": "Remove",
-        "btn_clear": "Clear list", "btn_view": "View", "view_pp": "Preview/Program", "pp_hint": "Click: item to PREVIEW · CUT or double click: goes to PROGRAM · double click an output on the right: it becomes PROGRAM", "pp_cut_tip": "Puts the PREVIEW item on air on the PROGRAM output (with that output's transition)", "pp_program_is": "Program:", "pp_pick_tip": "The output that is on PROGRAM", "pp_on_lbl": "Turn on / off", "pp_name_tip": "The output's name (Enter to keep it)", "pp_small_name_tip": "Click: rename this output", "pp_items": "Items", "pp_items_tip": "", "pp_tab_all": "All", "pp_tab_tip": "Click: only this group's items · double click: rename · right click: the group's menu", "pp_outputs": "Other outputs", "pp_no_outputs": "No outputs: add an output", "pp_small_tip": "Double click: this output becomes PROGRAM", "pp_next_tip": "Next item of the PROGRAM's list", "wsrv_tip": "Web server: the app in a browser on another device (click to set it up)", "wsrv_title": "Web server", "wsrv_hint": "Control the app from a browser on the network (phone, tablet, another PC): outputs, the list and the full DMX window. The .local name is announced on the network with mDNS.", "wsrv_enable": "Turn the web server on", "wsrv_addr": "Address (mDNS)", "wsrv_addr_ex": "e.g. mmp.local:8080 or pc-name.local:8080", "wsrv_key": "Key (optional)", "wsrv_urls": "Open in a browser:", "wsrv_running": "Running · {n} connected now", "wsrv_stopped": "Off", "wsrv_no_mdns": "No mDNS: the zeroconf package is missing (pip install zeroconf). Use the IP address.", "wsrv_mdns_err": "mDNS failed: {err}", "wsrv_port_busy": "Port {port} is busy ({err})", "wsrv_apply": "Apply", "wsrv_open": "Open in the browser", "wsrv_on": "Turn on", "wsrv_off": "Turn off", "wsrv_items_hint": "Click = select · double-click = play", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Turns this output's LTC timecode on / off", "tc_edit_tip": "Timecode settings (device, channel, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: position in the list / total time of all the list items of this output", "tc_hint": "Sends LTC (SMPTE) timecode on one channel of a free audio device. The time is this output's list time: the items already played + the position in the current one (Σ).", "tc_dev": "Device", "about_deps_ok": "Every component is installed", "about_deps_missing": "Missing components: {n}", "about_deps_install": "Install", "about_deps_done": "Installation finished.", "about_deps_restart": "Restart the app to use the Python libraries just installed.", "about_deps_failed": "Could not install:", "about_hw": "This computer", "about_hw_wait": "checking…", "about_hw_copy": "Copy", "about_hw_again": "Check again", "tc_grid_hint": "As in Dante Controller: rows = each output's timecode, columns = the device's channels. Click a crossing to send that output's LTC to that channel (again: off). ♪ = channel already used by an output's sound.", "tc_grid_pick": "Pick a device", "tc_grid_corner": "LTC ↓   channel →", "tp_tip": "Test pattern on the screen (grid, colour bars; or diagonal motion). Esc or double click on the pattern turns it off", "tp_static": "Still pattern (grid + bars)", "tp_motion": "Diagonal motion pattern", "tp_sweep": "Diagonal line with trail (slow sweep)", "tp_bars": "Colour bars (full screen)", "tp_ramp": "Grey / red / green / blue ramps", "tp_checker": "Checkerboard", "tp_white": "White", "tp_grey": "Grey 50 %", "tp_black": "Black", "tp_red": "Red", "tp_green": "Green", "tp_blue": "Blue", "tp_off": "Off", "tp_no_screen": "Test pattern: pick a screen first", "tp_err": "Test pattern: {err}", "tc_dev_none": "(none)", "tc_route": "Audio output", "tc_route_btn": "Audio Options…", "tc_route_hint": "The timecode's device and channel are chosen in Audio Options › Hardware.", "tc_ch": "Channel", "tc_fps": "Frames per second", "tc_level": "Level (dBFS)", "tc_start": "Start timecode", "tc_only_play": "Only while the output is playing", "tc_auto": "Auto play", "cap_pv_grip_tip": "Drag to change the preview's height (or resize the window)", "stats_btn": "Statistics", "stats_tip": "Live figures over the output's picture (output window and composite screens): resolution, codec, decoding, fps, dropped / late frames, A/V sync, cache and the 2-deck engine's rate. Also shows in recordings / NDI while on", "cap_direct_mon": "Direct (raw) signal on the output · the device can be opened by one player only", "ctx_cap_direct": "Direct signal (raw, no processing)", "tc_auto_tip": "The timecode turns on by itself when the output starts playing and off when the output stops (it stays on while paused)", "tc_go": "Start", "tc_stop_b": "Stop", "tc_running": "Sending timecode.", "tc_stopped": "Timecode stopped.", "tc_in_use": "used by {o}", "tc_need": "sounddevice and numpy are needed (pip install sounddevice numpy).", "tc_no_dev": "Pick an audio device.", "tc_bad_ch": "This device has only {n} channels.", "dmx_tip": "DMX / Art-Net: lighting with the colours of this output's content", "dmx_hint": "Drag the fixtures over the output's picture (corner = resize, Delete = remove). The average colour of each cell goes to the lights as Art-Net.", "dmx_on": "Send Art-Net", "dmx_iface": "Network card", "dmx_if_all": "Automatic (all)", "dmx_dest": "Destination IP", "dmx_port": "Port", "dmx_master": "Master %", "dmx_full": "512-channel packets", "dmx_stop": "Output without picture", "dmx_stop_black": "Lights off", "dmx_stop_hold": "Keep the last colours", "dmx_fixtures": "Fixtures", "dmx_name": "Name", "dmx_univ": "Universe", "dmx_addr": "Address", "dmx_mode": "Mode", "dmx_cells": "Cells", "dmx_cols": "Columns", "dmx_rows": "Rows", "dmx_gain": "Gain %", "dmx_order": "Colour order", "dmx_pix": "Cell order", "dmx_fx_on": "Active", "dmx_m_rgb": "RGB (3 channels)", "dmx_m_rgbw": "RGBW (4 channels)", "dmx_m_drgb": "Dimmer + RGB (4 channels)", "dmx_m_drgbw": "Dimmer + RGBW (5 channels)", "dmx_m_rgba": "RGBA (amber, 4 channels)", "dmx_m_rgbl": "RGBL (lime, 4 channels)", "dmx_m_rgbma": "RGBMA (mint + amber, 5 channels)", "dmx_m_rgbwa": "RGBWA (white + amber, 5 channels)", "dmx_m_rgbwauv": "RGBWA+UV (6 channels)", "dmx_m_dim": "Intensity (1 channel)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 channels)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 channels)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 channels)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Focus", "dmx_rb_iris": "Iris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Pan/tilt speed", "dmx_rb_color": "Colour", "dmx_rb_cmy": "Picture colour (CMY) + dimmer", "dmx_rb_white": "White, dimmer = picture brightness", "dmx_p_lr": "Rows, left → right", "dmx_p_snake": "Rows, zig-zag", "dmx_p_tb": "Columns, top → bottom", "dmx_p_tb_snake": "Columns, zig-zag", "dmx_add": "＋ Add", "dmx_dup": "Duplicate", "dmx_del": "Remove", "dmx_none_sel": "Select or add a fixture.", "dmx_uses": "Uses {n} channels: from {u}.{a} to {eu}.{ec}", "dmx_st_off": "Art-Net off.", "dmx_st_nonp": "numpy is missing (pip install numpy).", "dmx_st_err": "Error: {err}", "dmx_st_on": "Sending {u} universe(s) to {d}:{p} · {n} packets", "gpu_texcodec_hap": "This file is {codec} but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a build with HAP/DXV (e.g. shinchiro builds).", "gpu_texcodec_dxv": "This file is {codec} (Resolume) but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a recent build.", "gpu_title": "Graphics card", "gpu_gl": "The graphics card (or its driver) does not support the 2-deck engine (OpenGL): smooth transitions, composed PiPs and the output monitor use the classic engine. Detail: {err}", "gpu_dual": "The 2-deck engine did not start on this graphics card: this output uses the classic engine (no composed transitions). Detail: {err}", "gpu_hwdec": "The graphics card cannot decode {codec} video in hardware: this video is decoded by the processor (more load; may stutter at high resolutions).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Select all", "ss_remove_sel": "Remove selected ({n})", "rta_bars": "Bars", "rta_mountain": "Mountain", "sc_hdr_in": "Inputs (list items)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Mute (on/off)", "sc_in_loo": "Loop (on/off)", "sc_in_pip": "PiP ", "sc_out_onoff": "Turn on / off", "sc_out_stop": "Stop", "sc_out_mute": "Mute (on/off)", "sc_out_ndi": "NDI Output (on/off)", "sc_out_rec": "Recording (start/stop)", "sc_out_vcam": "Virtual camera (on/off)", "view_details": "Details", "view_thumbs": "Thumbnails", "view_icons": "Icons", "ctx_on": "On", "ctx_fade_ms": "Duration (s)", "ctx_pip_none": "None", "ctx_sched_time": "Time (hh:mm:ss)",
+        "btn_clear": "Clear list", "btn_view": "View", "view_pp": "Preview/Program", "pp_hint": "Click: item to PREVIEW · CUT or double click: goes to PROGRAM · double click an output on the right: it becomes PROGRAM", "pp_cut_tip": "Puts the PREVIEW item on air on the PROGRAM output (with that output's transition)", "pp_program_is": "Program:", "pp_pick_tip": "The output that is on PROGRAM", "pp_on_lbl": "Turn on / off", "pp_name_tip": "The output's name (Enter to keep it)", "pp_small_name_tip": "Click: rename this output", "pp_items": "Items", "pp_items_tip": "", "pp_tab_all": "All", "pp_tab_tip": "Click: only this group's items · double click: rename · right click: the group's menu", "pp_outputs": "Other outputs", "pp_no_outputs": "No outputs: add an output", "pp_small_tip": "Double click: this output becomes PROGRAM", "pp_next_tip": "Next item of the PROGRAM's list", "wsrv_tip": "Web server: the app in a browser on another device (click to set it up)", "wsrv_title": "Web server", "wsrv_hint": "Control the app from a browser on the network (phone, tablet, another PC): outputs, the list and the full DMX window. The .local name is announced on the network with mDNS.", "wsrv_enable": "Turn the web server on", "wsrv_addr": "Address (mDNS)", "wsrv_addr_ex": "e.g. mmp.local:8080 or pc-name.local:8080", "wsrv_key": "Key (optional)", "wsrv_urls": "Open in a browser:", "wsrv_running": "Running · {n} connected now", "wsrv_stopped": "Off", "wsrv_no_mdns": "No mDNS: the zeroconf package is missing (pip install zeroconf). Use the IP address.", "wsrv_mdns_err": "mDNS failed: {err}", "wsrv_port_busy": "Port {port} is busy ({err})", "wsrv_apply": "Apply", "wsrv_open": "Open in the browser", "wsrv_on": "Turn on", "wsrv_off": "Turn off", "wsrv_items_hint": "Click = select · double-click = play", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Turns this output's LTC timecode on / off", "tc_edit_tip": "Timecode settings (device, channel, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: position in the list / total time of all the list items of this output", "tc_hint": "Sends LTC (SMPTE) timecode on one channel of a free audio device. The time is this output's list time: the items already played + the position in the current one (Σ).", "tc_dev": "Device", "about_deps_ok": "Every component is installed", "about_deps_missing": "Missing components: {n}", "about_deps_install": "Install", "about_deps_done": "Installation finished.", "about_deps_restart": "Restart the app to use the Python libraries just installed.", "about_deps_failed": "Could not install:", "about_hw": "This computer", "about_hw_wait": "checking…", "about_hw_copy": "Copy", "about_hw_again": "Check again", "tc_grid_hint": "As in Dante Controller: rows = each output's timecode, columns = the device's channels. Click a crossing to send that output's LTC to that channel (again: off). ♪ = channel already used by an output's sound.", "tc_grid_pick": "Pick a device", "tc_grid_corner": "LTC ↓   channel →", "tp_tip": "Test pattern on the screen (grid, colour bars; or diagonal motion). Esc or double click on the pattern turns it off", "tp_static": "Still pattern (grid + bars)", "tp_motion": "Diagonal motion pattern", "tp_sweep": "Diagonal line with trail (slow sweep)", "tp_bars": "Colour bars (full screen)", "tp_ramp": "Grey / red / green / blue ramps", "tp_checker": "Checkerboard", "tp_white": "White", "tp_grey": "Grey 50 %", "tp_black": "Black", "tp_red": "Red", "tp_green": "Green", "tp_blue": "Blue", "tp_off": "Off", "tp_no_screen": "Test pattern: pick a screen first", "tp_err": "Test pattern: {err}", "tc_dev_none": "(none)", "tc_route": "Audio output", "tc_route_btn": "Audio Options…", "tc_route_hint": "The timecode's device and channel are chosen in Audio Options › Hardware.", "tc_ch": "Channel", "tc_fps": "Frames per second", "tc_level": "Level (dBFS)", "tc_start": "Start timecode", "tc_only_play": "Only while the output is playing", "tc_auto": "Auto play", "cap_pv_grip_tip": "Drag to change the preview's height (or resize the window)", "show_mouse": "Show Mouse", "show_mouse_tip": "The mouse pointer stays visible over this output's screen (hidden by default)", "stats_btn": "Statistics", "stats_tip": "Live figures over the output's picture (output window and composite screens): resolution, codec, decoding, fps, dropped / late frames, A/V sync, cache and the 2-deck engine's rate. Also shows in recordings / NDI while on", "cap_direct_mon": "Direct (raw) signal on the output · the device can be opened by one player only", "ctx_cap_direct": "Direct signal (raw, no processing)", "tc_auto_tip": "The timecode turns on by itself when the output starts playing and off when the output stops (it stays on while paused)", "tc_go": "Start", "tc_stop_b": "Stop", "tc_running": "Sending timecode.", "tc_stopped": "Timecode stopped.", "tc_in_use": "used by {o}", "tc_need": "sounddevice and numpy are needed (pip install sounddevice numpy).", "tc_no_dev": "Pick an audio device.", "tc_bad_ch": "This device has only {n} channels.", "dmx_tip": "DMX / Art-Net: lighting with the colours of this output's content", "dmx_hint": "Drag the fixtures over the output's picture (corner = resize, Delete = remove). The average colour of each cell goes to the lights as Art-Net.", "dmx_on": "Send Art-Net", "dmx_iface": "Network card", "dmx_if_all": "Automatic (all)", "dmx_dest": "Destination IP", "dmx_port": "Port", "dmx_master": "Master %", "dmx_full": "512-channel packets", "dmx_stop": "Output without picture", "dmx_stop_black": "Lights off", "dmx_stop_hold": "Keep the last colours", "dmx_fixtures": "Fixtures", "dmx_name": "Name", "dmx_univ": "Universe", "dmx_addr": "Address", "dmx_mode": "Mode", "dmx_cells": "Cells", "dmx_cols": "Columns", "dmx_rows": "Rows", "dmx_gain": "Gain %", "dmx_order": "Colour order", "dmx_pix": "Cell order", "dmx_fx_on": "Active", "dmx_m_rgb": "RGB (3 channels)", "dmx_m_rgbw": "RGBW (4 channels)", "dmx_m_drgb": "Dimmer + RGB (4 channels)", "dmx_m_drgbw": "Dimmer + RGBW (5 channels)", "dmx_m_rgba": "RGBA (amber, 4 channels)", "dmx_m_rgbl": "RGBL (lime, 4 channels)", "dmx_m_rgbma": "RGBMA (mint + amber, 5 channels)", "dmx_m_rgbwa": "RGBWA (white + amber, 5 channels)", "dmx_m_rgbwauv": "RGBWA+UV (6 channels)", "dmx_m_dim": "Intensity (1 channel)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 channels)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 channels)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 channels)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Focus", "dmx_rb_iris": "Iris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Pan/tilt speed", "dmx_rb_color": "Colour", "dmx_rb_cmy": "Picture colour (CMY) + dimmer", "dmx_rb_white": "White, dimmer = picture brightness", "dmx_p_lr": "Rows, left → right", "dmx_p_snake": "Rows, zig-zag", "dmx_p_tb": "Columns, top → bottom", "dmx_p_tb_snake": "Columns, zig-zag", "dmx_add": "＋ Add", "dmx_dup": "Duplicate", "dmx_del": "Remove", "dmx_none_sel": "Select or add a fixture.", "dmx_uses": "Uses {n} channels: from {u}.{a} to {eu}.{ec}", "dmx_st_off": "Art-Net off.", "dmx_st_nonp": "numpy is missing (pip install numpy).", "dmx_st_err": "Error: {err}", "dmx_st_on": "Sending {u} universe(s) to {d}:{p} · {n} packets", "gpu_texcodec_hap": "This file is {codec} but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a build with HAP/DXV (e.g. shinchiro builds).", "gpu_texcodec_dxv": "This file is {codec} (Resolume) but this installation's video engine (libmpv) has no such decoder: update libmpv (mpv-2.dll) to a recent build.", "gpu_title": "Graphics card", "gpu_gl": "The graphics card (or its driver) does not support the 2-deck engine (OpenGL): smooth transitions, composed PiPs and the output monitor use the classic engine. Detail: {err}", "gpu_dual": "The 2-deck engine did not start on this graphics card: this output uses the classic engine (no composed transitions). Detail: {err}", "gpu_hwdec": "The graphics card cannot decode {codec} video in hardware: this video is decoded by the processor (more load; may stutter at high resolutions).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Select all", "ss_remove_sel": "Remove selected ({n})", "rta_bars": "Bars", "rta_mountain": "Mountain", "sc_hdr_in": "Inputs (list items)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Mute (on/off)", "sc_in_loo": "Loop (on/off)", "sc_in_pip": "PiP ", "sc_out_onoff": "Turn on / off", "sc_out_stop": "Stop", "sc_out_mute": "Mute (on/off)", "sc_out_ndi": "NDI Output (on/off)", "sc_out_rec": "Recording (start/stop)", "sc_out_vcam": "Virtual camera (on/off)", "view_details": "Details", "view_thumbs": "Thumbnails", "view_icons": "Icons", "ctx_on": "On", "ctx_fade_ms": "Duration (s)", "ctx_pip_none": "None", "ctx_sched_time": "Time (hh:mm:ss)",
         "btn_up": "▲ Move up",
         "btn_down": "▼ Move down",
         "col_pos": "#",
@@ -18304,6 +18304,51 @@ def pip_clean(raw):
 PIP_ALIGNS = ("center", "top", "bottom", "left", "right", "tl", "tr", "bl", "br")
 
 
+def win_no_owner(glfw_win):
+    """(Windows) An output's screen window has NO owner window: it stays on its screen when the app's window is minimised."""
+    if not IS_WIN or not glfw_win:
+        return
+    try:
+        hwnd = _glfw.get_win32_window(glfw_win)
+        if hwnd:
+            _u32_typed().SetWindowLongPtrW(ctypes.c_void_p(int(hwnd)), -8, 0)        # GWLP_HWNDPARENT
+    except Exception:
+        pass
+
+
+def output_windows_restore():
+    """(Windows) The app's window was minimised: any output screen (the app's own OpenGL / mpv windows, never a dialog) that
+    Windows minimised with it is shown again where it was, without taking the focus."""
+    if not IS_WIN:
+        return 0
+    from ctypes import wintypes as _wt
+    u = _u32_typed()
+    pid = os.getpid()
+    found = []
+    proto = ctypes.WINFUNCTYPE(_wt.BOOL, _wt.HWND, _wt.LPARAM)
+
+    def cb(hwnd, _lp):
+        try:
+            p_ = _wt.DWORD()
+            ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p_))
+            if p_.value != pid or not ctypes.windll.user32.IsIconic(hwnd):
+                return True
+            buf = ctypes.create_unicode_buffer(64)
+            ctypes.windll.user32.GetClassNameW(hwnd, buf, 64)
+            if buf.value.startswith("GLFW") or buf.value == "mpv":
+                found.append(hwnd)
+        except Exception:
+            pass
+        return True
+    ctypes.windll.user32.EnumWindows(proto(cb), 0)
+    for hwnd in found:
+        try:
+            u.ShowWindow(ctypes.c_void_p(hwnd), 4)                         # SW_SHOWNOACTIVATE
+        except Exception:
+            pass
+    return len(found)
+
+
 def _u32_typed():
     """user32 with 64-bit-safe prototypes (HWND no longer overflows a C int)."""
     from ctypes import wintypes as _wt
@@ -18630,6 +18675,20 @@ class Compositor:
         self._stats_ovl = None                         # the uploaded texture (an object shaped like a deck for _compose)
 
     # -- Tk thread ---------------------------------------------------------------------------------------------------------
+    show_cursor = False                                 # «Show Mouse» (output card): the mouse pointer stays visible on the screens
+
+    def set_cursor(self, show):
+        """Tk thread. The mouse pointer on this output's screens: shown («Show Mouse») or hidden (the default)."""
+        self.show_cursor = bool(show)
+        mode = _glfw.CURSOR_NORMAL if self.show_cursor else _glfw.CURSOR_HIDDEN
+        wins = [self.win] + [m["win"] for m in list(self.mirrors) if not m.get("embed")]
+        for w_ in wins:
+            if w_:
+                try:
+                    _glfw.set_input_mode(w_, _glfw.CURSOR, mode)
+                except Exception:
+                    pass
+
     def set_mirrors(self, specs):
         """Tk thread. specs: [(screen geometry (x, y, w, h), part of the canvas (x, y, w, h, 0..1), rotation)]. Each screen gets
         an OpenGL window (sharing this one's textures) that shows its part of the ONE picture this compositor draws: the same
@@ -18650,9 +18709,10 @@ class Compositor:
                 continue
             GLEngine.wins += 1
             try:
-                _glfw.set_input_mode(win, _glfw.CURSOR, _glfw.CURSOR_HIDDEN)
+                _glfw.set_input_mode(win, _glfw.CURSOR, _glfw.CURSOR_NORMAL if self.show_cursor else _glfw.CURSOR_HIDDEN)
             except Exception:
                 pass
+            win_no_owner(win)
             _glfw.set_window_pos(win, x, y)
             _glfw.set_window_size(win, w, h)
             _glfw.show_window(win)
@@ -18925,9 +18985,10 @@ class Compositor:
             _gl_gpu_info()
             raise RuntimeError("could not create the OpenGL window" + (f" ({GL_FAIL['glfw']})" if GL_FAIL.get("glfw") else ""))
         try:
-            _glfw.set_input_mode(self.win, _glfw.CURSOR, _glfw.CURSOR_HIDDEN)
+            _glfw.set_input_mode(self.win, _glfw.CURSOR, _glfw.CURSOR_NORMAL if self.show_cursor else _glfw.CURSOR_HIDDEN)
         except Exception:
             pass
+        win_no_owner(self.win)
         # which OpenGL this window got: Windows' own software OpenGL 1.1 («GDI Generic»: e.g. a session on a virtual display
         # such as Parsec / remote desktop, or a missing graphics driver) cannot draw mpv's pictures - the output stayed black
         # while the sound played. Then the classic engine is used instead.
@@ -24800,6 +24861,8 @@ class App:
         self._ur_hooks()
         self._update_title()
         root.protocol("WM_DELETE_WINDOW", self.quit)
+        if IS_WIN:
+            root.bind("<Unmap>", self._on_root_unmap, add="+")      # minimising the app must not minimise the output screens
         root.after(100, self._show_welcome)
         root.after(TICK_MS, self._tick)
         root.after(MONITOR_POLL_MS, self._monitor_loop)
@@ -25168,6 +25231,32 @@ class App:
         wm = getattr(out, "win_mode", "full")
         menu.add_command(label=("✓  " if wm == "full" else "     ") + self.t("win_full"), command=lambda: self._set_win_mode(out, "full"))
         menu.add_command(label=("✓  " if wm == "window" else "     ") + self.t("win_window"), command=lambda: self._set_win_mode(out, "window"))
+
+    def _on_root_unmap(self, e):
+        if e.widget is not self.root:
+            return
+        def chk():
+            try:
+                if self.root.state() == "iconic" and any(o.m is not None for o in self.outs):
+                    n_ = output_windows_restore()
+                    if n_:
+                        diag_log(f"app minimised: {n_} output screen(s) kept on screen")
+            except Exception:
+                pass
+        for ms in (60, 250, 700):                                   # (Windows minimises owned windows a moment later)
+            self.root.after(ms, chk)
+
+    def _apply_mouse(self, out):
+        """«Show Mouse»: the mouse pointer visible (or hidden: the default) over this output's screen."""
+        show = bool(getattr(out, "mouse_var", None) is not None and out.mouse_var.get())
+        comp = getattr(out, "comp", None)
+        if comp is not None:
+            try:
+                comp.set_cursor(show)
+            except Exception as exc:
+                diag_log(f"{out.name}: Show Mouse ({exc})")
+        elif out.m is not None and not getattr(out, "_headless", False):
+            self._setp(out.m, "cursor_autohide", "no" if show else 300)
 
     def _set_win_mode(self, out, mode):
         """Screen menu of the output: «Fullscreen» (the whole chosen screen) or «Windowed» (a normal window on it: move it,
@@ -27820,6 +27909,7 @@ class App:
             if not headless and getattr(out, "comp", None) is None:   # fewer frames queued in front of the screen = less delay (ignored if unknown)
                 self._setp(out.m, "swapchain_depth", 1)
             out._sig = {}
+            self._apply_mouse(out)                               # «Show Mouse» kept across a restart of the output
             out._windowed = getattr(out, "win_mode", "full") == "window"
             try:
                 if getattr(out, "comp", None) is not None:
@@ -52218,7 +52308,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.208", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.209", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -56795,6 +56885,11 @@ class App:
                                         command=lambda o=out: self._stats_toggle(o))
         out.stats_btn.pack(side="top", anchor="w", pady=(4, 0))
         self._tip(out.stats_btn, "stats_tip")
+        out.mouse_var = tk.BooleanVar(value=False)
+        out.mouse_btn = ttk.Checkbutton(chkrow, variable=out.mouse_var, takefocus=False, text="🖱 " + self.t("show_mouse"),
+                                        command=lambda o=out: self._apply_mouse(o))
+        out.mouse_btn.pack(side="top", anchor="w", pady=(4, 0))
+        self._tip(out.mouse_btn, "show_mouse_tip")
         out.rtmp_btn = ttk.Button(chkrow, text=self.t("btn_rtmp_out"), style="SmallText.TButton", takefocus=False, width=14,
                                   command=lambda o=out: self._rtmp_out_menu(o))
         out.rtmp_btn.pack(side="top", anchor="w", pady=(4, 0), padx=(14, 0))
@@ -57523,7 +57618,8 @@ class App:
                          "vcam_name": getattr(o, "vcam_name", None) or "", "vmic": getattr(o, "vmic", None) is not None,
                          "vmic_name": getattr(o, "vmic_name", None) or "", "vst": vst_clean(getattr(o, "vst", None)),
                          "vmic_cfg": dict(getattr(o, "vmic_cfg", None) or {}), "dmx": dmx_clean(getattr(o, "dmx", None)),
-                         "timecode": dict(getattr(o, "tc_cfg", None) or {}), "sas": sas_clean(getattr(o, "sas", None))})
+                         "timecode": dict(getattr(o, "tc_cfg", None) or {}), "sas": sas_clean(getattr(o, "sas", None)),
+                         "show_mouse": bool(getattr(o, "mouse_var", None) is not None and o.mouse_var.get())})
         return data
 
     def _load_outputs(self, data, items):
@@ -57569,6 +57665,9 @@ class App:
                             pass
                     o_new.vst = vst_clean(od.get("vst"))
                     o_new.sas = sas_clean(od.get("sas"))
+                    if od.get("show_mouse") is True:
+                        o_new.mouse_var.set(True)
+                        self._apply_mouse(o_new)
                     ad = od.get("audio_delay")
                     if isinstance(ad, int) and not isinstance(ad, bool) and -2000 <= ad <= 2000:
                         o_new.adelay_var.set(str(ad))

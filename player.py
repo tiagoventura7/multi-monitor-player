@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.212)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.213)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.212":
+            if fh.read().strip() == "v5.38.213":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.212")
+                fh.write("v5.38.213")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.212")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.213")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.212\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.213\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.212\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.213\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.212 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.213 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -15518,8 +15518,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.212"
-APP_VERSION = "Beta V0.15"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.213"
+APP_VERSION = "Beta V0.16"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -15796,7 +15796,7 @@ STR = {
         "st_rtmp_locked": "A chave não pode ser alterada enquanto o input está a receber sinal.",
         "btn_ndi": "NDI Input",
         "btn_ndi_out": "Saída NDI",
-        "tip_collapse": "Recolher / expandir", "tip_transform": "Output Transform: rodar, escalar, espelhar e cortar a imagem deste output", "tip_remove_out": "Remover output", "tip_big_mon": "Monitor grande", "tip_prev": "Anterior", "tip_play": "Play / pausa", "tip_stop": "Parar", "tip_next": "Seguinte", "tip_to_in": "Ir para o ponto IN", "tip_to_out": "Ir para o ponto OUT", "tip_frame_back": "Frame anterior", "tip_frame_fwd": "Frame seguinte", "tip_info": "Ajuda e atalhos", "tip_lang": "Idioma", "tip_status_on": "No ar", "ndi_quality": "Qualidade NDI", "btn_lock_kb": "🔒 Bloquear teclado", "btn_lock_kb_on": "🔓 Teclado bloqueado",
+        "tip_collapse": "Recolher / expandir", "tip_transform": "Output Transform: rodar, escalar, espelhar e cortar a imagem deste output", "tip_remove_out": "Remover output", "tip_big_mon": "Monitor grande", "rec_chk_tip": "Marcado: começa já a gravar (com as últimas definições, sem janela); desmarcado: pára a gravação", "tip_prev": "Anterior", "tip_play": "Play / pausa", "tip_stop": "Parar", "tip_next": "Seguinte", "tip_to_in": "Ir para o ponto IN", "tip_to_out": "Ir para o ponto OUT", "tip_frame_back": "Frame anterior", "tip_frame_fwd": "Frame seguinte", "tip_info": "Ajuda e atalhos", "tip_lang": "Idioma", "tip_status_on": "No ar", "ndi_quality": "Qualidade NDI", "btn_lock_kb": "🔒 Bloquear teclado", "btn_lock_kb_on": "🔓 Teclado bloqueado",
         "quality_label": "Qualidade", "big_title": "Janela maior", "btn_multiview": "Multiview", "btn_composite": "Output Composto", "btn_sync": "Sync", "sy_title": "Sincronização Main / Backup", "sy_role": "Este computador é:", "sy_host": "IP do Main (só no Backup):", "sy_port": "Porta:", "sy_key": "Chave (igual nos dois):", "sy_fail": "Backup assume após (s):", "sy_start": "Iniciar", "sy_stop": "Parar", "sy_promote": "Promover a Main", "sy_hint": "Os dois computadores têm de estar na mesma rede e ter a mesma chave. Abre as portas TCP da porta escolhida e da seguinte na firewall do Main. A ligação não é cifrada (uso em rede local). No Backup, as ações feitas à mão na reprodução são desfeitas pelo Main; os ecrãs, os dispositivos de áudio e o Multiview/Composto ficam os do próprio Backup.", "sy_st_main": "Main ativo na porta {port}. Backups ligados: {n}", "sy_st_denied": "O Main recusou a ligação: chave errada", "sy_st_conn": "Ligado ao Main {host}", "sy_st_wait": "A ligar ao Main {host}… {err}", "sy_st_applied": "Último show recebido às {t} (vezes: {n})", "sy_st_files": "A copiar ficheiros do Main: {done} / {total} MB ({left} em falta)", "ndi_preview": "Pré-visualização", "ndi_preview_pick": "Clica numa fonte da lista para a ver aqui", "ndi_preview_wait": "A ligar à fonte NDI…", "ndi_preview_err": "Não foi possível receber esta fonte", "ndi_ctx_inputs": "NDI Inputs", "ndi_ctx_none": "(sem fontes NDI na rede)", "ndi_ctx_refresh": "Procurar de novo", "ndi_ctx_window": "Janela de importação…", "sy_st_off": "Sincronização desligada", "sy_st_bk_files": "O Backup está a copiar ficheiros: {done} / {total} MB", "sy_st_sent": "Show enviado (versão {n}, {f} ficheiros)", "sy_st_promoted": "Este computador assumiu como Main", "sy_err_listen": "Sync: não foi possível abrir a porta: {err}", "sy_err_host": "Sync: indica o IP do Main", "sy_promoted": "Backup promovido a Main", "sy_promoted_msg": "O Main deixou de responder. Este computador assumiu como Main e continua a reprodução do ponto em que estava.",  "ar_devices": "Dispositivos de áudio (por sistema)", "ar_pa_missing": "Routing PortAudio: dispositivo ou sounddevice/ffmpeg indisponível (o mpv toca normalmente)", "ar_pa_failed": "Routing PortAudio falhou: {err}", "ar_pa_live": "Motor PortAudio ativo: {n} canais a {r} Hz, latência do dispositivo ~{ms} ms", "ar_pa_idle": "Motor PortAudio: carrega em Aplicar para abrir o dispositivo", "ar_asio_nosd": "precisa de «pip install sounddevice»", "ar_asio_nodrv": "nenhum driver ASIO instalado", "ar_asio_reg": "drivers no Windows: {names} — o PortAudio não os lista (abre o programa do dispositivo, ex. Dante Virtual Soundcard, e carrega em Atualizar lista)",  "ar_src_ch": "Canais da fonte:", "ar_dst_ch": "Canais do dispositivo:", "ar_rate": "Frequência:", "ar_bits": "Bits:", "ar_auto": "Auto (dispositivo)", "ar_corner": "Dispositivo ↓  /  Fonte →", "ar_ch": "Canal", "ar_default_dev": "Dispositivo por defeito do sistema", "ar_current": "Dispositivo: {dev}", "ar_live": "A tocar: o dispositivo abriu com {n} canais a {r} Hz", "ar_idle": "(o output não está a tocar: o dispositivo ainda não foi aberto)", "ar_na": "indisponível neste libmpv", "ar_identity": "1:1", "ar_spread": "Repetir", "ar_mono_all": "Mono → todos", "ar_clear": "Limpar", "ar_refresh": "Atualizar lista", "ar_hint": "Clica numa célula para ligar um canal da fonte (coluna) a um canal do dispositivo (linha); vários canais no mesmo destino são misturados. A saída NDI não é afetada.",  "co_title": "Output Composto", "co_res": "Resolução", "co_apply": "Aplicar", "split_none": "Sem Split (output normal)", "split_of": "Split {n}", "split_suffix": "Split", "st_split_on": "{name}: Split de {src} ativo (indisponível para inputs)", "st_split_off": "{name}: Split desligado", "st_split_blocked": "{name} tem um Split ativo: está indisponível para inputs", "st_split_win_only": "Split Output só funciona no Windows", "btn_rtmp_out": "Live Stream", "rt_title": "Live Stream — {name}", "rt_server": "Servidor:", "rt_url": "URL do servidor:", "rt_key": "Chave da stream:", "rt_show_key": "Mostrar", "rt_res": "Resolução:", "rt_fps": "Frames/s:", "rt_vbr": "Bitrate vídeo (kbit/s):", "rt_gop": "Keyframe (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Perfil:", "rt_cbr": "Bitrate constante (CBR)", "rt_zerolat": "Baixa latência (zerolatency)", "rt_adev": "Fonte de áudio:", "rt_abr": "Bitrate áudio (kbit/s):", "rt_asr": "Taxa de amostragem (Hz):", "rt_silence": "(sem áudio: silêncio)", "btn_vcam": "MMP - Virtual Camera",
         "btn_vcall": "Video-call (sala de espera)…", "vc_title": "Video-Call", "vc_link": "Link da sala:",
         "vc_link_wait": "(a preparar o endereço público…)", "vc_send_link": "Enviar link da sala…", "vc_link_title": "Link da sala",
@@ -16027,7 +16027,7 @@ STR = {
         "cd_mode_down": "Decrescente",
         "cd_mode_up": "Crescente",
         "cd_warn": "Aviso nos últimos (s)",
-        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_new_year": "Passagem de ano 🎆", "cd_th_neon": "Néon", "cd_th_minimal": "Minimalista", "cd_th_sport": "Desporto", "cd_th_elegant": "Elegante (dourado)", "cd_th_christmas": "Natal ❄", "cd_th_sunset": "Pôr do sol", "cd_th_retro": "Retro (LED âmbar)", "cd_th_corporate": "Corporativo", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece (no seu tamanho, até 70% da imagem) com o texto do fim por baixo.", "cd_sec_msgs": "Mensagens de texto aos N minutos", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece por baixo do contador a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
+        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_new_year": "Passagem de ano 🎆", "cd_th_neon": "Néon", "cd_th_minimal": "Minimalista", "cd_th_sport": "Desporto", "cd_th_elegant": "Elegante (dourado)", "cd_th_christmas": "Natal ❄", "cd_th_sunset": "Pôr do sol", "cd_th_retro": "Retro (LED âmbar)", "cd_th_corporate": "Corporativo", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
         "cd_ring": "Mostrar o anel",
         "cd_info": "{name}\nContagem · {total}\n{state}",
         "cd_state_running": "a correr",
@@ -16333,7 +16333,7 @@ STR = {
         "st_rtmp_locked": "The key cannot be changed while the input is receiving signal.",
         "btn_ndi": "NDI Input",
         "btn_ndi_out": "NDI output",
-        "tip_collapse": "Collapse / expand", "tip_transform": "Output Transform: rotate, scale, mirror and cut this output's picture", "tip_remove_out": "Remove output", "tip_big_mon": "Big monitor", "tip_prev": "Previous", "tip_play": "Play / pause", "tip_stop": "Stop", "tip_next": "Next", "tip_to_in": "Go to the IN point", "tip_to_out": "Go to the OUT point", "tip_frame_back": "Previous frame", "tip_frame_fwd": "Next frame", "tip_info": "Help and shortcuts", "tip_lang": "Language", "tip_status_on": "On air", "ndi_quality": "NDI quality", "btn_lock_kb": "🔒 Lock keyboard", "btn_lock_kb_on": "🔓 Keyboard locked",
+        "tip_collapse": "Collapse / expand", "tip_transform": "Output Transform: rotate, scale, mirror and cut this output's picture", "tip_remove_out": "Remove output", "tip_big_mon": "Big monitor", "rec_chk_tip": "Ticked: starts recording at once (with the last settings, no dialog); unticked: stops the recording", "tip_prev": "Previous", "tip_play": "Play / pause", "tip_stop": "Stop", "tip_next": "Next", "tip_to_in": "Go to the IN point", "tip_to_out": "Go to the OUT point", "tip_frame_back": "Previous frame", "tip_frame_fwd": "Next frame", "tip_info": "Help and shortcuts", "tip_lang": "Language", "tip_status_on": "On air", "ndi_quality": "NDI quality", "btn_lock_kb": "🔒 Lock keyboard", "btn_lock_kb_on": "🔓 Keyboard locked",
         "quality_label": "Quality", "big_title": "Bigger window", "btn_multiview": "Multiview", "btn_composite": "Composite Output", "btn_sync": "Sync", "sy_title": "Main / Backup synchronisation", "sy_role": "This computer is:", "sy_host": "Main IP (Backup only):", "sy_port": "Port:", "sy_key": "Key (same on both):", "sy_fail": "Backup takes over after (s):", "sy_start": "Start", "sy_stop": "Stop", "sy_promote": "Promote to Main", "sy_hint": "Both computers must be on the same network and use the same key. Allow the chosen TCP port and the next one in the Main's firewall. The link is not encrypted (local network use). On the Backup, playback actions made by hand are undone by the Main; its screens, audio devices and Multiview / Composite stay the Backup's own.", "sy_st_main": "Main active on port {port}. Backups connected: {n}", "sy_st_denied": "The Main refused the connection: wrong key", "sy_st_conn": "Connected to Main {host}", "sy_st_wait": "Connecting to Main {host}… {err}", "sy_st_applied": "Last show received at {t} (times: {n})", "sy_st_files": "Copying files from the Main: {done} / {total} MB ({left} left)", "ndi_preview": "Preview", "ndi_preview_pick": "Click a source in the list to see it here", "ndi_preview_wait": "Connecting to the NDI source…", "ndi_preview_err": "This source could not be received", "ndi_ctx_inputs": "NDI Inputs", "ndi_ctx_none": "(no NDI sources on the network)", "ndi_ctx_refresh": "Search again", "ndi_ctx_window": "Import window…", "sy_st_off": "Synchronisation is off", "sy_st_bk_files": "The Backup is copying files: {done} / {total} MB", "sy_st_sent": "Show sent (version {n}, {f} files)", "sy_st_promoted": "This computer took over as Main", "sy_err_listen": "Sync: could not open the port: {err}", "sy_err_host": "Sync: enter the Main's IP", "sy_promoted": "Backup promoted to Main", "sy_promoted_msg": "The Main stopped answering. This computer took over as Main and keeps playing from where it was.",  "ar_devices": "Audio devices (by system)", "ar_pa_missing": "PortAudio routing: device or sounddevice/ffmpeg unavailable (mpv plays normally)", "ar_pa_failed": "PortAudio routing failed: {err}", "ar_pa_live": "PortAudio engine on: {n} channels at {r} Hz, device latency ~{ms} ms", "ar_pa_idle": "PortAudio engine: press Apply to open the device", "ar_asio_nosd": "needs «pip install sounddevice»", "ar_asio_nodrv": "no ASIO driver installed", "ar_asio_reg": "drivers in Windows: {names} — PortAudio does not list them (start the device program, e.g. Dante Virtual Soundcard, then press Refresh list)",  "ar_src_ch": "Source channels:", "ar_dst_ch": "Device channels:", "ar_rate": "Sample rate:", "ar_bits": "Bit depth:", "ar_auto": "Auto (device)", "ar_corner": "Device ↓  /  Source →", "ar_ch": "Channel", "ar_default_dev": "System default device", "ar_current": "Device: {dev}", "ar_live": "Playing: the device opened with {n} channels at {r} Hz", "ar_idle": "(the output is not playing: the device has not been opened yet)", "ar_na": "not available in this libmpv", "ar_identity": "1:1", "ar_spread": "Repeat", "ar_mono_all": "Mono → all", "ar_clear": "Clear", "ar_refresh": "Refresh list", "ar_hint": "Click a cell to connect a source channel (column) to a device channel (row); several channels into one destination are mixed. NDI output is not affected.",  "co_title": "Composite Output", "co_res": "Resolution", "co_apply": "Apply", "split_none": "No Split (normal output)", "split_of": "Split {n}", "split_suffix": "Split", "st_split_on": "{name}: Split of {src} on (unavailable for inputs)", "st_split_off": "{name}: Split off", "st_split_blocked": "{name} has an active Split: unavailable for inputs", "st_split_win_only": "Split Output only works on Windows", "btn_rtmp_out": "Live Stream", "rt_title": "Live Stream — {name}", "rt_server": "Server:", "rt_url": "Server URL:", "rt_key": "Stream key:", "rt_show_key": "Show", "rt_res": "Resolution:", "rt_fps": "Frames/s:", "rt_vbr": "Video bitrate (kbit/s):", "rt_gop": "Keyframe (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Profile:", "rt_cbr": "Constant bitrate (CBR)", "rt_zerolat": "Low latency (zerolatency)", "rt_adev": "Audio source:", "rt_abr": "Audio bitrate (kbit/s):", "rt_asr": "Sample rate (Hz):", "rt_silence": "(no audio: silence)", "btn_vcam": "MMP - Virtual Camera",
         "btn_vcall": "Video-call (waiting room)…", "vc_title": "Video-Call", "vc_link": "Room link:",
         "vc_link_wait": "(preparing the public address…)", "vc_send_link": "Send room link…", "vc_link_title": "Room link",
@@ -16564,7 +16564,7 @@ STR = {
         "cd_mode_down": "Count down",
         "cd_mode_up": "Count up",
         "cd_warn": "Warning in the last (s)",
-        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_new_year": "New Year's Eve 🎆", "cd_th_neon": "Neon", "cd_th_minimal": "Minimal", "cd_th_sport": "Sport", "cd_th_elegant": "Elegant (gold)", "cd_th_christmas": "Christmas ❄", "cd_th_sunset": "Sunset", "cd_th_retro": "Retro (amber LED)", "cd_th_corporate": "Corporate", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows (at its own size, up to 70% of the picture) with the end text under it.", "cd_sec_msgs": "Text messages at N minutes", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows under the counter from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
+        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_new_year": "New Year's Eve 🎆", "cd_th_neon": "Neon", "cd_th_minimal": "Minimal", "cd_th_sport": "Sport", "cd_th_elegant": "Elegant (gold)", "cd_th_christmas": "Christmas ❄", "cd_th_sunset": "Sunset", "cd_th_retro": "Retro (amber LED)", "cd_th_corporate": "Corporate", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows with the end text. X / Y = position of the centre (% of the picture); Size = % of the text size / of the logo's own size / of the whole picture (video).", "cd_sec_msgs": "Text messages", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Size %", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows (at X / Y, at its size) from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
         "cd_ring": "Show the ring",
         "cd_info": "{name}\nCountdown · {total}\n{state}",
         "cd_state_running": "running",
@@ -17378,10 +17378,15 @@ TRG_STATES = {
 TRG_ACTIONS = ("play_item", "stop_item", "preview_item", "out_play", "out_pause", "out_stop", "out_next", "out_prev",
                "out_on", "out_off", "out_mute", "out_unmute", "out_volume", "out_seek", "rec_start", "rec_stop",
                "stream_start", "stream_stop", "ndi_on", "ndi_off", "play_all", "pause_all", "stop_all", "blackout_on",
-               "blackout_off", "mv_on", "mv_off", "co_on", "co_off", "trigger_on", "trigger_off", "run", "http", "shortcut")
+               "blackout_off", "mv_on", "mv_off", "co_on", "co_off", "trigger_on", "trigger_off", "run", "http", "shortcut",
+               "pip_play", "pip_stop", "cd_start", "cd_pause", "cd_reset", "cd_set", "cd_add")
 TRG_ACT_REF = {"play_item": "item", "stop_item": "item", "preview_item": "item", "trigger_on": "trigger", "trigger_off": "trigger",
-               "shortcut": "shortcut"}
-TRG_ACT_VAL = {"out_volume": "0-100", "out_seek": "s", "run": "cmd", "http": "url"}
+               "shortcut": "shortcut", "pip_play": "pip", "pip_stop": "pip", "cd_start": "countdown", "cd_pause": "countdown",
+               "cd_reset": "countdown", "cd_set": "countdown", "cd_add": "countdown"}
+TRG_ACT_VAL = {"out_volume": "0-100", "out_seek": "s", "run": "cmd", "http": "url", "pip_play": "itemno", "cd_set": "cdtime",
+               "cd_add": "cdadd"}
+# (an output target can also be one of its PiP layers, «num:pN»: stop / play / pause / mute / volume act on that layer only)
+TRG_PIP_OK = ("out_stop", "out_play", "out_pause", "out_mute", "out_unmute", "out_volume")
 for _a in TRG_ACTIONS:
     if _a.startswith(("out_", "rec_", "stream_", "ndi_")):
         TRG_ACT_REF.setdefault(_a, "output")
@@ -17418,7 +17423,7 @@ TRG_TXT = {
            "a_blackout_off": "Blackout desligado", "a_mv_on": "Ligar Multiview", "a_mv_off": "Desligar Multiview",
            "a_co_on": "Ligar Output Composto", "a_co_off": "Desligar Output Composto", "a_trigger_on": "Ativar trigger",
            "a_trigger_off": "Desativar trigger", "a_run": "Executar programa / comando", "a_http": "Pedido HTTP (URL)",
-           "a_shortcut": "Ação de atalho", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» falhou: {e}"},
+           "a_pip_play": "PiP: reproduzir item nº", "a_pip_stop": "PiP: parar", "a_cd_start": "Countdown: iniciar", "a_cd_pause": "Countdown: pausa", "a_cd_reset": "Countdown: repor", "a_cd_set": "Countdown: definir tempo", "a_cd_add": "Countdown: somar / tirar tempo", "v_itemno": "nº do item na lista", "v_cdtime": "mm:ss ou segundos", "v_cdadd": "+1:00 / -30", "a_shortcut": "Ação de atalho", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» falhou: {e}"},
     "en": {"title": "Triggers", "hint": "Automations: WHEN something is in a STATE, do an ACTION (with an optional delay). "
            "Triggers are saved with the show; they can also be saved / loaded as a list of their own.",
            "c_on": "On", "c_name": "Name", "c_when": "When", "c_state": "State", "c_action": "Action", "c_delay": "Delay",
@@ -17451,7 +17456,7 @@ TRG_TXT = {
            "a_blackout_off": "Blackout off", "a_mv_on": "Multiview on", "a_mv_off": "Multiview off",
            "a_co_on": "Composite Output on", "a_co_off": "Composite Output off", "a_trigger_on": "Turn a trigger on",
            "a_trigger_off": "Turn a trigger off", "a_run": "Run program / command", "a_http": "HTTP request (URL)",
-           "a_shortcut": "Shortcut action", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» failed: {e}"},
+           "a_pip_play": "PiP: play item no.", "a_pip_stop": "PiP: stop", "a_cd_start": "Countdown: start", "a_cd_pause": "Countdown: pause", "a_cd_reset": "Countdown: reset", "a_cd_set": "Countdown: set time", "a_cd_add": "Countdown: add / take time", "v_itemno": "item no. in the list", "v_cdtime": "mm:ss or seconds", "v_cdadd": "+1:00 / -30", "a_shortcut": "Shortcut action", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» failed: {e}"},
 }
 
 
@@ -19647,10 +19652,18 @@ class Compositor:
             t_loop = time.monotonic()
             try:
                 self._frame()
+                self._errs = 0
             except Exception as exc:
-                if not self.failed:
+                # one bad frame is logged (with where it happened) and skipped; only an error that keeps coming marks the engine
+                # as failed
+                self._errs = getattr(self, "_errs", 0) + 1
+                if self._errs == 1 and str(exc) != getattr(self, "_last_err", None):
+                    self._last_err = str(exc)
+                    tb = traceback.extract_tb(exc.__traceback__)[-3:]
+                    diag_log(f"{self.name}: compositor error ({exc}) at " + " < ".join(f"{f.name}:{f.lineno}" for f in reversed(tb)))
+                if self._errs >= 100 and not self.failed:
                     self.failed = str(exc)[:200]
-                    diag_log(f"{self.name}: compositor error ({exc})")
+                    diag_log(f"{self.name}: compositor failed ({exc})")
                 time.sleep(0.05)
             spent = time.monotonic() - t_loop
             if spent < 1 / 150.0:                       # a driver that ignores vsync must not spin a CPU core
@@ -24259,7 +24272,9 @@ def cd_default():
             "ring_size": 100.0, "ring_width": 38.0, "ring_dir": "cw", "ring_fill": "auto", "ring_auto": True,
             "ring_color": "#50C878", "ring_track": "#3C3C3C",
             "theme": "classic", "tension": False, "tension_s": 10.0, "end_logo": "", "end_video": "",
-            "msgs": [{"min": 0.0, "text": ""} for _ in range(3)]}
+            "end_tx": 50.0, "end_ty": 94.0, "end_tsize": 100.0, "logo_x": 50.0, "logo_y": 50.0, "logo_size": 100.0,
+            "video_x": 50.0, "video_y": 50.0, "video_size": 100.0,
+            "msgs": [{"min": 0.0, "text": "", "x": 50.0, "y": 96.0, "size": 100.0} for _ in range(3)]}
 
 
 CD_RING_FILLS = ("auto", "drain", "fill")
@@ -24354,6 +24369,10 @@ def cd_clean(raw):
     if isinstance(raw.get("tension"), bool):
         cd["tension"] = raw["tension"]
     num("tension_s", 1, 600)
+    for key in ("end_tx", "end_ty", "logo_x", "logo_y", "video_x", "video_y"):
+        num(key, 0, 100)
+    for key in ("end_tsize", "logo_size", "video_size"):
+        num(key, 5, 400)
     for key in ("end_logo", "end_video"):
         if isinstance(raw.get(key), str):
             cd[key] = raw[key][:1000]
@@ -24365,6 +24384,10 @@ def cd_clean(raw):
                     cd["msgs"][i]["min"] = float(v)
                 if isinstance(m.get("text"), str):
                     cd["msgs"][i]["text"] = m["text"][:120]
+                for key, lo, hi in (("x", 0, 100), ("y", 0, 100), ("size", 5, 400)):
+                    v = m.get(key)
+                    if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+                        cd["msgs"][i][key] = float(v)
     return cd
 
 
@@ -24378,7 +24401,12 @@ def cd_end_media(cd):
 
 
 def cd_message(cd, left):
-    """The «message at N minutes» on screen now: counting down, the one of the smallest N already reached (until zero);
+    m = cd_message_at(cd, left)
+    return m["text"].strip() if m else ""
+
+
+def cd_message_at(cd, left):
+    """The text message on screen now (its dict): counting down, the one of the smallest N already reached (until zero);
     counting up, the one of the largest N already reached."""
     best = None
     for m in cd.get("msgs") or ():
@@ -24387,11 +24415,11 @@ def cd_message(cd, left):
             continue
         if cd["mode"] == "down" and 0 < left <= mn * 60.0 + 1e-6:
             if best is None or mn < best[0]:
-                best = (mn, txt)
+                best = (mn, m)
         elif cd["mode"] == "up" and left >= mn * 60.0:
             if best is None or mn > best[0]:
-                best = (mn, txt)
-    return best[1] if best else ""
+                best = (mn, m)
+    return best[1] if best else None
 
 
 def cd_tension(cd, left, done):
@@ -24566,8 +24594,10 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
         tfnt = (r"\fn" + cd["text_font"]) if cd.get("text_font") else ""
         msg = cd.get("end_text") or end_default
         if msg:
-            ev.append(r"{\an2\pos(640,680)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
-                tfnt, cd.get("text_size", 34.0) * 1.6, _bgr(cd.get("text_color", "#B4B4B4")), re.sub(r"[{}\\]", "", msg)))
+            ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
+                cd.get("end_tx", 50.0) * 12.8, cd.get("end_ty", 94.0) * 7.2, tfnt,
+                cd.get("text_size", 34.0) * 1.6 * cd.get("end_tsize", 100.0) / 100.0, _bgr(cd.get("text_color", "#B4B4B4")),
+                re.sub(r"[{}\\]", "", msg)))
         return "\n".join(ev)
     ev += cd_deco(cd, now, zero, "under")
     cfnt = (r"\fn" + cd["counter_font"]) if cd.get("counter_font") else ""
@@ -24637,13 +24667,15 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
     if title and cd.get("show_name", True):
         ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b0\bord0\shad0\1c&H%s&}%s" % (cx, cy - 290 * k, tfnt, tsize, tcol, re.sub(r"[{}\\]", "", title)))
     msg = (cd.get("end_text") or end_default) if zero else ""
-    if msg:
+    if msg:                                             # (its own place and size: «At the end»)
         ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
-            cx, cy + (340 if extra else 320) * k, tfnt, tsize * 1.6, color if cd.get("zero_red", True) else tcol, re.sub(r"[{}\\]", "", msg)))
-    note = "" if zero else cd_message(cd, left)
-    if note:                                            # «message at N minutes»: a band under the counter
+            cd.get("end_tx", 50.0) * 12.8, cd.get("end_ty", 94.0) * 7.2, tfnt, tsize * 1.6 * cd.get("end_tsize", 100.0) / 100.0,
+            color if cd.get("zero_red", True) else tcol, re.sub(r"[{}\\]", "", msg)))
+    note_m = None if zero else cd_message_at(cd, left)
+    if note_m:                                          # text message: a band at its own place and size
         ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord10\shad0\3c&H202020&\1c&H%s&}%s" % (
-            cx, cy + (350 if extra else 330) * k, tfnt, tsize * 1.25, "00BEFF", re.sub(r"[{}\\]", "", note)))
+            note_m.get("x", 50.0) * 12.8, note_m.get("y", 96.0) * 7.2, tfnt, tsize * 1.25 * note_m.get("size", 100.0) / 100.0,
+            "00BEFF", re.sub(r"[{}\\]", "", note_m["text"].strip())))
     ev += cd_deco(cd, now, zero, "over")
     return "\n".join(ev)
 
@@ -26901,7 +26933,27 @@ class App:
         return next((x for x in self.items if not x.get("is_group") and str(x.get("uid") or "") == str(uid)), None) if uid else None
 
     def _trg_out(self, num):
-        return next((o for o in self.outs if str(o.num) == str(num)), None)
+        num = str(num).split(":")[0]                            # («1:p2» = PiP 2 of output 1)
+        return next((o for o in self.outs if str(o.num) == num), None)
+
+    @staticmethod
+    def _trg_pip_n(ref):
+        m = re.fullmatch(r"\d+:p([1-4])", str(ref or ""))
+        return int(m.group(1)) if m else None
+
+    @staticmethod
+    def _trg_secs(val):
+        """«90», «1:30», «1:02:03», «-30», «+1:00» -> seconds (float)."""
+        v = str(val or "").strip().replace(",", ".")
+        sign = -1.0 if v.startswith("-") else 1.0
+        v = v.lstrip("+-")
+        parts = v.split(":")
+        if not v or len(parts) > 3:
+            raise ValueError("time?")
+        secs = 0.0
+        for p_ in parts:
+            secs = secs * 60 + float(p_ or 0)
+        return sign * secs
 
     def _trg_out_on(self, out):
         return (out.m is not None and not getattr(out, "_hidden", False) and not out._headless) or \
@@ -27051,7 +27103,42 @@ class App:
                 raise ValueError("output?")
             if TRG_ACT_REF.get(a) == "item" and it is None:
                 raise ValueError("item?")
-            if a == "play_item":
+            pn = self._trg_pip_n(ref) if TRG_ACT_REF.get(a) in ("output", "pip") else None
+            if TRG_ACT_REF.get(a) == "pip":
+                o = self._trg_out(ref)
+                if o is None or pn is None:
+                    raise ValueError("PiP?")
+            cdi = None
+            if TRG_ACT_REF.get(a) == "countdown":
+                cdi = self._trg_item(ref)
+                if cdi is None or not cdi.get("is_countdown"):
+                    raise ValueError("countdown?")
+            deck = (getattr(o, "pip_decks", None) or {}).get(pn) if (o is not None and pn) else None
+            if a == "pip_play":
+                k = int(float(val.strip() or 0)) - 1
+                if not (0 <= k < len(self.items)) or self.items[k].get("is_group"):
+                    raise ValueError("item nº?")
+                if o.m is None:
+                    raise ValueError(f"{o.name} off")
+                self._pip_play(o, self.items[k], pn)
+            elif a == "pip_stop" or (a == "out_stop" and pn):
+                if (getattr(o, "pip_items", None) or {}).get(pn) is not None:
+                    self._pip_stop(o, pn)
+            elif pn and a in ("out_play", "out_pause") and deck is not None:
+                self._setp(deck.player, "pause", a == "out_pause")
+            elif pn and a in ("out_mute", "out_unmute"):
+                self._pip_cfg(o)[pn - 1]["mute"] = a == "out_mute"
+                if deck is not None:
+                    self._setp(deck.player, "mute", a == "out_mute")
+            elif pn and a == "out_volume" and deck is not None:
+                self._setp(deck.player, "volume", max(0.0, min(100.0, float(val.replace(",", ".").replace("%", "") or 0))))
+            elif a in ("cd_start", "cd_pause", "cd_reset"):
+                self._cd_control(cdi, a[3:])
+            elif a == "cd_set":
+                self._cd_control(cdi, "total", self._trg_secs(val))
+            elif a == "cd_add":
+                self._cd_control(cdi, "shift", self._trg_secs(val))
+            elif a == "play_item":
                 self.play_index(self._find(it["id"]))
             elif a == "stop_item":
                 for x in self.outs:
@@ -27159,8 +27246,19 @@ class App:
                     it["uid"] = os.urandom(5).hex()
                 res.append((it["uid"], f"{k + 1}. {it.get('name') or os.path.basename(str(it.get('path') or ''))}"))
             return res
-        if kind == "output":
-            return [(str(o.num), o.name) for o in self.outs]
+        if kind in ("output", "pip"):
+            res = [] if kind == "pip" else [(str(o.num), o.name) for o in self.outs]
+            for o in self.outs:                                  # each output's PiP layers too
+                res += [(f"{o.num}:p{n}", f"{o.name} · PiP {n}") for n in range(1, 5)]
+            return res
+        if kind == "countdown":
+            res = []
+            for k, it in enumerate(self.items):
+                if it.get("is_countdown"):
+                    if not it.get("uid"):
+                        it["uid"] = os.urandom(5).hex()
+                    res.append((it["uid"], f"{k + 1}. {it.get('name') or 'Countdown'}"))
+            return res
         if kind == "trigger":
             return [(str(t["id"]), f"#{t['id']} {t.get('name') or self._trg_desc(t)}") for t in self._trg_list()]
         if kind == "shortcut":
@@ -41619,6 +41717,20 @@ class App:
         except Exception:
             pass
         media = cd_end_media(cd) if (cd.get("mode") and cd_value(cd, time.monotonic())[1]) else None
+        if media == "video" and (abs(cd.get("video_size", 100.0) - 100.0) > 0.1 or abs(cd.get("video_x", 50.0) - 50.0) > 0.1
+                                 or abs(cd.get("video_y", 50.0) - 50.0) > 0.1):
+            # the video at its own place and size (% of the picture) on black
+            sz = cd.get("video_size", 100.0) / 100.0
+            vw_, vh_ = max(16, int(1920 * sz) // 2 * 2), max(16, int(1080 * sz) // 2 * 2)
+            px_, py_ = cd.get("video_x", 50.0) / 100.0, cd.get("video_y", 50.0) / 100.0
+            try:
+                player.command("vf", "add", f"@cdlogo:lavfi=[scale=w='min({vw_},1920)':h='min({vh_},1080)':"
+                                            f"force_original_aspect_ratio=decrease,pad=1920:1080:"
+                                            f"'max(0,min(ow-iw,{px_:.4f}*ow-iw/2))':'max(0,min(oh-ih,{py_:.4f}*oh-ih/2))':color=black]")
+            except SHUTDOWN:
+                raise
+            except Exception:
+                pass
         if media == "video":                                     # «video at the end»: plays once, with its sound
             self._setp(player, "aid", "auto")
             self._setp(player, "loop_file", "no")
@@ -41633,9 +41745,12 @@ class App:
             self._setp(player, "image_display_duration", "inf")
             self._setp(player, "start", "none")
             self._setp(player, "end", "none")
+            sz = cd.get("logo_size", 100.0) / 100.0                   # (% of its own size; never bigger than the picture)
+            px_, py_ = cd.get("logo_x", 50.0) / 100.0, cd.get("logo_y", 50.0) / 100.0
             try:
-                player.command("vf", "add", "@cdlogo:lavfi=[scale=w='min(iw,1344)':h='min(ih,756)':force_original_aspect_ratio=decrease,"
-                                            "pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black]")
+                player.command("vf", "add", f"@cdlogo:lavfi=[scale=w='min(iw*{sz:.4f},1920)':h='min(ih*{sz:.4f},1080)':"
+                                            f"force_original_aspect_ratio=decrease,pad=1920:1080:"
+                                            f"'max(0,min(ow-iw,{px_:.4f}*ow-iw/2))':'max(0,min(oh-ih,{py_:.4f}*oh-ih/2))':color=black]")
             except SHUTDOWN:
                 raise
             except Exception:
@@ -42056,6 +42171,19 @@ class App:
         ttk.Label(er0, text=self.t("cd_end_text")).pack(side="left")
         ttk.Entry(er0, textvariable=v_end, width=34).pack(side="left", padx=8)
         end_lbl = {}
+        pos_vars = {}                                           # (key in cd / msg dict) -> StringVar
+
+        def pos_row(parent, keys, tgt=None):
+            """x %, y %, size % boxes (of `tgt`, default the countdown)."""
+            r_ = ttk.Frame(parent)
+            r_.pack(fill="x", pady=(2, 0), padx=(14, 0))
+            for key, lbl, lo, hi in zip(keys, ("cd_px", "cd_py", "cd_psize"), (0, 0, 5), (100, 100, 400)):
+                ttk.Label(r_, text=self.t(lbl)).pack(side="left", padx=(0, 2))
+                d_ = tgt if tgt is not None else cd
+                var = tk.StringVar(value=f"{float(d_.get(key, cd_default().get(key, 50.0))):g}")
+                ttk.Spinbox(r_, from_=lo, to=hi, increment=1, width=5, textvariable=var).pack(side="left", padx=(0, 10))
+                pos_vars[(id(d_), key)] = (d_, key, var, lo, hi)
+        pos_row(endf, ("end_tx", "end_ty", "end_tsize"))
 
         def end_row(key, label, exts):
             r_ = ttk.Frame(endf)
@@ -42086,7 +42214,9 @@ class App:
             lbl.pack(side="left", padx=8)
             show()
         end_row("end_logo", "cd_end_logo", IMAGE_EXT)
+        pos_row(endf, ("logo_x", "logo_y", "logo_size"))
         end_row("end_video", "cd_end_video", VIDEO_EXT)
+        pos_row(endf, ("video_x", "video_y", "video_size"))
         ttk.Label(endf, text=self.t("cd_end_hint"), style="Hint.TLabel", wraplength=480, justify="left").pack(anchor="w", pady=(4, 0))
 
         # ---- text messages at N minutes
@@ -42104,6 +42234,7 @@ class App:
             ttk.Label(r_, text=self.t("cd_msg_min")).pack(side="left")
             ttk.Entry(r_, textvariable=vt, width=36).pack(side="left", padx=6, fill="x", expand=True)
             msg_vars.append((vm, vt))
+            pos_row(msgf, ("x", "y", "size"), m_)
         ttk.Label(msgf, text=self.t("cd_msg_hint"), style="Hint.TLabel", wraplength=480, justify="left").pack(anchor="w", pady=(2, 0))
 
         # ---- background
@@ -42223,6 +42354,29 @@ class App:
         def draw_prev():
             cv.delete("all")
             cv.configure(bg=cd["bg_color"])
+            th = cd.get("theme")
+            import random as _r
+            if th == "sunset":                                   # the theme's own look in the frame too
+                top, bot = (0x2B, 0x10, 0x55), (0xD7, 0x5A, 0x8A)
+                for i_ in range(12):
+                    f_ = i_ / 11.0
+                    c_ = "#%02X%02X%02X" % tuple(int(top[j] + (bot[j] - top[j]) * f_) for j in range(3))
+                    cv.create_rectangle(0, i_ * PH / 12, PW, (i_ + 1) * PH / 12 + 1, fill=c_, outline="")
+            elif th == "new_year":
+                rnd = _r.Random(2027)
+                for _i in range(45):
+                    x_, y_, r_ = rnd.uniform(0, PW), rnd.uniform(0, PH), rnd.uniform(0.6, 1.8)
+                    cv.create_oval(x_ - r_, y_ - r_, x_ + r_, y_ + r_, fill="#FFE69A", outline="")
+                for bx_, by_, col_ in ((60, 40, "#FFD27A"), (262, 52, "#FF7AE2")):
+                    for j in range(12):
+                        a_ = j * math.pi / 6
+                        cv.create_line(bx_ + 6 * math.cos(a_), by_ + 6 * math.sin(a_), bx_ + 20 * math.cos(a_), by_ + 20 * math.sin(a_),
+                                       fill=col_, width=2)
+            elif th == "christmas":
+                rnd = _r.Random(1225)
+                for _i in range(50):
+                    x_, y_, r_ = rnd.uniform(0, PW), rnd.uniform(0, PH), rnd.uniform(0.8, 2.2)
+                    cv.create_oval(x_ - r_, y_ - r_, x_ + r_, y_ + r_, fill="#FFFFFF", outline="")
             k = cd["scale"] / 100.0
             cx, cy = (640 + cd["dx"]) / 1280 * PW, (360 + cd["dy"]) / 720 * PH
             r = 250 * k / 1280 * PW
@@ -42238,7 +42392,29 @@ class App:
                 ext = -270 if cd["ring_dir"] == "cw" else 270
                 cv.create_arc(cx - rm, cy - rm, cx + rm, cy + rm, start=90, extent=ext, style="arc",
                               outline="#78C850" if cd["ring_auto"] else cd["ring_color"], width=wd)
-            cv.create_text(cx, cy, text="00:00", fill="#FFFFFF", font=(UI_FONT, max(6, int(150 * k / 720 * PH * 0.55)), "bold"))
+            fsz = max(6, int(150 * k / 720 * PH * 0.55))
+            cfont = cd.get("counter_font") or UI_FONT
+            if th == "neon":
+                for d_ in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                    cv.create_text(cx + d_[0], cy + d_[1], text="00:00", fill=cd.get("counter_color", "#FFFFFF"), font=(cfont, fsz, "bold"))
+                cv.create_text(cx, cy, text="00:00", fill="#FFFFFF", font=(cfont, fsz, "bold"))
+            else:
+                cv.create_text(cx, cy, text="00:00", fill=cd.get("counter_color", "#FFFFFF"), font=(cfont, fsz, "bold"))
+            if th == "retro":
+                for y_ in range(0, PH, 3):
+                    cv.create_line(0, y_, PW, y_, fill="#000000", stipple="gray50")
+            # end text / text messages: where they go (dim)
+            if cd.get("end_text"):
+                cv.create_text(cd.get("end_tx", 50.0) / 100 * PW, cd.get("end_ty", 94.0) / 100 * PH, text=cd["end_text"][:30],
+                               fill=cd.get("text_color", "#B4B4B4"), font=(cd.get("text_font") or UI_FONT,
+                                                                         max(5, int(7 * cd.get("end_tsize", 100.0) / 100)), "bold"))
+            for m_ in cd.get("msgs") or ():
+                if (m_.get("text") or "").strip() and m_.get("min"):
+                    cv.create_text(m_.get("x", 50.0) / 100 * PW, m_.get("y", 96.0) / 100 * PH, text=m_["text"].strip()[:30],
+                                   fill="#FFBE00", font=(UI_FONT, max(5, int(6 * m_.get("size", 100.0) / 100)), "bold"))
+            names_ = {k_: self.t("cd_th_" + k_) for k_ in CD_THEMES}
+            cv.create_text(PW - 4, 4, text=names_.get(th, self.t("cd_th_custom")), anchor="ne", fill="#FFFFFF",
+                           font=(UI_FONT, 7))
 
         def place(e):
             v_x.set(f"{max(-640.0, min(640.0, (e.x / PW - 0.5) * 1280)):.0f}")
@@ -42327,13 +42503,21 @@ class App:
                 except ValueError:
                     pass
                 cd["msgs"][i_]["text"] = vt.get()[:120]
+            for d_, key, var, lo, hi in pos_vars.values():
+                try:
+                    nv = max(float(lo), min(float(hi), float(var.get().replace(",", "."))))
+                except ValueError:
+                    continue
+                if nv != d_.get(key) and key.startswith(("logo_", "video_")) and it.get("_cd_phase"):
+                    it["_cd_phase"] = None                      # (the logo / video on screen: placed again)
+                d_[key] = nv
             cd["_done"] = cd_value(cd, time.monotonic())[1]
             changed()
         for var in (v_rsize, v_rwidth, v_rdir, v_rfill, v_rauto):
             var.trace_add("write", lambda *_a: sync_opts())
         for var in (mode, v_neg, v_auto, v_ring, v_warn, v_end, v_scale, v_x, v_y, v_name, v_hour, v_h12, v_date, v_dow, v_bar, v_transp, v_cfont, v_tfont, v_main, v_dfmt, v_csize, v_tsize, v_zero, v_opac):
             var.trace_add("write", sync_opts)
-        for var in [v_tens, v_tens_s] + [v_ for pair in msg_vars for v_ in pair]:
+        for var in [v_tens, v_tens_s] + [v_ for pair in msg_vars for v_ in pair] + [e_[2] for e_ in pos_vars.values()]:
             var.trace_add("write", sync_opts)
 
         def alive():
@@ -44408,6 +44592,16 @@ class App:
                 cp.append((ent["pl"], pip_rect(self._pip_cfg(out)[n - 1])))
             except Exception:
                 pass
+        return comp, cp
+
+    def _rec_pips(self, out):
+        """For a recording: on the 2-deck engine ALWAYS the compositor's picture (with or without PiPs). An output without a
+        screen has no window to take the picture from, and the countdown / test pattern / opacity exist only there: the
+        recording came out black."""
+        comp, cp = self._ndi_pips(out)
+        c2 = getattr(out, "comp", None)
+        if comp is None and c2 is not None and out.m is not None:
+            comp = c2
         return comp, cp
 
     def _ndi_out_stop(self, out, silent=True):
@@ -53083,7 +53277,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.212", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.213", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -53451,6 +53645,17 @@ class App:
         except (IndexError, KeyError, tk.TclError):
             pass
 
+    def _rec_check(self, out):
+        """The checkbox left of «Record»: ticked = starts recording at once (the last settings, no dialog); unticked = stops."""
+        want = bool(out.rec_var.get())
+        if want and getattr(out, "_rec", None) is None:
+            err = self._rec_start(out, rec_settings_clean(self.cfg.get("rec")))
+            if err:
+                out.rec_var.set(False)
+                messagebox.showerror(self.t("btn_rec"), err, parent=self.root)
+        elif not want and getattr(out, "_rec", None) is not None:
+            self._rec_stop(out)
+
     def _rec_toggle(self, out):
         if getattr(out, "_rec", None) is not None:
             self._rec_stop(out)
@@ -53633,9 +53838,13 @@ class App:
             rec.hold_fn = lambda o=out: time.time() < getattr(o, "_ndi_hold_until", 0.0)
             rec.spec_fn = lambda o=out: self._rec_live_spec(self._ndi_ff_spec(o), o, REC_PORT_V)
             # 2-deck engine with PiPs on: record the compositor's whole picture (main item + PiPs, keying, opacity), like NDI
-            rec.pip_fn = lambda o=out: self._ndi_pips(o)
+            rec.pip_fn = lambda o=out: self._rec_pips(o)
             rec.refresh()
             out._rec = rec
+            try:
+                out.rec_var.set(True)                             # (started from the dialog, a trigger, the API: ticked too)
+            except Exception:
+                pass
             rec.audio.update(self._rec_audio_spec(out))
             rec.start()
         except Exception as exc:
@@ -53720,6 +53929,10 @@ class App:
 
     def _rec_stop(self, out):
         r, out._rec = getattr(out, "_rec", None), None
+        try:
+            out.rec_var.set(False)
+        except Exception:
+            pass
         try:
             out.rec_btn.configure(text=self.t("rec_saving"), style="SmallText.TButton", state="disabled")
         except tk.TclError:
@@ -57668,9 +57881,15 @@ class App:
         out.rtmp_btn = ttk.Button(chkrow, text=self.t("btn_rtmp_out"), style="SmallText.TButton", takefocus=False, width=14,
                                   command=lambda o=out: self._rtmp_out_menu(o))
         out.rtmp_btn.pack(side="top", anchor="w", pady=(4, 0), padx=(14, 0))
-        out.rec_btn = ttk.Button(chkrow, text=self.t("btn_rec"), style="SmallText.TButton", takefocus=False, width=14,
+        recrow = ttk.Frame(chkrow, style="Panel.TFrame")
+        recrow.pack(side="top", anchor="w", pady=(2, 0))
+        out.rec_var = tk.BooleanVar(value=False)                 # ticked = recording now (with the saved settings); unticked = stop
+        out.rec_chk = ttk.Checkbutton(recrow, variable=out.rec_var, takefocus=False, command=lambda o=out: self._rec_check(o))
+        out.rec_chk.pack(side="left")
+        self._tip(out.rec_chk, "rec_chk_tip")
+        out.rec_btn = ttk.Button(recrow, text=self.t("btn_rec"), style="SmallText.TButton", takefocus=False, width=14,
                                  command=lambda o=out: self._rec_toggle(o))      # fixed width: «⏺ REC 0:00:00» fits, nothing jumps
-        out.rec_btn.pack(side="top", anchor="w", pady=(2, 0), padx=(14, 0))
+        out.rec_btn.pack(side="left")
         out.big_btn = ttk.Button(btns, text="⛶", style="Small.TButton", takefocus=False, width=3,
                                  command=lambda o=out: self.open_big_monitor(o))      # next to play / stop
         self._tip(out.big_btn, "tip_big_mon")

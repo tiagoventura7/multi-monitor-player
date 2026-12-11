@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.210)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.211)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.210":
+            if fh.read().strip() == "v5.38.211":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.210")
+                fh.write("v5.38.211")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.210")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.211")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.210\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.211\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.210\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.211\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.210 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.211 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -15518,7 +15518,7 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.210"
+APP_BUILD = "v5.38.211"
 APP_VERSION = "Beta V0.14"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
@@ -16027,7 +16027,7 @@ STR = {
         "cd_mode_down": "Decrescente",
         "cd_mode_up": "Crescente",
         "cd_warn": "Aviso nos últimos (s)",
-        "cd_end_text": "Texto no fim",
+        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_new_year": "Passagem de ano 🎆", "cd_th_neon": "Néon", "cd_th_minimal": "Minimalista", "cd_th_sport": "Desporto", "cd_th_elegant": "Elegante (dourado)", "cd_th_christmas": "Natal ❄", "cd_th_sunset": "Pôr do sol", "cd_th_retro": "Retro (LED âmbar)", "cd_th_corporate": "Corporativo", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece (no seu tamanho, até 70% da imagem) com o texto do fim por baixo.", "cd_sec_msgs": "Mensagens de texto aos N minutos", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece por baixo do contador a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
         "cd_ring": "Mostrar o anel",
         "cd_info": "{name}\nContagem · {total}\n{state}",
         "cd_state_running": "a correr",
@@ -16564,7 +16564,7 @@ STR = {
         "cd_mode_down": "Count down",
         "cd_mode_up": "Count up",
         "cd_warn": "Warning in the last (s)",
-        "cd_end_text": "Text at the end",
+        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_new_year": "New Year's Eve 🎆", "cd_th_neon": "Neon", "cd_th_minimal": "Minimal", "cd_th_sport": "Sport", "cd_th_elegant": "Elegant (gold)", "cd_th_christmas": "Christmas ❄", "cd_th_sunset": "Sunset", "cd_th_retro": "Retro (amber LED)", "cd_th_corporate": "Corporate", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows (at its own size, up to 70% of the picture) with the end text under it.", "cd_sec_msgs": "Text messages at N minutes", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows under the counter from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
         "cd_ring": "Show the ring",
         "cd_info": "{name}\nCountdown · {total}\n{state}",
         "cd_state_running": "running",
@@ -24257,10 +24257,39 @@ def cd_default():
             "bar": "none", "transparent": False, "counter_font": "", "text_font": "", "main": "counter", "date_fmt": "ymd", "counter_size": 150.0, "text_size": 34.0,
             "counter_color": "#FFFFFF", "text_color": "#B4B4B4", "zero_red": True, "bg_opacity": 100.0, "audio_run": "",
             "ring_size": 100.0, "ring_width": 38.0, "ring_dir": "cw", "ring_fill": "auto", "ring_auto": True,
-            "ring_color": "#50C878", "ring_track": "#3C3C3C"}
+            "ring_color": "#50C878", "ring_track": "#3C3C3C",
+            "theme": "classic", "tension": False, "tension_s": 10.0, "end_logo": "", "end_video": "",
+            "msgs": [{"min": 0.0, "text": ""} for _ in range(3)]}
 
 
 CD_RING_FILLS = ("auto", "drain", "fill")
+# look of the 10 themes: the keys set when a theme is chosen (everything else - times, texts, layout - stays). «deco» = what is
+# drawn besides the counter (new_year: twinkling stars + fireworks at zero; christmas: falling snow; neon: glow; sunset: gradient;
+# retro: scan lines). «end» = the text at the end it proposes (translated), «tension» = it turns on the tension of the last seconds.
+CD_LOOK = ("bg_color", "counter_color", "text_color", "ring_color", "ring_track", "ring_auto", "ring", "ring_width", "bar",
+           "counter_font", "text_font", "zero_red")
+CD_THEMES = {
+    "classic": {},
+    "new_year": {"bg_color": "#05071A", "counter_color": "#FFD54A", "text_color": "#E8D9A8", "ring_color": "#FFD54A",
+                 "ring_track": "#26264A", "ring_auto": False, "ring_width": 26.0, "counter_font": "Georgia", "text_font": "Georgia",
+                 "zero_red": False, "end": "cd_end_newyear", "tension": True},
+    "neon": {"bg_color": "#0A0014", "counter_color": "#FF2BD6", "text_color": "#7DF9FF", "ring_color": "#00F0FF",
+             "ring_track": "#2A0A3A", "ring_auto": False, "ring_width": 18.0},
+    "minimal": {"ring": False, "bar": "bottom", "text_color": "#8A8A8A", "counter_font": "Helvetica"},
+    "sport": {"bg_color": "#101010", "counter_color": "#FFD400", "ring_color": "#E53935", "ring_track": "#333333",
+              "ring_auto": False, "ring_width": 60.0, "counter_font": "Impact", "text_font": "Impact", "tension": True},
+    "elegant": {"bg_color": "#0D0D0D", "counter_color": "#F5F1E6", "text_color": "#C9A86A", "ring_color": "#C9A86A",
+                "ring_track": "#2B2B2B", "ring_auto": False, "ring_width": 8.0, "counter_font": "Georgia", "text_font": "Georgia",
+                "zero_red": False},
+    "christmas": {"bg_color": "#0B2E1A", "text_color": "#F2C14E", "ring_color": "#D62828", "ring_track": "#145A32",
+                  "ring_auto": False, "zero_red": False, "end": "cd_end_xmas"},
+    "sunset": {"bg_color": "#2B1055", "counter_color": "#FFE3B3", "text_color": "#FF9A8B", "ring_color": "#FF6A88",
+               "ring_track": "#3D1F5C", "ring_auto": False, "ring_width": 22.0},
+    "retro": {"bg_color": "#1A1200", "counter_color": "#FFB000", "text_color": "#C08400", "ring": False, "bar": "bottom",
+              "counter_font": "Consolas", "text_font": "Consolas"},
+    "corporate": {"bg_color": "#0B3D91", "text_color": "#BFD7FF", "ring_color": "#FFFFFF", "ring_track": "#2C5AA8",
+                  "ring_auto": False, "ring_width": 20.0},
+}
 
 
 def cd_clean(raw):
@@ -24318,7 +24347,123 @@ def cd_clean(raw):
             cd[key] = raw[key]
     if isinstance(raw.get("tp"), dict):
         cd["tp"] = tp_clean(raw["tp"])
+    if raw.get("theme") in CD_THEMES or raw.get("theme") == "custom":
+        cd["theme"] = raw["theme"]
+    elif "theme" not in raw:
+        cd["theme"] = "custom"                            # (shows from before the themes: their own look)
+    if isinstance(raw.get("tension"), bool):
+        cd["tension"] = raw["tension"]
+    num("tension_s", 1, 600)
+    for key in ("end_logo", "end_video"):
+        if isinstance(raw.get(key), str):
+            cd[key] = raw[key][:1000]
+    if isinstance(raw.get("msgs"), list):
+        for i, m in enumerate(raw["msgs"][:3]):
+            if isinstance(m, dict):
+                v = m.get("min")
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 6000:
+                    cd["msgs"][i]["min"] = float(v)
+                if isinstance(m.get("text"), str):
+                    cd["msgs"][i]["text"] = m["text"][:120]
     return cd
+
+
+def cd_end_media(cd):
+    """At the end: «video» (a video plays instead of the countdown), «logo» (a picture, with the end text) or None."""
+    if cd.get("end_video") and os.path.isfile(cd["end_video"]):
+        return "video"
+    if cd.get("end_logo") and os.path.isfile(cd["end_logo"]):
+        return "logo"
+    return None
+
+
+def cd_message(cd, left):
+    """The «message at N minutes» on screen now: counting down, the one of the smallest N already reached (until zero);
+    counting up, the one of the largest N already reached."""
+    best = None
+    for m in cd.get("msgs") or ():
+        txt, mn = (m.get("text") or "").strip(), float(m.get("min") or 0.0)
+        if not txt or mn <= 0:
+            continue
+        if cd["mode"] == "down" and 0 < left <= mn * 60.0 + 1e-6:
+            if best is None or mn < best[0]:
+                best = (mn, txt)
+        elif cd["mode"] == "up" and left >= mn * 60.0:
+            if best is None or mn > best[0]:
+                best = (mn, txt)
+    return best[1] if best else ""
+
+
+def cd_tension(cd, left, done):
+    """0..1 pulse of the last N seconds (1 = the moment the number changes), or None outside them."""
+    if not cd.get("tension") or cd["mode"] != "down" or done or not cd.get("running"):
+        return None
+    if not 0 < left <= float(cd.get("tension_s", 10.0)) + 1e-6:
+        return None
+    return max(0.0, min(1.0, left - math.floor(left)))
+
+
+def cd_animated(cd, now):
+    left, done = cd_value(cd, now)
+    return cd.get("theme") in ("new_year", "christmas") or cd_tension(cd, left, done) is not None
+
+
+def _cd_dot(x, y, r):
+    pts = [(x + r * math.cos(a * math.pi / 4), y + r * math.sin(a * math.pi / 4)) for a in range(8)]
+    return f"m {pts[0][0]:.0f} {pts[0][1]:.0f} l " + " ".join(f"{px_:.0f} {py_:.0f}" for px_, py_ in pts[1:])
+
+
+def cd_deco(cd, now, zero, layer):
+    """Theme drawings (ASS, 1280x720). layer «under» = behind the counter, «over» = in front of it."""
+    th = cd.get("theme")
+    ev = []
+    plain = not cd.get("bg_image") and not cd.get("transparent")
+    if layer == "under" and th == "sunset" and plain:
+        top, bot = (0x2B, 0x10, 0x55), (0xD7, 0x5A, 0x8A)
+        for i in range(12):
+            f = i / 11.0
+            c = "%02X%02X%02X" % tuple(int(top[j] + (bot[j] - top[j]) * f) for j in (2, 1, 0))
+            ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H%s&}m 0 %d l 1280 %d 1280 %d 0 %d{\p0}" % (c, i * 60, i * 60, i * 60 + 61, i * 60 + 61))
+    if layer == "over" and th == "retro":
+        lines = " ".join("m 0 %d l 1280 %d 1280 %d 0 %d" % (y, y, y + 2, y + 2) for y in range(0, 720, 6))
+        ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H000000&\1a&HA0&}%s{\p0}" % lines)
+    if layer == "under" and th == "new_year":
+        import random as _r
+        rnd = _r.Random(2027)
+        dots = []
+        for i in range(70):
+            x, y = rnd.uniform(0, 1280), rnd.uniform(0, 720)
+            tw = 0.5 + 0.5 * math.sin(now * (1.3 + rnd.random()) + i)
+            if tw > 0.35:
+                dots.append(_cd_dot(x, y, 1.2 + 1.6 * tw))
+        if dots:
+            ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H9AE6FF&\1a&H40&}%s{\p0}" % " ".join(dots))
+    if layer == "over" and th == "new_year" and zero:
+        import random as _r
+        cols = ("4AD5FF", "6B6BFF", "FFD27A", "7AFF9E", "E27AFF", "FFFFFF")
+        for i in range(6):
+            period = 1.7
+            t = now + i * 0.29
+            ph = (t % period) / period
+            rnd = _r.Random(int(t / period) * 13 + i)
+            bx, by = rnd.uniform(140, 1140), rnd.uniform(90, 420)
+            col = rnd.choice(cols)
+            rad = 25 + 190 * (1 - (1 - ph) ** 2)
+            a = int(255 * min(1.0, ph ** 1.6))
+            dots = [_cd_dot(bx + rad * math.cos(j * math.pi / 9), by + rad * math.sin(j * math.pi / 9) + 40 * ph * ph, 4.5 - 2.5 * ph)
+                    for j in range(18)]
+            ev.append(r"{\an7\pos(0,0)\bord0\shad0\blur1\p1\1c&H%s&\1a&H%02X&}%s{\p0}" % (col, a, " ".join(dots)))
+    if layer == "over" and th == "christmas":
+        import random as _r
+        rnd = _r.Random(1225)
+        dots = []
+        for i in range(70):
+            sp, x0, y0 = rnd.uniform(25, 70), rnd.uniform(0, 1280), rnd.uniform(0, 760)
+            y = (y0 + now * sp) % 760 - 20
+            x = x0 + 18 * math.sin(now * 0.7 + i)
+            dots.append(_cd_dot(x, y, rnd.uniform(1.5, 3.8)))
+        ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&HFFFFFF&\1a&H30&}%s{\p0}" % " ".join(dots))
+    return ev
 
 
 def cd_elapsed(cd, now):
@@ -24409,11 +24554,22 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
     k = cd.get("scale", 100.0) / 100.0
     cx, cy = 640 + cd.get("dx", 0.0), 360 + cd.get("dy", 0.0)
     ev = []
-    if cd.get("bg_color", "#000000").lower() != "#000000" and not cd.get("bg_image") and not cd.get("transparent"):
+    media = cd_end_media(cd) if zero else None
+    if media == "video":
+        return ""                                       # the end video plays instead (see App._cd_background)
+    if cd.get("bg_color", "#000000").lower() != "#000000" and not cd.get("bg_image") and not cd.get("transparent") and not media:
         ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H%s&}m 0 0 l 1280 0 1280 720 0 720{\p0}" % _bgr(cd["bg_color"]))
     op = cd.get("bg_opacity", 100.0)
     if op < 99.5 and not cd.get("transparent") and (cd.get("bg_image") or cd.get("bg_color", "#000000").lower() != "#000000"):
         ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H000000&\1a&H%02X&}m 0 0 l 1280 0 1280 720 0 720{\p0}" % int(round(op / 100.0 * 255)))
+    if media == "logo":                                 # the logo (the picture under the drawing) + the end text, nothing else
+        tfnt = (r"\fn" + cd["text_font"]) if cd.get("text_font") else ""
+        msg = cd.get("end_text") or end_default
+        if msg:
+            ev.append(r"{\an2\pos(640,680)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
+                tfnt, cd.get("text_size", 34.0) * 1.6, _bgr(cd.get("text_color", "#B4B4B4")), re.sub(r"[{}\\]", "", msg)))
+        return "\n".join(ev)
+    ev += cd_deco(cd, now, zero, "under")
     cfnt = (r"\fn" + cd["counter_font"]) if cd.get("counter_font") else ""
     tfnt = (r"\fn" + cd["text_font"]) if cd.get("text_font") else ""
     tcol, ccol = _bgr(cd.get("text_color", "#B4B4B4")), _bgr(cd.get("counter_color", "#FFFFFF"))
@@ -24463,8 +24619,18 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
         shrink = 1.0 if len(show) <= 5 else 0.73
         zero_now = zero
     size = cd.get("counter_size", 150.0) * shrink * k
-    ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
-        cx, cy, cfnt, size, color if (zero_now and cd.get("zero_red", True)) else ccol, re.sub(r"[{}\\]", "", show)))
+    pulse = cd_tension(cd, left, done) if main == "counter" else None
+    look = r"\bord0\shad0"
+    if cd.get("theme") == "neon":
+        look = r"\bord3\shad0\blur9\3c&H%s&" % ccol
+    ccol_now = color if (zero_now and cd.get("zero_red", True)) else ccol
+    if pulse is not None:                               # tension: the number beats every second, red, with a red flash
+        ev.append(r"{\an7\pos(0,0)\bord0\shad0\p1\1c&H1E1ED2&\1a&H%02X&}m 0 0 l 1280 0 1280 720 0 720{\p0}" % (255 - int(70 * pulse ** 2)))
+        sc = 100 + 28 * pulse ** 2
+        look += r"\fscx%d\fscy%d" % (sc, sc)
+        ccol_now = "3C3CFF"
+    ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1%s\1c&H%s&}%s" % (
+        cx, cy, cfnt, size, look, ccol_now, re.sub(r"[{}\\]", "", show)))
     extra = cd_extras(cd, wall, days, months, full) if wall is not None else ""
     if extra:
         ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b0\bord0\shad0\1c&H%s&}%s" % (cx, cy + 290 * k, tfnt, tsize * 0.94, tcol, extra))
@@ -24474,6 +24640,11 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
     if msg:
         ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
             cx, cy + (340 if extra else 320) * k, tfnt, tsize * 1.6, color if cd.get("zero_red", True) else tcol, re.sub(r"[{}\\]", "", msg)))
+    note = "" if zero else cd_message(cd, left)
+    if note:                                            # «message at N minutes»: a band under the counter
+        ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord10\shad0\3c&H202020&\1c&H%s&}%s" % (
+            cx, cy + (350 if extra else 330) * k, tfnt, tsize * 1.25, "00BEFF", re.sub(r"[{}\\]", "", note)))
+    ev += cd_deco(cd, now, zero, "over")
     return "\n".join(ev)
 
 
@@ -36581,6 +36752,8 @@ class App:
             return
         if item["fl"]:
             return
+        if item.get("is_countdown"):
+            return                                             # (the countdown's «video at the end» ended: its last picture stays)
         if out.num != item["output"] and item["output"] in [o.num for o in self.outs] and not item["repeat"]:
             self.stop(out)                                     # an «also on» output only repeats the item; the playlist moves on from its own output
             return
@@ -41015,6 +41188,36 @@ class App:
         bg = cd.get("bg_image") or ""
         self._setp(player, "background", "color")
         self._setp(player, "background_color", "#00000000" if cd.get("transparent") else "#000000")
+        try:
+            player.command("vf", "remove", "@cdlogo")
+        except SHUTDOWN:
+            raise
+        except Exception:
+            pass
+        media = cd_end_media(cd) if (cd.get("mode") and cd_value(cd, time.monotonic())[1]) else None
+        if media == "video":                                     # «video at the end»: plays once, with its sound
+            self._setp(player, "aid", "auto")
+            self._setp(player, "loop_file", "no")
+            self._setp(player, "start", "none")
+            self._setp(player, "end", "none")
+            self._setp(player, "keep_open", "yes")              # (its last picture stays)
+            player.play(cd["end_video"])
+            return
+        if media == "logo":                                      # «logo at the end»: its own size (at most 70 % of the picture)
+            self._setp(player, "aid", "no")
+            self._setp(player, "loop_file", "inf")
+            self._setp(player, "image_display_duration", "inf")
+            self._setp(player, "start", "none")
+            self._setp(player, "end", "none")
+            try:
+                player.command("vf", "add", "@cdlogo:lavfi=[scale=w='min(iw,1344)':h='min(ih,756)':force_original_aspect_ratio=decrease,"
+                                            "pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black]")
+            except SHUTDOWN:
+                raise
+            except Exception:
+                pass
+            player.play(cd["end_logo"])
+            return
         if bg and not cd.get("transparent") and os.path.isfile(bg):
             video = os.path.splitext(bg)[1].lower() in (VIDEO_EXT | {".gif"})
             self._setp(player, "aid", "no" if video else "auto")          # a background video stays silent
@@ -41120,14 +41323,25 @@ class App:
             self._cd_audio = None
 
     def _cd_tick(self):
-        """Redraw every countdown that is on screen (called a few times per second)."""
-        now = time.monotonic()
+        """Redraw every countdown that is on screen (called a few times per second; ~15 per second while one is animated:
+        theme with movement, tension of the last seconds)."""
+        self._cd_anim = self._cd_tick_items(time.monotonic())
+
+    def _cd_tick_items(self, now):
+        anim = False
         for it in self.items:
             cd = it.get("cd")
             if not it.get("is_countdown") or not cd or cd.get("tp") is not None:
                 continue
             left, done = cd_value(cd, now)
             self._cd_run_sync(it)
+            phase = bool(done and cd_end_media(cd))
+            if phase != bool(it.get("_cd_phase")):                   # zero reached / left: the end logo / video comes / goes
+                it["_cd_phase"] = phase
+                if self._cd_players(it):
+                    self._cd_reopen(it)
+            if self._cd_players(it) and cd_animated(cd, now):
+                anim = True
             if done and not cd.get("_done"):
                 cd["_done"] = True
                 if self._cd_players(it):
@@ -41140,12 +41354,15 @@ class App:
                      int(left * 10) // 3 if (cd["ring"] or cd["bar"] != "none") else 0, cd["scale"], cd["dx"], cd["dy"],
                      cd["bg_color"], cd["bar"], cd["show_name"], cd["show_hour"], cd["hour12"], cd["show_date"],
                      cd["show_dow"], cd["transparent"], wall, cd["counter_font"], cd["text_font"], cd["main"], cd["date_fmt"], cd["counter_size"], cd["text_size"],
-                     cd["counter_color"], cd["text_color"], cd["zero_red"], cd["bg_opacity"])
+                     cd["counter_color"], cd["text_color"], cd["zero_red"], cd["bg_opacity"], cd.get("theme"),
+                     int(now * 15) if cd_animated(cd, now) else 0, cd_message(cd, left), it.get("_cd_phase"),
+                     cd.get("tension"), cd.get("end_text"))
             if stamp == it.get("_cd_stamp"):
                 continue
             it["_cd_stamp"] = stamp
             for p in self._cd_players(it) + self._mv_players(it):
                 self._cd_draw(p, it)
+        return anim
 
     def _cd_control(self, it, action, secs=None):
         cd, now = it["cd"], time.monotonic()
@@ -41233,6 +41450,38 @@ class App:
         ttk.Button(ctl, text="−1 min", width=7, takefocus=False, command=lambda: self._cd_control(it, "shift", -60)).pack(side="left", padx=(0, 4))
         ttk.Button(ctl, text="+1 min", width=7, takefocus=False, command=lambda: self._cd_control(it, "shift", 60)).pack(side="left")
 
+        # ---- theme: 10 ready-made looks (colours, fonts, ring / bar and their own drawings)
+        thf = ttk.Frame(body)
+        thf.pack(fill="x", pady=(8, 2))
+        ttk.Label(thf, text=self.t("cd_theme")).pack(side="left")
+        th_names = {k: self.t("cd_th_" + k) for k in CD_THEMES}
+        th_names["custom"] = self.t("cd_th_custom")
+        v_theme = tk.StringVar(value=th_names.get(cd.get("theme", "custom"), th_names["custom"]))
+        th_box = ttk.Combobox(thf, textvariable=v_theme, values=[th_names[k] for k in CD_THEMES], state="readonly", width=24)
+        th_box.pack(side="left", padx=6)
+
+        def apply_theme(_e=None):
+            name = next((k for k, n in th_names.items() if n == v_theme.get()), None)
+            if name not in CD_THEMES:
+                return
+            base, th = cd_default(), CD_THEMES[name]
+            for key in CD_LOOK:
+                cd[key] = th.get(key, base[key])
+            cd["theme"] = name
+            if th.get("tension"):
+                cd["tension"] = True
+            ends = {self.t(t_["end"]) for t_ in CD_THEMES.values() if t_.get("end")}
+            if not cd.get("end_text") or cd["end_text"] in ends:
+                cd["end_text"] = self.t(th["end"]) if th.get("end") else ""
+            it["_cd_stamp"] = None
+            self._cd_reopen(it)
+            self._cd_tick()
+            try:
+                w.destroy()                                     # the panel opens again with the theme's values
+            except tk.TclError:
+                pass
+            self.root.after(10, lambda: self._open_cd_panel(it))
+        th_box.bind("<<ComboboxSelected>>", apply_theme)
         mode = tk.StringVar(value=cd["mode"])
         mrow = ttk.Frame(body)
         mrow.pack(fill="x", pady=(8, 2))
@@ -41369,8 +41618,69 @@ class App:
         grid.pack(fill="x", pady=(6, 0))
         ttk.Label(grid, text=self.t("cd_warn")).grid(row=0, column=0, sticky="w", pady=3)
         ttk.Entry(grid, textvariable=v_warn, width=8).grid(row=0, column=1, sticky="w", padx=8)
-        ttk.Label(grid, text=self.t("cd_end_text")).grid(row=1, column=0, sticky="w", pady=3)
-        ttk.Entry(grid, textvariable=v_end, width=30).grid(row=1, column=1, sticky="w", padx=8)
+        # ---- tension of the last N seconds: the number beats, red, with a red flash
+        v_tens = tk.BooleanVar(value=cd.get("tension", False))
+        v_tens_s = tk.StringVar(value=f"{cd.get('tension_s', 10.0):g}")
+        ttk.Checkbutton(grid, text=self.t("cd_tension"), variable=v_tens, takefocus=False).grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Spinbox(grid, from_=1, to=600, increment=1, width=6, textvariable=v_tens_s).grid(row=1, column=1, sticky="w", padx=8)
+
+        # ---- at the end: text, logo, video
+        endf = ttk.LabelFrame(body, text=self.t("cd_sec_end"), padding=6)
+        endf.pack(fill="x", pady=(8, 0))
+        er0 = ttk.Frame(endf)
+        er0.pack(fill="x")
+        ttk.Label(er0, text=self.t("cd_end_text")).pack(side="left")
+        ttk.Entry(er0, textvariable=v_end, width=34).pack(side="left", padx=8)
+        end_lbl = {}
+
+        def end_row(key, label, exts):
+            r_ = ttk.Frame(endf)
+            r_.pack(fill="x", pady=(4, 0))
+            ttk.Label(r_, text=self.t(label), width=14).pack(side="left")
+            lbl = ttk.Label(r_, text="", style="Hint.TLabel")
+            end_lbl[key] = lbl
+
+            def show():
+                lbl.configure(text=os.path.basename(cd.get(key) or "") or self.t("cd_audio_none"))
+
+            def pick():
+                p_ = filedialog.askopenfilename(parent=w, title=self.t(label), filetypes=[
+                    (self.t(label), " ".join("*" + e for e in sorted(exts))), (self.t("ft_all"), "*.*")])
+                if p_:
+                    cd[key] = p_
+                    show()
+                    it["_cd_phase"] = None                      # (shown again if zero is already reached)
+                    changed()
+
+            def clear():
+                cd[key] = ""
+                show()
+                it["_cd_phase"] = None
+                changed()
+            ttk.Button(r_, text=self.t("cd_audio_pick"), command=pick, takefocus=False).pack(side="left")
+            ttk.Button(r_, text=self.t("cd_audio_clear"), command=clear, takefocus=False).pack(side="left", padx=4)
+            lbl.pack(side="left", padx=8)
+            show()
+        end_row("end_logo", "cd_end_logo", IMAGE_EXT)
+        end_row("end_video", "cd_end_video", VIDEO_EXT)
+        ttk.Label(endf, text=self.t("cd_end_hint"), style="Hint.TLabel", wraplength=480, justify="left").pack(anchor="w", pady=(4, 0))
+
+        # ---- text messages at N minutes
+        msgf = ttk.LabelFrame(body, text=self.t("cd_sec_msgs"), padding=6)
+        msgf.pack(fill="x", pady=(8, 0))
+        msg_vars = []
+        for i_ in range(3):
+            m_ = cd["msgs"][i_]
+            r_ = ttk.Frame(msgf)
+            r_.pack(fill="x", pady=2)
+            ttk.Label(r_, text=self.t("cd_msg_at")).pack(side="left")
+            vm = tk.StringVar(value=f"{m_['min']:g}" if m_["min"] else "")
+            vt = tk.StringVar(value=m_["text"])
+            ttk.Spinbox(r_, from_=0, to=6000, increment=1, width=5, textvariable=vm).pack(side="left", padx=4)
+            ttk.Label(r_, text=self.t("cd_msg_min")).pack(side="left")
+            ttk.Entry(r_, textvariable=vt, width=36).pack(side="left", padx=6, fill="x", expand=True)
+            msg_vars.append((vm, vt))
+        ttk.Label(msgf, text=self.t("cd_msg_hint"), style="Hint.TLabel", wraplength=480, justify="left").pack(anchor="w", pady=(2, 0))
 
         # ---- background
         bgf = ttk.LabelFrame(body, text=self.t("cd_sec_bg"), padding=6)
@@ -41582,11 +41892,24 @@ class App:
                 except ValueError:
                     pass
             cd["end_text"] = v_end.get()[:80]
+            cd["tension"] = bool(v_tens.get())
+            try:
+                cd["tension_s"] = max(1.0, min(600.0, float(v_tens_s.get().replace(",", "."))))
+            except ValueError:
+                pass
+            for i_, (vm, vt) in enumerate(msg_vars):
+                try:
+                    cd["msgs"][i_]["min"] = max(0.0, min(6000.0, float(vm.get().replace(",", ".") or 0)))
+                except ValueError:
+                    pass
+                cd["msgs"][i_]["text"] = vt.get()[:120]
             cd["_done"] = cd_value(cd, time.monotonic())[1]
             changed()
         for var in (v_rsize, v_rwidth, v_rdir, v_rfill, v_rauto):
             var.trace_add("write", lambda *_a: sync_opts())
         for var in (mode, v_neg, v_auto, v_ring, v_warn, v_end, v_scale, v_x, v_y, v_name, v_hour, v_h12, v_date, v_dow, v_bar, v_transp, v_cfont, v_tfont, v_main, v_dfmt, v_csize, v_tsize, v_zero, v_opac):
+            var.trace_add("write", sync_opts)
+        for var in [v_tens, v_tens_s] + [v_ for pair in msg_vars for v_ in pair]:
             var.trace_add("write", sync_opts)
 
         def alive():
@@ -52330,7 +52653,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.210", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.211", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -56397,7 +56720,7 @@ class App:
                     o._vcam_src.refresh()
         if self._n % 20 == 0:
             self._ndi_check_senders()
-        if self._n % 6 == 0:
+        if self._n % 6 == 0 or self.__dict__.get("_cd_anim"):           # (animated countdown: every tick, ~12 per second)
             self._cd_tick()
         if self._n % 10 == 5:
             self._feeds_tick()

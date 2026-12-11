@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.211)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.212)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.211":
+            if fh.read().strip() == "v5.38.212":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.211")
+                fh.write("v5.38.212")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.211")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.212")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.211\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.212\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.211\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.212\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.211 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.212 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -15518,8 +15518,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.211"
-APP_VERSION = "Beta V0.14"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.212"
+APP_VERSION = "Beta V0.15"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 MEDIA_EXT = {
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".mxf", ".ts",
@@ -15574,7 +15574,7 @@ COLUMNS = [(c_, px(w_)) for c_, w_ in COLUMNS]          # (Windows text at 125 %
 
 ASPECTS = ["fit", "fill", "stretch", "orig", "a169", "a43"]
 FADE_COLS = ("fade_in", "fade_out")
-LIST_VIEWS = ("details", "thumbs", "icons", "pp", "presets")      # pp = «Preview/Program» (a whole layout of its own, vMix-like)
+LIST_VIEWS = ("details", "thumbs", "icons", "pp", "presets", "layers")      # pp = «Preview/Program» (a whole layout of its own, vMix-like)
 PP_TILE = (196, 170)                  # Preview/Program: an item's mini-window (picture + name) with its margins
 PP_PIC = (180, 101)
 GPU_TEX_CODECS = ("hap", "dxv")       # HAP (Vidvox: HAP, HAP Alpha, HAP Q) and DXV (Resolume DXV 3): texture codecs, CPU-unpacked
@@ -17266,7 +17266,7 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
-    "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta com o botão esquerdo: substitui · com o direito: entra como PiP · canto = redimensionar (Shift: mantém a forma) · clique no nome: mudar o nome · ✓: entra nas presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» no Preview", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "Um output não pode ir para dentro de si próprio", "ps_src_empty": "{name} não tem nada no ecrã", "ps_out_name_q": "Nome do output:", "ps_save_list": "Guardar lista…", "ps_load_list": "Importar lista…", "ps_none": "Não há presets para guardar", "ps_exported": "{n} presets guardados em {f}", "ps_bad_file": "Este ficheiro não tem uma lista de presets", "ps_merge_q": "Juntar os {n} presets importados aos que já existem? (Não = substituir)", "ps_imported": "{n} presets importados", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
+    "view_layers": "Layers", "ly_hint": "Arrasta os inputs (à esquerda) para os espaços · clique num clip: toca nessa camada (Main = imagem principal, PiP 1-4 = camadas por cima) · ▶ no topo de uma coluna: toca a coluna inteira · ■ pára a camada · arrastar um clip: move (Ctrl: copia) · botão direito: menu", "ly_off": "desligado", "ly_stop_all": "Parar tudo", "ly_col": "Coluna", "ly_clear_cell": "Tirar deste espaço", "ly_out_off": "{name} está desligado: liga-o primeiro", "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta com o botão esquerdo: substitui · com o direito: entra como PiP · canto = redimensionar (Shift: mantém a forma) · clique no nome: mudar o nome · ✓: entra nas presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» no Preview", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "Um output não pode ir para dentro de si próprio", "ps_src_empty": "{name} não tem nada no ecrã", "ps_out_name_q": "Nome do output:", "ps_save_list": "Guardar lista…", "ps_load_list": "Importar lista…", "ps_none": "Não há presets para guardar", "ps_exported": "{n} presets guardados em {f}", "ps_bad_file": "Este ficheiro não tem uma lista de presets", "ps_merge_q": "Juntar os {n} presets importados aos que já existem? (Não = substituir)", "ps_imported": "{n} presets importados", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
     "yt_sub_none": "(o vídeo não tem)", "yt_sub_auto": "Traduzidas automaticamente", "st_yt_sub_fail": "YouTube: não foi possível abrir as legendas", "st_yt_sub_get": "YouTube: a obter as legendas…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Abre o YouTube numa janela: escolhe um vídeo e carrega em «Importar vídeo».",
     "yt_browse_need": "O «Browse YouTube» precisa da biblioteca pywebview. Instalar agora?",
@@ -17293,7 +17293,7 @@ STR["en"].update({
     "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
-    "big_ontop": "Always on top", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Drag with the left button: replaces · with the right one: goes in as a PiP · corner = resize (Shift: keeps the shape) · click the name: rename · ✓: goes into the presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (on air)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copy from Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Rename", "ps_delete": "Delete", "ps_name_q": "Preset name:", "ps_default": "Preset {n}", "ps_over_q": "Replace the preset «{name}»?", "ps_del_q": "Delete the preset «{name}»?", "ps_saved": "Preset «{name}» saved", "ps_pick": "Pick a preset from the list first", "ps_recalled_prev": "Preset «{name}» on Preview", "ps_recalled_prog": "Preset «{name}» on air", "ps_full": "Full screen", "ps_half_l": "Left half", "ps_half_r": "Right half", "ps_q_tl": "Top-left quarter", "ps_q_tr": "Top-right quarter", "ps_q_bl": "Bottom-left quarter", "ps_q_br": "Bottom-right quarter", "ps_to_main": "Make it the background (main picture)", "ps_remove": "Remove", "ps_drop_here": "Drag an input here", "ps_full_err": "At most {n} layers per output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "An output cannot go into itself", "ps_src_empty": "{name} has nothing on screen", "ps_out_name_q": "Output name:", "ps_save_list": "Save list…", "ps_load_list": "Import list…", "ps_none": "There are no presets to save", "ps_exported": "{n} presets saved in {f}", "ps_bad_file": "This file has no presets list", "ps_merge_q": "Add the {n} imported presets to the existing ones? (No = replace)", "ps_imported": "{n} presets imported", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
+    "view_layers": "Layers", "ly_hint": "Drag the inputs (left) onto the slots · click a clip: plays on that layer (Main = main picture, PiP 1-4 = layers on top) · ▶ on top of a column: plays the whole column · ■ stops the layer · drag a clip: moves it (Ctrl: copies) · right click: menu", "ly_off": "off", "ly_stop_all": "Stop all", "ly_col": "Column", "ly_clear_cell": "Remove from this slot", "ly_out_off": "{name} is off: turn it on first", "big_ontop": "Always on top", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Drag with the left button: replaces · with the right one: goes in as a PiP · corner = resize (Shift: keeps the shape) · click the name: rename · ✓: goes into the presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (on air)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copy from Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Rename", "ps_delete": "Delete", "ps_name_q": "Preset name:", "ps_default": "Preset {n}", "ps_over_q": "Replace the preset «{name}»?", "ps_del_q": "Delete the preset «{name}»?", "ps_saved": "Preset «{name}» saved", "ps_pick": "Pick a preset from the list first", "ps_recalled_prev": "Preset «{name}» on Preview", "ps_recalled_prog": "Preset «{name}» on air", "ps_full": "Full screen", "ps_half_l": "Left half", "ps_half_r": "Right half", "ps_q_tl": "Top-left quarter", "ps_q_tr": "Top-right quarter", "ps_q_bl": "Bottom-left quarter", "ps_q_br": "Bottom-right quarter", "ps_to_main": "Make it the background (main picture)", "ps_remove": "Remove", "ps_drop_here": "Drag an input here", "ps_full_err": "At most {n} layers per output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "An output cannot go into itself", "ps_src_empty": "{name} has nothing on screen", "ps_out_name_q": "Output name:", "ps_save_list": "Save list…", "ps_load_list": "Import list…", "ps_none": "There are no presets to save", "ps_exported": "{n} presets saved in {f}", "ps_bad_file": "This file has no presets list", "ps_merge_q": "Add the {n} imported presets to the existing ones? (No = replace)", "ps_imported": "{n} presets imported", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
     "yt_sub_none": "(the video has none)", "yt_sub_auto": "Auto-translated", "st_yt_sub_fail": "YouTube: the subtitles could not be opened", "st_yt_sub_get": "YouTube: fetching the subtitles…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Opens YouTube in a window: pick a video and press «Import video».",
     "yt_browse_need": "«Browse YouTube» needs the pywebview library. Install it now?",
@@ -33317,6 +33317,430 @@ class App:
             self._ps_draw_all()
 
     # -- the view
+    # ================================================================================================================
+    # Layers view (Resolume-like): every output is a block of 5 horizontal layers - Main, PiP 1-4 - and columns of clip
+    # slots. Items are dragged from the inputs (left) onto the slots; a click on a slot plays it on that layer of that output;
+    # the ▶ on top of a column plays the whole column (every layer that has a clip there). The outputs' own panels stay on the
+    # right, as in the other views.
+    LY_ROWS = ("main", 1, 2, 3, 4)
+    LY_COLS = 8
+
+    def _ly(self, o):
+        st = self.__dict__.setdefault("ly_data", {}).setdefault(str(o.num), {})
+        st.setdefault("cols", self.LY_COLS)
+        st.setdefault("cells", {})
+        return st
+
+    def _ly_data_save(self):
+        pos = {it["id"]: k + 1 for k, it in enumerate(self.items)}
+        res = {}
+        for num, st in (self.__dict__.get("ly_data") or {}).items():
+            cells = {k: pos[v] for k, v in (st.get("cells") or {}).items() if v in pos}
+            res[str(num)] = {"cols": int(st.get("cols") or self.LY_COLS), "cells": cells}
+        return res
+
+    def _ly_data_load(self, raw, new):
+        self.ly_data = {}
+        if not isinstance(raw, dict):
+            return
+        for num, st in raw.items():
+            if not isinstance(st, dict):
+                continue
+            cols = st.get("cols")
+            cols = max(1, min(64, int(cols))) if isinstance(cols, int) and not isinstance(cols, bool) else self.LY_COLS
+            cells = {}
+            for k, v in (st.get("cells") or {}).items():
+                if (isinstance(k, str) and re.fullmatch(r"[0-4],\d{1,2}", k) and isinstance(v, int) and not isinstance(v, bool)
+                        and 1 <= v <= len(new)):
+                    cells[k] = new[v - 1]["id"]
+            self.ly_data[str(num)] = {"cols": cols, "cells": cells}
+
+    def _ly_build(self):
+        theme = THEMES[self.theme_name]
+        lm = self.ly_main = ttk.Frame(self.hpane)
+        bar = ttk.Frame(lm, padding=(8, 6, 8, 2))
+        bar.pack(fill="x")
+        self.ly_view_btn = ttk.Button(bar, text="", takefocus=False, command=lambda: self._open_view_menu(self.ly_view_btn))
+        wl = [self._btn(bar, "btn_import", lambda: self._open_import_menu()), self.ly_view_btn,
+              self._btn(bar, "add_output", self.add_output, "Green.TButton"),
+              self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()),
+              self._btn(bar, "btn_pip", self.open_pip_settings), self._btn(bar, "btn_triggers", self.open_triggers),
+              self._btn(bar, "btn_about", self._show_hint)]
+        self._flow(bar, wl)
+        ttk.Label(lm, text=self.t("ly_hint"), style="Hint.TLabel", wraplength=px(900), justify="left").pack(fill="x", padx=10)
+        inner = ttk.PanedWindow(lm, orient="horizontal")
+        inner.pack(fill="both", expand=True)
+        left = ttk.Frame(inner, padding=(8, 4, 4, 8))
+        inner.add(left, weight=0)
+        ttk.Label(left, text=self.t("ps_inputs")).pack(anchor="w", pady=(0, 4))
+        src_f = ttk.Frame(left)
+        src_f.pack(fill="both", expand=True)
+        cv = self.ly_src = tk.Canvas(src_f, width=px(170), bg=theme["TREE_BG"], highlightthickness=0)
+        sb_ = ttk.Scrollbar(src_f, orient="vertical", command=cv.yview, style="Vertical.TScrollbar")
+        cv.configure(yscrollcommand=sb_.set)
+        cv.pack(side="left", fill="both", expand=True)
+        sb_.pack(side="left", fill="y")
+        cv.bind("<ButtonPress-1>", self._ly_src_press)
+        cv.bind("<B1-Motion>", self._ly_motion)
+        cv.bind("<ButtonRelease-1>", self._ly_release)
+        cv.bind("<Configure>", lambda e: self._ly_draw_src())
+        for w_ in (cv,):
+            w_.bind("<MouseWheel>", lambda e, c=w_: c.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+            w_.bind("<Button-4>", lambda e, c=w_: c.yview_scroll(-1, "units"))
+            w_.bind("<Button-5>", lambda e, c=w_: c.yview_scroll(1, "units"))
+        right = ttk.Frame(inner, padding=(4, 4, 8, 8))
+        inner.add(right, weight=1)
+        g = self.ly_cv = tk.Canvas(right, bg=theme["BG"], highlightthickness=0)
+        vs = ttk.Scrollbar(right, orient="vertical", command=g.yview, style="Vertical.TScrollbar")
+        hs = ttk.Scrollbar(right, orient="horizontal", command=g.xview)
+        g.configure(yscrollcommand=vs.set, xscrollcommand=hs.set)
+        g.grid(row=0, column=0, sticky="nsew")
+        vs.grid(row=0, column=1, sticky="ns")
+        hs.grid(row=1, column=0, sticky="ew")
+        right.rowconfigure(0, weight=1)
+        right.columnconfigure(0, weight=1)
+        g.bind("<ButtonPress-1>", self._ly_grid_press)
+        g.bind("<B1-Motion>", self._ly_motion)
+        g.bind("<ButtonRelease-1>", self._ly_release)
+        g.bind("<Button-3>", self._ly_grid_menu)
+        g.bind("<Configure>", lambda e: self._ly_draw())
+        g.bind("<MouseWheel>", lambda e: (g.xview_scroll(-1 if e.delta > 0 else 1, "units") if e.state & 1
+                                          else g.yview_scroll(-1 if e.delta > 0 else 1, "units")))
+        g.bind("<Button-4>", lambda e: g.yview_scroll(-1, "units"))
+        g.bind("<Button-5>", lambda e: g.yview_scroll(1, "units"))
+
+    def _ly_enter(self):
+        if self.__dict__.get("ly_main") is None:
+            self._ly_build()
+        try:
+            self.ly_view_btn.configure(text=self.t("btn_view") + ": " + self.t("view_layers") + " ▾")
+        except tk.TclError:
+            pass
+        if not self._main_body.winfo_manager():
+            self._main_body.pack(side="top", fill="both", expand=True)
+        hp = self.hpane
+        left = self.vpane.master
+        if str(left) in [str(p) for p in hp.panes()]:
+            hp.forget(left)
+        if str(self.ly_main) not in [str(p) for p in hp.panes()]:
+            if hp.panes():
+                hp.insert(0, self.ly_main, weight=1)
+            else:
+                hp.add(self.ly_main, weight=1)
+        if str(self.out_panel) not in [str(p) for p in hp.panes()]:
+            hp.add(self.out_panel, weight=0)
+        self.root.update_idletasks()
+        self._ly_draw_src()
+        self._ly_draw()
+        if not self.__dict__.get("_ly_loop"):
+            self._ly_loop = True
+            self._ly_tick()
+
+    def _ly_leave(self):
+        hp = self.hpane
+        lm = self.__dict__.get("ly_main")
+        if lm is not None and str(lm) in [str(p) for p in hp.panes()]:
+            hp.forget(lm)
+        left = self.vpane.master
+        if str(left) not in [str(p) for p in hp.panes()]:
+            if hp.panes():
+                hp.insert(0, left, weight=1)
+            else:
+                hp.add(left, weight=1)
+
+    def _ly_playing(self, o, row):
+        """Id of the item playing on that layer of the output (Main = the output's item; PiP n = its PiP layer), or None."""
+        if o.m is None:
+            return None
+        if row == "main":
+            it = self._cur_item(o)
+            return it["id"] if it is not None else None
+        return (getattr(o, "pip_items", None) or {}).get(row)
+
+    def _ly_tick(self):
+        if self.__dict__.get("view_mode") != "layers":
+            self._ly_loop = False
+            return
+        sig = (tuple((o.num, o.name, self._out_color(o), tuple(self._ly_playing(o, r) for r in self.LY_ROWS)) for o in self.outs),
+               tuple(it["id"] for it in self.items), json.dumps(self.__dict__.get("ly_data") or {}, sort_keys=True))
+        if sig != self.__dict__.get("_ly_sig") and not self.__dict__.get("_ly_drag"):
+            self._ly_sig = sig
+            self._ly_draw_src()
+            self._ly_draw()
+        self.root.after(400, self._ly_tick)
+
+    def _ly_draw_src(self):
+        cv = self.__dict__.get("ly_src")
+        if cv is None:
+            return
+        theme = THEMES[self.theme_name]
+        cv.delete("all")
+        W = max(60, cv.winfo_width())
+        tw = W - 16
+        th = int(tw * 9 / 16)
+        y, keep, rows = 6, [], []
+        for it in self.items:
+            if it.get("is_group"):
+                continue
+            cv.create_rectangle(6, y - 2, 10 + tw, y + th + 2, outline=theme["LINE"])
+            ph = self._thumb_photo(it, tw, th)
+            if ph is not None:
+                keep.append(ph)
+                cv.create_image(8, y, image=ph, anchor="nw")
+            else:
+                cv.create_rectangle(8, y, 8 + tw, y + th, fill="#000000", outline="")
+            cv.create_rectangle(8, y + th - 16, 8 + tw, y + th, fill="#000000", stipple="gray50", outline="")
+            name = it.get("name") or os.path.basename(str(it.get("path") or ""))
+            cv.create_text(12, y + th - 8, text=str(name)[:28], anchor="w", fill="white", font=(UI_FONT, 8))
+            rows.append((y, y + th, it["id"]))
+            y += th + 8
+        cv._keep = keep
+        self._ly_src_rows = rows
+        cv.configure(scrollregion=(0, 0, W, y))
+
+    def _ly_geom(self):
+        return px(132), px(84), px(86), px(30), px(26)          # cell w, cell h, label w, output header h, column header h
+
+    def _ly_draw(self):
+        g = self.__dict__.get("ly_cv")
+        if g is None:
+            return
+        theme = THEMES[self.theme_name]
+        g.delete("all")
+        CW, CH, LW, HH, CHH = self._ly_geom()
+        gap = 4
+        hits = self._ly_hits = []
+        keep = []
+        y = 6
+        maxx = 200
+        drag = self.__dict__.get("_ly_drag") or {}
+        hover = drag.get("hover")
+        if not self.outs:
+            g.create_text(20, 30, text=self.t("pp_no_outputs"), anchor="w", fill=theme["MUTED"], font=(UI_FONT, 10))
+        for o in self.outs:
+            st = self._ly(o)
+            cols = st["cols"]
+            col = self._out_color(o)
+            width = LW + cols * (CW + gap) + px(70)
+            maxx = max(maxx, width + 10)
+            # output header: name, column count, stop all
+            g.create_rectangle(4, y, width, y + HH, fill=theme["PANEL"], outline=col, width=2)
+            nid = g.create_text(14, y + HH / 2, text=f"{o.num}  {o.name}" + ("" if o.m is not None else "   (" + self.t("ly_off") + ")"),
+                                anchor="w", fill=theme["FG"], font=(UI_FONT, 10, "bold"))
+            bx = max(LW, g.bbox(nid)[2] + 24)                    # (the buttons right after the name: always in view)
+            for key, label in (("stopall", "■ " + self.t("ly_stop_all")), ("delcol", "－ " + self.t("ly_col")),
+                               ("addcol", "＋ " + self.t("ly_col"))):
+                tid = g.create_text(bx, y + HH / 2, text=label, anchor="w", fill=theme["FG"], font=(UI_FONT, 9))
+                x0, y0, x1, y1 = g.bbox(tid)
+                g.create_rectangle(x0 - 6, y0 - 2, x1 + 6, y1 + 2, outline=theme["LINE"])
+                hits.append(((x0 - 6, y0 - 2, x1 + 6, y1 + 2), (key, o.num, None, None)))
+                bx = x1 + 18
+            y += HH + 2
+            # column headers: ▶ = play the column
+            for c in range(cols):
+                x0 = LW + c * (CW + gap)
+                g.create_rectangle(x0, y, x0 + CW, y + CHH, fill=theme["PANEL"], outline=theme["LINE"])
+                g.create_text(x0 + CW / 2, y + CHH / 2, text=f"▶  {c + 1}", fill=theme["FG"], font=(UI_FONT, 9, "bold"))
+                hits.append(((x0, y, x0 + CW, y + CHH), ("col", o.num, None, c)))
+            y += CHH + gap
+            for r, row in enumerate(self.LY_ROWS):
+                name = "Main" if row == "main" else f"PiP {row}"
+                playing = self._ly_playing(o, row)
+                g.create_rectangle(4, y, LW - gap, y + CH, fill=theme["PANEL"], outline=col if playing else theme["LINE"])
+                g.create_text(12, y + 16, text=name, anchor="w", fill=theme["FG"], font=(UI_FONT, 10, "bold"))
+                sx0, sy0 = 12, y + CH - 26
+                g.create_rectangle(sx0, sy0, sx0 + px(44), sy0 + 20, outline=theme["LINE"], fill=theme["BG"])
+                g.create_text(sx0 + px(22), sy0 + 10, text="■", fill=theme["RED"] if playing else theme["MUTED"], font=(UI_FONT, 9))
+                hits.append(((sx0, sy0, sx0 + px(44), sy0 + 20), ("stop", o.num, row, None)))
+                for c in range(cols):
+                    x0 = LW + c * (CW + gap)
+                    iid = st["cells"].get(f"{r},{c}")
+                    it = self.items[self._find(iid)] if iid is not None and self._find(iid) is not None else None
+                    on = it is not None and playing == it["id"]
+                    hov = hover == (o.num, r, c)
+                    if it is None:
+                        g.create_rectangle(x0, y, x0 + CW, y + CH, fill=theme["TREE_BG"], dash=(3, 3),
+                                           outline=theme["ACCENT"] if hov else theme["LINE"], width=2 if hov else 1)
+                        g.create_text(x0 + CW / 2, y + CH / 2, text="+", fill=theme["MUTED"], font=(UI_FONT, 14))
+                    else:
+                        th = CH - 16
+                        ph = self._thumb_photo(it, CW - 4, th)
+                        g.create_rectangle(x0, y, x0 + CW, y + CH, fill="#000000", outline="")
+                        if ph is not None:
+                            keep.append(ph)
+                            g.create_image(x0 + 2, y + 2, image=ph, anchor="nw")
+                        nm = it.get("name") or os.path.basename(str(it.get("path") or ""))
+                        g.create_text(x0 + 4, y + CH - 7, text=str(nm)[:22], anchor="w", fill="white", font=(UI_FONT, 8))
+                        g.create_rectangle(x0, y, x0 + CW, y + CH, outline=col if on else (theme["ACCENT"] if hov else theme["LINE"]),
+                                           width=4 if on else (2 if hov else 1))
+                        if on:
+                            g.create_text(x0 + CW - 6, y + 6, text="▶", anchor="ne", fill=col, font=(UI_FONT, 10, "bold"))
+                    hits.append(((x0, y, x0 + CW, y + CH), ("cell", o.num, r, c)))
+                y += CH + gap
+            y += px(14)
+        g._keep = keep
+        g.configure(scrollregion=(0, 0, maxx, y + 10))
+
+    def _ly_hit(self, x, y):
+        g = self.ly_cv
+        cx, cy = g.canvasx(x), g.canvasy(y)
+        for (x0, y0, x1, y1), what in reversed(self.__dict__.get("_ly_hits") or []):
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                return what
+        return None
+
+    def _ly_out(self, num):
+        return next((o for o in self.outs if o.num == num), None)
+
+    def _ly_src_press(self, e):
+        y = self.ly_src.canvasy(e.y)
+        hit = next((iid for y0, y1, iid in (self.__dict__.get("_ly_src_rows") or []) if y0 <= y <= y1), None)
+        self._ly_drag = {"iid": hit, "from": None, "moved": False} if hit is not None else None
+
+    def _ly_grid_press(self, e):
+        what = self._ly_hit(e.x, e.y)
+        self._ly_drag = None
+        if what is None:
+            return
+        kind, num, r, c = what
+        o = self._ly_out(num)
+        if o is None:
+            return
+        if kind == "cell":
+            iid = self._ly(o)["cells"].get(f"{r},{c}")
+            self._ly_drag = {"iid": iid, "from": (num, r, c), "moved": False, "x": e.x, "y": e.y}
+            return
+        if kind == "col":
+            self._ly_play_col(o, c)
+        elif kind == "stop":
+            self._ly_stop(o, r)
+        elif kind == "stopall":
+            for row in self.LY_ROWS:
+                self._ly_stop(o, row)
+        elif kind == "addcol":
+            st = self._ly(o)
+            st["cols"] = min(64, st["cols"] + 1)
+        elif kind == "delcol":
+            st = self._ly(o)
+            if st["cols"] > 1:
+                st["cols"] -= 1
+                for k in [k for k in st["cells"] if int(k.split(",")[1]) >= st["cols"]]:
+                    st["cells"].pop(k, None)
+        self._ly_draw()
+
+    def _ly_motion(self, e):
+        d = self.__dict__.get("_ly_drag")
+        if not d or d.get("iid") is None:
+            return
+        if not d["moved"] and d.get("from") is not None and abs(e.x - d.get("x", e.x)) + abs(e.y - d.get("y", e.y)) < 6:
+            return
+        d["moved"] = True
+        try:
+            self.root.configure(cursor="hand2")
+        except tk.TclError:
+            pass
+        hov = None
+        w = self.root.winfo_containing(e.x_root, e.y_root)
+        if w is self.ly_cv:
+            what = self._ly_hit(e.x_root - w.winfo_rootx(), e.y_root - w.winfo_rooty())
+            if what and what[0] == "cell":
+                hov = (what[1], what[2], what[3])
+        if hov != d.get("hover"):
+            d["hover"] = hov
+            self._ly_draw()
+
+    def _ly_release(self, e):
+        d, self._ly_drag = self.__dict__.get("_ly_drag"), None
+        try:
+            self.root.configure(cursor="")
+        except tk.TclError:
+            pass
+        if not d:
+            return
+        if not d["moved"]:
+            if d.get("from") is not None and d.get("iid") is not None:      # a click on a slot: play it on its layer
+                num, r, c = d["from"]
+                o = self._ly_out(num)
+                if o is not None:
+                    self._ly_play(o, self.LY_ROWS[r], d["iid"])
+            self._ly_draw()
+            return
+        tgt = d.get("hover")
+        if tgt is not None and d.get("iid") is not None:
+            o = self._ly_out(tgt[0])
+            if o is not None:
+                cells = self._ly(o)["cells"]
+                key = f"{tgt[1]},{tgt[2]}"
+                src = d.get("from")
+                if src is not None and not (e.state & 0x4):           # moved (Ctrl: copied); onto a full slot = swap
+                    so = self._ly_out(src[0])
+                    if so is not None:
+                        skey = f"{src[1]},{src[2]}"
+                        old = cells.get(key)
+                        self._ly(so)["cells"].pop(skey, None)
+                        if old is not None and (so is not o or skey != key):
+                            self._ly(so)["cells"][skey] = old
+                cells[key] = d["iid"]
+        self._ly_draw()
+
+    def _ly_grid_menu(self, e):
+        what = self._ly_hit(e.x, e.y)
+        if not what or what[0] != "cell":
+            return
+        _k, num, r, c = what
+        o = self._ly_out(num)
+        if o is None:
+            return
+        cells = self._ly(o)["cells"]
+        iid = cells.get(f"{r},{c}")
+        if iid is None:
+            return
+        m = self._make_menu(self.ly_cv)
+        m.add_command(label="▶  " + self.t("sc_in_pla"), command=lambda: self._ly_play(o, self.LY_ROWS[r], iid))
+        m.add_command(label="■  " + self.t("sc_in_sto"), command=lambda: self._ly_stop(o, self.LY_ROWS[r]))
+        m.add_separator()
+        m.add_command(label=self.t("ly_clear_cell"), command=lambda: (cells.pop(f"{r},{c}", None), self._ly_draw()))
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+
+    def _ly_play(self, o, row, iid):
+        k = self._find(iid)
+        if k is None:
+            return
+        if row == "main":
+            self.play_index(k, _out=o)                           # (an output that is off is turned on by the play)
+        elif o.m is None:
+            self.status_t("ly_out_off", THEMES[self.theme_name]["RED"], name=o.name)
+            return
+        else:
+            self._pip_play(o, self.items[k], row)
+        self.root.after(300, self._ly_draw)
+
+    def _ly_stop(self, o, row):
+        if o.m is None:
+            return
+        if row == "main":
+            self.stop(o)
+        elif (getattr(o, "pip_items", None) or {}).get(row) is not None:
+            self._pip_stop(o, row)
+        self.root.after(300, self._ly_draw)
+
+    def _ly_play_col(self, o, c):
+        """▶ of a column: every layer of the output that has a clip in that column plays it (the others go on as they are)."""
+        cells = self._ly(o)["cells"]
+        was_off = o.m is None
+        main = cells.get(f"0,{c}")
+        if main is not None:
+            self._ly_play(o, "main", main)
+        pips = [(row, cells.get(f"{r},{c}")) for r, row in enumerate(self.LY_ROWS) if row != "main" and cells.get(f"{r},{c}")]
+        if was_off and main is not None:                         # (the output is being turned on: the PiPs follow it)
+            self.root.after(900, lambda: [self._ly_play(o, row, iid) for row, iid in pips])
+        else:
+            for row, iid in pips:
+                self._ly_play(o, row, iid)
+
     def _ps_build(self):
         """Presets view: lives INSIDE the main area's panes - [inputs | PROGRAM / PREVIEW] | [presets  or  the outputs' panels]
         (the outputs' own panels, the same as in the other views: the right pane is swapped, the panels are not rebuilt)."""
@@ -49445,7 +49869,10 @@ class App:
             mode = "details"
         was_pp = self.__dict__.get("view_mode") == "pp"
         was_ps = self.__dict__.get("view_mode") == "presets"
-        if mode in ("pp", "presets"):
+        was_ly = self.__dict__.get("view_mode") == "layers"
+        if was_ly and mode != "layers":
+            self._ly_leave()
+        if mode in ("pp", "presets", "layers"):
             if was_pp and mode != "pp":
                 self._pp_leave()
             if was_ps and mode != "presets":
@@ -49459,6 +49886,8 @@ class App:
                     pass
             if mode == "pp":
                 self._pp_enter()
+            elif mode == "layers":
+                self._ly_enter()
             else:
                 self._ps_enter()
             return
@@ -50653,7 +51082,7 @@ class App:
                 "composite": self._co_data(),
                 "shortcuts": dict(self.__dict__.get("shortcuts") or {}),
                 "triggers": [{k: v for k, v in t.items() if not k.startswith("_")} for t in self._trg_list()],
-                "presets": self._ps_data(),
+                "presets": self._ps_data(), "layers": self._ly_data_save(),
                 "columns": [c[0] for c in COLUMNS],
                 "col_widths": {c[0]: c[1] for c in COLUMNS},
                 "items": items}
@@ -51052,6 +51481,7 @@ class App:
             links.append(raw.get("next", "none"))
             sim_links.append(raw.get("sim", "none"))
         self._ps_load(data.get("presets"), new)
+        self._ly_data_load(data.get("layers"), new)
         for it, nx, sx in zip(new, links, sim_links):
             if nx in ("none", "prev", "next", "first", "last", "ytnext"):
                 it["next"] = nx
@@ -52653,7 +53083,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.211", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.212", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

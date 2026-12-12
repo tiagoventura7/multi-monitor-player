@@ -159,6 +159,10 @@ jobs:
               python -m pip install "$r" || echo "::warning::$r não instalada (opcional)"
             fi
           done < _req.txt
+          # pywebview: o download «só wheels» acima só encontrava o 3.4 (o proxy_tools do 5/6 é só código-fonte) — no Mac
+          # o «Browse YouTube» falhava («'Window' object has no attribute 'events'»). O atual é Python puro: instalado normal.
+          python -m pip install --upgrade "pywebview>=5" || echo "::warning::pywebview atual não instalado"
+          python -c "import webview, importlib.metadata as m; print('pywebview', m.version('pywebview'))" || true
       - name: libmpv (do IINA — universal, macOS 10.15+), com as suas bibliotecas
         run: |
           dmg=$(gh release view --repo iina/iina --json assets -q '.assets[].name' | grep -E '\.dmg$' | head -1)

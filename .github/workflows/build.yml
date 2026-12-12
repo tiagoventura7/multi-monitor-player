@@ -379,6 +379,7 @@ jobs:
       - name: Release
         run: |
           tag="${{ needs.version.outputs.tag }}"; ver="${{ needs.version.outputs.version }}"; build="${{ needs.version.outputs.build }}"
+          cp player.py art/player.py              # (for «Update app» when the app runs from the Python source)
           ls -la art
           # (releases antigas com o número do build como nome: substituídas pela da versão)
           for t in $(gh api "repos/${{ github.repository }}/releases" --paginate -q '.[].tag_name'); do
@@ -399,6 +400,7 @@ jobs:
                 *macos-apple-silicon*) s="macOS Apple Silicon (M1/M2/M3/M4) — abrir o .dmg e arrastar a app; 1.ª vez: botão direito › Abrir";;
                 *ubuntu*) s="Ubuntu 22.04 ou mais recente — sudo apt install ./ficheiro.deb";;
                 *debian*) s="Debian 12 ou mais recente — sudo apt install ./ficheiro.deb";;
+                player.py) s="Código-fonte (Python 3.10+): python player.py";;
                 *) s="";;
               esac
               echo "| $s | \`$n\` |"

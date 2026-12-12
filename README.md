@@ -6,7 +6,7 @@
 
 A media player for Windows, macOS and Linux built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
 
-Current version: **Beta V0.22** (each release also shows its internal build number, e.g. build v5.38.220).
+Current version: **Beta V0.23** (each release also shows its internal build number, e.g. build v5.38.221).
 
 The interface is available in Portuguese and English (switch live, remembered between sessions).
 
@@ -53,7 +53,8 @@ Ready-to-run builds are compiled automatically by GitHub Actions for every new b
 - Python 3.12
 - **libmpv**: on Windows put `mpv-2.dll` (or `libmpv-2.dll`) next to `player.py` (https://mpv.io/installation/); on Linux install `libmpv2` (or `libmpv1`); on macOS install mpv/IINA (Homebrew `brew install mpv` also works).
 - **ffmpeg**: next to `player.py` or on your `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
-- For NDI: the NDI runtime from NDI/Vizrt (https://ndi.video/tools/) and `ndi-python`.
+- For NDI: the NDI runtime from NDI/Vizrt (https://ndi.video/tools/). `ndi-python` is optional: without it the app uses the runtime's own library directly.
+- **NDI on older Intel Macs with macOS 11 Big Sur**: the current NDI installers no longer support them. Install **[libNDI 5.5.3 for Mac](https://github.com/tiagoventura7/multi-monitor-player/raw/main/extras/macos/libNDI_5.5.3_for_Mac.pkg)** (`extras/macos/libNDI_5.5.3_for_Mac.pkg`) for NDI to work; then restart the app (About should show «NDI: runtime installed · libndi.dylib (ctypes)»).
 - For current YouTube support: Deno or Node.js installed.
 
 ### Installation (from source)
@@ -79,7 +80,7 @@ The app writes `player_logs/player.log`: on Windows next to the program, on macO
 
 ### Licence and third-party components
 
-The code in this repository is released under the MIT licence (see `LICENSE`). External components are not part of the source code and keep their own licences: libmpv, ffmpeg, the NDI runtime, yt-dlp and the Python libraries in `requirements.txt` (the Windows and macOS builds bundle libmpv and ffmpeg, the Linux packages use the system ones; every build includes yt-dlp; the NDI runtime is never included). Spotify audio is never downloaded: the app reads track titles and looks the songs up on YouTube.
+The code in this repository is released under the MIT licence (see `LICENSE`). External components are not part of the source code and keep their own licences: libmpv, ffmpeg, the NDI runtime, yt-dlp and the Python libraries in `requirements.txt` (the Windows and macOS builds bundle libmpv and ffmpeg, the Linux packages use the system ones; every build includes yt-dlp; the NDI runtime is not bundled in the app; `extras/macos/libNDI_5.5.3_for_Mac.pkg` is NDI's own unmodified installer, under NDI's licence shown by the installer). NDI® is a registered trademark of Vizrt NV. Spotify audio is never downloaded: the app reads track titles and looks the songs up on YouTube.
 
 Created by Tiago Ventura.
 
@@ -89,7 +90,7 @@ Created by Tiago Ventura.
 
 Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
 
-Versão atual: **Beta V0.22** (cada release indica também o número de build interno, p. ex. build v5.38.220).
+Versão atual: **Beta V0.23** (cada release indica também o número de build interno, p. ex. build v5.38.221).
 
 A interface está disponível em português e inglês (muda-se em qualquer momento e fica guardada entre sessões).
 
@@ -136,7 +137,8 @@ As versões prontas a usar são compiladas automaticamente pelo GitHub Actions e
 - Python 3.12
 - **libmpv**: no Windows coloca `mpv-2.dll` (ou `libmpv-2.dll`) na mesma pasta que `player.py` (https://mpv.io/installation/); no Linux instala `libmpv2` (ou `libmpv1`); no macOS instala o mpv/IINA (também serve `brew install mpv`).
 - **ffmpeg**: na mesma pasta que `player.py` ou no `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
-- Para NDI: o runtime NDI da NDI/Vizrt (https://ndi.video/tools/) e `ndi-python`.
+- Para NDI: o runtime NDI da NDI/Vizrt (https://ndi.video/tools/). O `ndi-python` é opcional: sem ele a app usa diretamente a biblioteca do runtime.
+- **NDI em Macs Intel mais antigos com macOS 11 Big Sur**: os instaladores atuais do NDI já não os suportam. Para o NDI funcionar instala o **[libNDI 5.5.3 para Mac](https://github.com/tiagoventura7/multi-monitor-player/raw/main/extras/macos/libNDI_5.5.3_for_Mac.pkg)** (`extras/macos/libNDI_5.5.3_for_Mac.pkg`) e reinicia a app (o «Sobre» deve mostrar «NDI: runtime instalado · libndi.dylib (ctypes)»).
 - Para o YouTube atual: Deno ou Node.js instalados.
 
 ### Instalação (a partir do código)
@@ -162,6 +164,6 @@ A app escreve `player_logs/player.log`: no Windows junto ao programa, no macOS e
 
 ### Licença e componentes de terceiros
 
-O código deste repositório está sob a licença MIT (ver `LICENSE`). Os componentes externos não fazem parte do código-fonte e têm as suas próprias licenças: libmpv, ffmpeg, o runtime NDI, o yt-dlp e as bibliotecas Python do `requirements.txt` (as versões Windows e macOS incluem a libmpv e o ffmpeg, os pacotes Linux usam os do sistema; todas incluem o yt-dlp; o runtime NDI nunca é incluído). O áudio do Spotify nunca é descarregado: a app lê os títulos e procura as músicas no YouTube.
+O código deste repositório está sob a licença MIT (ver `LICENSE`). Os componentes externos não fazem parte do código-fonte e têm as suas próprias licenças: libmpv, ffmpeg, o runtime NDI, o yt-dlp e as bibliotecas Python do `requirements.txt` (as versões Windows e macOS incluem a libmpv e o ffmpeg, os pacotes Linux usam os do sistema; todas incluem o yt-dlp; o runtime NDI não vem dentro da app; `extras/macos/libNDI_5.5.3_for_Mac.pkg` é o instalador original da NDI, sem alterações, com a licença da NDI mostrada pelo instalador). NDI® é uma marca registada da Vizrt NV. O áudio do Spotify nunca é descarregado: a app lê os títulos e procura as músicas no YouTube.
 
 Criado por Tiago Ventura.

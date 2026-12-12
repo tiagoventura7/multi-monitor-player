@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.220)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.221)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -198,6 +198,70 @@ def _vst_window_frame(title):
             u32.AdjustWindowRectEx(ctypes.byref(f2), WS_FRAME, False, 0)
             u32.SetWindowPos(frame, None, 0, 0, f2.right - f2.left, f2.bottom - f2.top, 0x0002 | 0x0004)   # no move, no z-order
         time.sleep(0.015)
+
+
+if len(sys.argv) > 5 and sys.argv[1] == "--mmp-update":
+    # internal mode (Windows update): run by the NEW version, from the folder it was unpacked to. It waits for the old app to close,
+    # copies itself over the installation, starts it and writes every step to update.log. (A .cmd script did this before: it ran
+    # without a console, gave nothing to look at when it failed, and the app closed without updating.)
+    import shutil as _sh
+    _pid, _src, _inst, _ulog = int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+
+    def _ul(msg):
+        try:
+            with open(_ulog, "a", encoding="utf-8") as _fh:
+                _fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+        except OSError:
+            pass
+
+    def _box(msg):
+        try:
+            ctypes.windll.user32.MessageBoxW(None, msg, "Multi-Monitor Player - update", 0x10 | 0x40000)
+        except Exception:
+            pass
+    try:
+        _ul(f"update helper started (new version in {_src}) - waiting for the app (pid {_pid}) to close")
+        try:
+            _k32 = ctypes.windll.kernel32
+            _k32.OpenProcess.restype = ctypes.c_void_p
+            _h = _k32.OpenProcess(0x00100000, False, _pid)            # SYNCHRONIZE
+            if _h:
+                _r = _k32.WaitForSingleObject(ctypes.c_void_p(_h), 120000)
+                _k32.CloseHandle(ctypes.c_void_p(_h))
+                _ul("the app closed" if _r == 0 else f"the app is still running after 2 min (wait {_r}) - copying anyway")
+            else:
+                _ul("the app had already closed")
+        except Exception as _e:
+            _ul(f"wait: {_e}")
+            time.sleep(3)
+        time.sleep(1.0)
+        _n, _bad = 0, []
+        for _root, _dirs, _files in os.walk(_src):
+            _rel = os.path.relpath(_root, _src)
+            _dst = os.path.normpath(os.path.join(_inst, _rel))
+            os.makedirs(_dst, exist_ok=True)
+            for _f in _files:
+                _a, _b = os.path.join(_root, _f), os.path.join(_dst, _f)
+                for _try in range(40):                                # (a file still held by the closing app: retried for 20 s)
+                    try:
+                        _sh.copy2(_a, _b)
+                        _n += 1
+                        break
+                    except OSError as _e:
+                        if _try == 39:
+                            _bad.append(f"{os.path.join(_rel, _f)}: {_e}")
+                        time.sleep(0.5)
+        _ul(f"copied {_n} files into {_inst}" + (f" - {len(_bad)} failed: " + " | ".join(_bad[:5]) if _bad else ""))
+        _exe = os.path.join(_inst, os.path.basename(sys.executable))
+        subprocess.Popen([_exe], cwd=_inst, close_fds=True, creationflags=0x00000008 | 0x00000200)
+        _ul(f"started {_exe}")
+        if _bad:
+            _box("The update could not replace some files (the app was still open?):\n\n" + "\n".join(_bad[:5])
+                 + f"\n\nLog: {_ulog}")
+    except Exception as _e:
+        _ul(f"update FAILED: {type(_e).__name__}: {_e}")
+        _box(f"The update failed: {_e}\n\nLog: {_ulog}")
+    os._exit(0)
 
 
 if len(sys.argv) > 2 and sys.argv[1] == "--mmp-file-dialog":
@@ -3322,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.220":
+            if fh.read().strip() == "v5.38.221":
                 return
     except OSError:
         pass
@@ -3331,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.220")
+                fh.write("v5.38.221")
         except OSError:
             pass
         try:
@@ -3479,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.220")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.221")}
     except OSError:
         skipped = set()
 
@@ -3523,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.220\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.221\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3606,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.220\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.221\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3967,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.220 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.221 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -17888,8 +17952,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.220"
-APP_VERSION = "Beta V0.22"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.221"
+APP_VERSION = "Beta V0.23"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -17897,7 +17961,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.220» / «...-build-v5.38.220-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.221» / «...-build-v5.38.221-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -17992,25 +18056,10 @@ def upd_prepare(path, pid):
         except OSError:
             pass
         inst = os.path.dirname(sys.executable)
-        bat = os.path.join(work, "update.cmd")
         ulog = os.path.join(os.path.dirname(_LOG.get("path") or path) or work, "update.log")
-        with open(bat, "w", encoding="utf-8") as fh:
-            # (no «timeout»: it needs a console and the script runs without one - it failed at once, the 10-minute wait went by in
-            # a blink and nothing was copied. «ping» waits one second anywhere.)
-            fh.write("@echo off\r\nchcp 65001 >nul\r\nset N=0\r\n"
-                     f'echo %date% %time% update: waiting for the app (pid {pid}) to close >> "{ulog}"\r\n'
-                     ":wait\r\n"
-                     f'"%SystemRoot%\\System32\\tasklist.exe" /FI "PID eq {pid}" /NH 2>nul | "%SystemRoot%\\System32\\find.exe" " {pid} " >nul\r\n'
-                     "if errorlevel 1 goto go\r\nset /a N+=1\r\nif %N% GEQ 600 goto end\r\n"
-                     "\"%SystemRoot%\\System32\\PING.EXE\" -n 2 127.0.0.1 >nul\r\ngoto wait\r\n:go\r\n"
-                     "\"%SystemRoot%\\System32\\PING.EXE\" -n 3 127.0.0.1 >nul\r\n"
-                     f'echo %date% %time% update: copying the new version into "{inst}" >> "{ulog}"\r\n'
-                     f'"%SystemRoot%\\System32\\robocopy.exe" "{src}" "{inst}" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n'
-                     f'echo %date% %time% update: copy finished (robocopy code %errorlevel%), starting the app >> "{ulog}"\r\n'
-                     f'start "" "{sys.executable}"\r\n'
-                     ":end\r\n"
-                     f'(goto) 2>nul & rmdir /s /q "{work}"\r\n')
-        return ["cmd.exe", "/c", bat], not upd_writable(inst)
+        new_exe = os.path.join(src, exe_name)
+        # the NEW version does the copying (its --mmp-update mode, Python: every step in update.log)
+        return [new_exe, "--mmp-update", str(pid), src, inst, ulog], not upd_writable(inst)
     if IS_MAC:
         app = os.path.abspath(os.path.join(os.path.dirname(sys.executable), "..", ".."))
         if not app.endswith(".app"):
@@ -18062,8 +18111,13 @@ def upd_launch(argv, elevate):
             if int(r) <= 32:
                 raise RuntimeError("the administrator permission was not given")
             return
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | 0x00000008 | 0x00000200   # DETACHED_PROCESS | NEW_PROCESS_GROUP
-        subprocess.Popen(argv, creationflags=flags, close_fds=True)
+        flags = 0x00000008 | 0x00000200                      # DETACHED_PROCESS | NEW_PROCESS_GROUP
+        try:                                                 # (out of the app's job, if it runs in one: closing the app must not end it)
+            subprocess.Popen(argv, creationflags=flags | 0x01000000, close_fds=True, cwd=os.path.dirname(argv[0]) or None,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            subprocess.Popen(argv, creationflags=flags, close_fds=True, cwd=os.path.dirname(argv[0]) or None,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
     if IS_MAC and elevate:
         cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in argv)
@@ -18410,7 +18464,7 @@ STR = {
         "ndi_source": "Fonte",
         "ndi_waiting": "A aguardar sinal NDI…",
         "ndi_missing_lib": "NDI indisponível. Instale: pip install ndi-python numpy",
-        "ndi_out_missing": "NDI output requer: pip install ndi-python numpy", "ndi_mac_intel": "NDI indisponível neste Mac: a biblioteca do NDI (libndi.dylib) não foi encontrada. Instale o NDI Runtime / NDI Tools (versão 5 ou 6; num Mac Intel com Big Sur o libNDI 5.5.x serve) - a app procura em /usr/local/lib e nas pastas do NDI SDK em /Library. Depois reinicie a app. (Python {py})",
+        "ndi_out_missing": "NDI output requer: pip install ndi-python numpy", "ndi_mac_intel": "NDI indisponível neste Mac: a biblioteca do NDI (libndi.dylib) não foi encontrada. Instale o NDI Runtime / NDI Tools (versão 5 ou 6; num Mac Intel com Big Sur use o libNDI 5.5.3: https://github.com/tiagoventura7/multi-monitor-player/raw/main/extras/macos/libNDI_5.5.3_for_Mac.pkg) - a app procura em /usr/local/lib e nas pastas do NDI SDK em /Library. Depois reinicie a app. (Python {py})",
         "st_ndi_out_err": "NDI output '{name}' parou: {err}",
         "st_ndi_search": "A procurar fontes NDI…",
         "st_ndi_added": "NDI Input criado — fonte: {src}",
@@ -18947,7 +19001,7 @@ STR = {
         "ndi_source": "Source",
         "ndi_waiting": "Waiting for NDI signal…",
         "ndi_missing_lib": "NDI unavailable. Install: pip install ndi-python numpy",
-        "ndi_out_missing": "NDI output requires: pip install ndi-python numpy", "ndi_mac_intel": "NDI is not available on this Mac: the NDI library (libndi.dylib) was not found. Install the NDI Runtime / NDI Tools (version 5 or 6; on an Intel Mac with Big Sur libNDI 5.5.x works) - the app looks in /usr/local/lib and in the NDI SDK folders under /Library. Then restart the app. (Python {py})",
+        "ndi_out_missing": "NDI output requires: pip install ndi-python numpy", "ndi_mac_intel": "NDI is not available on this Mac: the NDI library (libndi.dylib) was not found. Install the NDI Runtime / NDI Tools (version 5 or 6; on an Intel Mac with Big Sur use libNDI 5.5.3: https://github.com/tiagoventura7/multi-monitor-player/raw/main/extras/macos/libNDI_5.5.3_for_Mac.pkg) - the app looks in /usr/local/lib and in the NDI SDK folders under /Library. Then restart the app. (Python {py})",
         "st_ndi_out_err": "NDI output '{name}' stopped: {err}",
         "st_ndi_search": "Looking for NDI sources…",
         "st_ndi_added": "NDI Input created — source: {src}",
@@ -27609,6 +27663,12 @@ class App:
                         diag_log("update script: " + ln.strip())
                 os.remove(ulog)
         except OSError:
+            pass
+        try:                                                  # folders of finished updates (the helper ran from one of them)
+            for d_ in __import__("glob").glob(os.path.join(tempfile.gettempdir(), "mmp-update-*")):
+                if time.time() - os.path.getmtime(d_) > 600:
+                    shutil.rmtree(d_, ignore_errors=True)
+        except Exception:
             pass
         self.root.after(1500, self._ndi_warm_up)
         self.root.after(400, self._setup_dnd)
@@ -56023,7 +56083,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.220", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.221", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

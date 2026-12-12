@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.216)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.217)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.216":
+            if fh.read().strip() == "v5.38.217":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.216")
+                fh.write("v5.38.217")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.216")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.217")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.216\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.217\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.216\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.217\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.216 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.217 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -17525,8 +17525,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.216"
-APP_VERSION = "Beta V0.18"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.217"
+APP_VERSION = "Beta V0.19"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -17534,7 +17534,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.216» / «...-build-v5.38.216-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.217» / «...-build-v5.38.217-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -17630,13 +17630,20 @@ def upd_prepare(path, pid):
             pass
         inst = os.path.dirname(sys.executable)
         bat = os.path.join(work, "update.cmd")
+        ulog = os.path.join(os.path.dirname(_LOG.get("path") or path) or work, "update.log")
         with open(bat, "w", encoding="utf-8") as fh:
-            fh.write("@echo off\r\nchcp 65001 >nul\r\nset N=0\r\n:wait\r\n"
-                     f'tasklist /FI "PID eq {pid}" /NH 2>nul | find " {pid} " >nul\r\n'
+            # (no «timeout»: it needs a console and the script runs without one - it failed at once, the 10-minute wait went by in
+            # a blink and nothing was copied. «ping» waits one second anywhere.)
+            fh.write("@echo off\r\nchcp 65001 >nul\r\nset N=0\r\n"
+                     f'echo %date% %time% update: waiting for the app (pid {pid}) to close >> "{ulog}"\r\n'
+                     ":wait\r\n"
+                     f'"%SystemRoot%\\System32\\tasklist.exe" /FI "PID eq {pid}" /NH 2>nul | "%SystemRoot%\\System32\\find.exe" " {pid} " >nul\r\n'
                      "if errorlevel 1 goto go\r\nset /a N+=1\r\nif %N% GEQ 600 goto end\r\n"
-                     "timeout /t 1 /nobreak >nul\r\ngoto wait\r\n:go\r\n"
-                     "timeout /t 1 /nobreak >nul\r\n"
-                     f'robocopy "{src}" "{inst}" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n'
+                     "\"%SystemRoot%\\System32\\PING.EXE\" -n 2 127.0.0.1 >nul\r\ngoto wait\r\n:go\r\n"
+                     "\"%SystemRoot%\\System32\\PING.EXE\" -n 3 127.0.0.1 >nul\r\n"
+                     f'echo %date% %time% update: copying the new version into "{inst}" >> "{ulog}"\r\n'
+                     f'"%SystemRoot%\\System32\\robocopy.exe" "{src}" "{inst}" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n'
+                     f'echo %date% %time% update: copy finished (robocopy code %errorlevel%), starting the app >> "{ulog}"\r\n'
                      f'start "" "{sys.executable}"\r\n'
                      ":end\r\n"
                      f'(goto) 2>nul & rmdir /s /q "{work}"\r\n')
@@ -18209,7 +18216,7 @@ STR = {
         "cd_mode_down": "Decrescente",
         "cd_mode_up": "Crescente",
         "cd_warn": "Aviso nos últimos (s)",
-        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_neon": "Néon", "cd_th_pink_neon": "Néon rosa", "cd_th_split_flap": "Painel de aeroporto (split-flap)", "cd_th_liquid_metal": "Metal líquido", "cd_th_particles": "Partículas", "cd_th_minimal": "Minimalista", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "Painel LED", "cd_th_gold_gala": "Gala dourada", "cd_th_party": "Festa", "cd_th_christmas": "Natal", "cd_th_candy_cane": "Bengala de Natal", "cd_th_snowy_night": "Noite de neve", "cd_th_new_year": "Passagem de ano", "cd_th_champagne": "Champanhe", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Anel de progresso", "cd_th_tech_launch": "Lançamento tech", "cd_th_gradient_flow": "Gradiente", "cd_th_clean_light": "Luz clara", "cd_th_geometric": "Geométrico", "cd_end_year": "FELIZ {ano}!", "upd_now": "Atualizar app", "upd_check": "Procurar atualizações", "upd_pre": "Receber Pré-Releases para testes", "upd_checking": "A procurar uma versão nova no GitHub…", "upd_latest": "A app está atualizada (build {build}).", "upd_avail": "Nova versão disponível: {name} (build {build}). «Atualizar app» transfere-a, instala-a e reabre a app.", "upd_err": "Não foi possível procurar atualizações: {err}", "upd_confirm": "A app vai transferir {name} (build {build}), fechar, instalar a versão nova e abrir de novo.\n\nGuarda o show antes, se for preciso. Continuar?", "upd_dl": "A transferir… {done} / {total} MB", "upd_prep": "A preparar a instalação… a app fecha e abre de novo sozinha.", "upd_fail": "A atualização falhou: {err}", "cd_scene_fail": "Countdown: as cenas não podem ser desenhadas neste PC (precisa de OpenGL 3.3) - desenho clássico.", "cd_end_welcome": "BEM-VINDOS", "cd_scene_hint": "Cena do plugin Countdown Arena: fundo, cores, anel / barra e efeitos do zero vêm da cena (as fontes escolhidas abaixo têm prioridade). {ano} no texto = o ano.", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
+        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_neon": "Néon", "cd_th_pink_neon": "Néon rosa", "cd_th_split_flap": "Painel de aeroporto (split-flap)", "cd_th_liquid_metal": "Metal líquido", "cd_th_particles": "Partículas", "cd_th_minimal": "Minimalista", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "Painel LED", "cd_th_gold_gala": "Gala dourada", "cd_th_party": "Festa", "cd_th_christmas": "Natal", "cd_th_candy_cane": "Bengala de Natal", "cd_th_snowy_night": "Noite de neve", "cd_th_new_year": "Passagem de ano", "cd_th_champagne": "Champanhe", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Anel de progresso", "cd_th_tech_launch": "Lançamento tech", "cd_th_gradient_flow": "Gradiente", "cd_th_clean_light": "Luz clara", "cd_th_geometric": "Geométrico", "cd_end_year": "FELIZ {ano}!", "upd_now": "Atualizar app", "upd_auto": "Procurar atualizações (Search Updates)", "upd_check": "Procurar atualizações", "upd_pre": "Receber Pré-Releases para testes", "upd_checking": "A procurar uma versão nova no GitHub…", "upd_latest": "A app está atualizada (build {build}).", "upd_avail": "Nova versão disponível: {name} (build {build}). «Atualizar app» transfere-a, instala-a e reabre a app.", "upd_err": "Não foi possível procurar atualizações: {err}", "upd_confirm": "A app vai transferir {name} (build {build}), fechar, instalar a versão nova e abrir de novo.\n\nGuarda o show antes, se for preciso. Continuar?", "upd_dl": "A transferir… {done} / {total} MB", "upd_prep": "A preparar a instalação… a app fecha e abre de novo sozinha.", "upd_fail": "A atualização falhou: {err}", "cd_scene_fail": "Countdown: as cenas não podem ser desenhadas neste PC (precisa de OpenGL 3.3) - desenho clássico.", "cd_end_welcome": "BEM-VINDOS", "cd_scene_hint": "Cena do plugin Countdown Arena: fundo, cores, anel / barra e efeitos do zero vêm da cena (as fontes escolhidas abaixo têm prioridade). {ano} no texto = o ano.", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
         "cd_ring": "Mostrar o anel",
         "cd_info": "{name}\nContagem · {total}\n{state}",
         "cd_state_running": "a correr",
@@ -18746,7 +18753,7 @@ STR = {
         "cd_mode_down": "Count down",
         "cd_mode_up": "Count up",
         "cd_warn": "Warning in the last (s)",
-        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_neon": "Neon", "cd_th_pink_neon": "Pink neon", "cd_th_split_flap": "Split-flap board", "cd_th_liquid_metal": "Liquid metal", "cd_th_particles": "Particles", "cd_th_minimal": "Minimal", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "LED board", "cd_th_gold_gala": "Gold gala", "cd_th_party": "Party", "cd_th_christmas": "Christmas", "cd_th_candy_cane": "Candy cane", "cd_th_snowy_night": "Snowy night", "cd_th_new_year": "New Year's Eve", "cd_th_champagne": "Champagne", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Progress ring", "cd_th_tech_launch": "Tech launch", "cd_th_gradient_flow": "Gradient flow", "cd_th_clean_light": "Clean light", "cd_th_geometric": "Geometric", "cd_end_year": "HAPPY {ano}!", "upd_now": "Update app", "upd_check": "Check for updates", "upd_pre": "Receive Pre-Releases for testing", "upd_checking": "Looking for a new version on GitHub…", "upd_latest": "The app is up to date (build {build}).", "upd_avail": "New version available: {name} (build {build}). «Update app» downloads it, installs it and reopens the app.", "upd_err": "Could not look for updates: {err}", "upd_confirm": "The app will download {name} (build {build}), close, install the new version and open again.\n\nSave the show first if needed. Continue?", "upd_dl": "Downloading… {done} / {total} MB", "upd_prep": "Preparing the installation… the app closes and reopens by itself.", "upd_fail": "The update failed: {err}", "cd_scene_fail": "Countdown: the scenes cannot be drawn on this PC (needs OpenGL 3.3) - classic drawing.", "cd_end_welcome": "WELCOME", "cd_scene_hint": "Countdown Arena plugin scene: background, colours, ring / bar and zero effects come from the scene (the fonts chosen below come first). {ano} in a text = the year.", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows with the end text. X / Y = position of the centre (% of the picture); Size = % of the text size / of the logo's own size / of the whole picture (video).", "cd_sec_msgs": "Text messages", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Size %", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows (at X / Y, at its size) from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
+        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_neon": "Neon", "cd_th_pink_neon": "Pink neon", "cd_th_split_flap": "Split-flap board", "cd_th_liquid_metal": "Liquid metal", "cd_th_particles": "Particles", "cd_th_minimal": "Minimal", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "LED board", "cd_th_gold_gala": "Gold gala", "cd_th_party": "Party", "cd_th_christmas": "Christmas", "cd_th_candy_cane": "Candy cane", "cd_th_snowy_night": "Snowy night", "cd_th_new_year": "New Year's Eve", "cd_th_champagne": "Champagne", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Progress ring", "cd_th_tech_launch": "Tech launch", "cd_th_gradient_flow": "Gradient flow", "cd_th_clean_light": "Clean light", "cd_th_geometric": "Geometric", "cd_end_year": "HAPPY {ano}!", "upd_now": "Update app", "upd_auto": "Search Updates", "upd_check": "Check for updates", "upd_pre": "Receive Pre-Releases for testing", "upd_checking": "Looking for a new version on GitHub…", "upd_latest": "The app is up to date (build {build}).", "upd_avail": "New version available: {name} (build {build}). «Update app» downloads it, installs it and reopens the app.", "upd_err": "Could not look for updates: {err}", "upd_confirm": "The app will download {name} (build {build}), close, install the new version and open again.\n\nSave the show first if needed. Continue?", "upd_dl": "Downloading… {done} / {total} MB", "upd_prep": "Preparing the installation… the app closes and reopens by itself.", "upd_fail": "The update failed: {err}", "cd_scene_fail": "Countdown: the scenes cannot be drawn on this PC (needs OpenGL 3.3) - classic drawing.", "cd_end_welcome": "WELCOME", "cd_scene_hint": "Countdown Arena plugin scene: background, colours, ring / bar and zero effects come from the scene (the fonts chosen below come first). {ano} in a text = the year.", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows with the end text. X / Y = position of the centre (% of the picture); Size = % of the text size / of the logo's own size / of the whole picture (video).", "cd_sec_msgs": "Text messages", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Size %", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows (at X / Y, at its size) from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
         "cd_ring": "Show the ring",
         "cd_info": "{name}\nCountdown · {total}\n{state}",
         "cd_state_running": "running",
@@ -23870,7 +23877,7 @@ def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path, pix="bgr0"):
     recording: safe if anything crashes; remuxed to the chosen container at the end)."""
     _lab, _cont, vc, ac = REC_FORMATS[st["fmt"]]
     cmd = [ff, "-hide_banner", "-loglevel", "error", "-y",
-           "-f", "f32le", "-ar", str(REC_SR), "-ac", "2"] + ff_tqs(ff, 1024) + [
+           "-f", "f32le", "-ar", str(REC_SR), "-ac", "2", "-probesize", "32", "-analyzeduration", "0"] + ff_tqs(ff, 1024) + [
            "-i", f"tcp://127.0.0.1:{audio_port}?listen=1&listen_timeout=20000"]
     if vc:
         w, h = size
@@ -23878,8 +23885,9 @@ def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path, pix="bgr0"):
         # the encoder cannot take every picture (starting up, a busy machine) the video still keeps the real time - a picture is
         # repeated, never «slow, then fast». (They were numbered 0, 1, 2… at the frame rate: a late encoder put the whole video
         # behind and it then ran fast to the end.)
-        cmd += ["-f", "rawvideo", "-pix_fmt", pix, "-s", f"{w}x{h}", "-framerate", f"{fps:g}", "-use_wallclock_as_timestamps", "1"] + \
-            ff_tqs(ff, 8) + ["-i", "pipe:0", "-map", "1:v:0", "-fps_mode", "cfr", "-r", f"{fps:g}"]
+        cmd += ["-f", "rawvideo", "-pix_fmt", pix, "-s", f"{w}x{h}", "-framerate", f"{fps:g}", "-use_wallclock_as_timestamps", "1",
+                "-probesize", "32", "-analyzeduration", "0"] + \
+            ff_tqs(ff, 64) + ["-i", "pipe:0", "-map", "1:v:0", "-fps_mode", "cfr", "-r", f"{fps:g}"]
         fam = st.get("enc", "auto")
         preset = st.get("preset", "balanced")
         hwa = None
@@ -23916,9 +23924,9 @@ def rec_final_cmd(ff, st, tmp_path, final_path, voff=0.0):
     """Matroska of the recording -> the chosen container, without re-encoding. voff = seconds the video is put back (the
     encoder read its first picture that late after the sound started)."""
     _lab, cont, vc, _ac = REC_FORMATS[st["fmt"]]
-    if voff and vc:
-        cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", tmp_path, "-itsoffset", f"{voff:.3f}", "-i", tmp_path,
-               "-map", "1:v:0", "-map", "0:a:0", "-c", "copy"]
+    if voff and vc:                                 # the sound of before the first picture is cut: the file starts with a picture
+        cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", tmp_path, "-ss", f"{voff:.3f}", "-i", tmp_path,
+               "-map", "0:v:0", "-map", "1:a:0", "-c", "copy"]
     else:
         cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", tmp_path, "-map", "0", "-c", "copy"]
     if cont in ("mp4", "mov"):
@@ -24254,7 +24262,7 @@ class RecSender(NdiSender):
         voff = (self.t_v1 - self.t0) if (self.t_v1 is not None and self.t0 is not None) else 0.0
         voff = voff if 0.02 < voff < 30 else 0.0
         if voff:
-            diag_log(f"record {self.name}: the encoder read its first picture {voff:.2f} s after the start - video put back by that")
+            diag_log(f"record {self.name}: the encoder read its first picture {voff:.2f} s after the start - the sound before it is cut")
         if REC_FORMATS[self.st["fmt"]][1] == "mkv" and not voff:
             try:
                 os.replace(self.tmp, self.final)
@@ -27227,6 +27235,15 @@ class App:
         self._closing = False
         self._upd, self._upd_state = None, {"busy": False, "msg": "", "checked": 0.0}
         self.root.after(20000, self._upd_auto)               # (new versions on GitHub: looked for 20 s after start, then every 6 h)
+        try:                                                  # what the last update script did (Windows), into this log
+            ulog = os.path.join(os.path.dirname(_LOG.get("path") or ""), "update.log")
+            if _LOG.get("path") and os.path.isfile(ulog):
+                with open(ulog, encoding="utf-8", errors="replace") as fh:
+                    for ln in fh.read().splitlines()[-10:]:
+                        diag_log("update script: " + ln.strip())
+                os.remove(ulog)
+        except OSError:
+            pass
         self.root.after(1500, self._ndi_warm_up)
         self.root.after(400, self._setup_dnd)
         self.root.after(1200, self._api_start)           # HTTP control (Companion module)
@@ -55618,7 +55635,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.216", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.217", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -59937,7 +59954,7 @@ class App:
     def _upd_auto(self):
         if self._closing:
             return
-        if not os.environ.get("PLAYER_AUTOINSTALL") == "no":
+        if not os.environ.get("PLAYER_AUTOINSTALL") == "no" and self.cfg.get("upd_auto", True) is not False:
             self._upd_check()
         self.root.after(6 * 3600 * 1000, self._upd_auto)
 
@@ -59970,14 +59987,14 @@ class App:
 
     def _upd_blink(self):
         """The About buttons blink (red / normal) while a new version is available."""
-        on = self._upd is not None and not self._closing
+        on = self._upd is not None and not self._closing and self.cfg.get("upd_auto", True) is not False
         btns = [(b, st_) for b, st_ in self.__dict__.get("_about_btns", []) if self._alive(b)]
         self._about_btns = btns
         phase = not self.__dict__.get("_upd_phase", False) if on else False
         self._upd_phase = phase
         for b, st_ in btns:
             try:
-                b.configure(style="Red.TButton" if phase else st_)
+                b.configure(style=self._upd_blink_style(st_) if phase else st_)
             except tk.TclError:
                 pass
         if on and not self.__dict__.get("_upd_blink_job"):
@@ -59985,6 +60002,17 @@ class App:
                 self._upd_blink_job = None
                 self._upd_blink()
             self._upd_blink_job = self.root.after(700, again)
+
+    def _upd_blink_style(self, base):
+        """«Upd.<base>»: the button's own style (same font, padding, size) with a red background - the layout never moves."""
+        name = "Upd." + base
+        made = self.__dict__.setdefault("_upd_styles", set())
+        if name not in made:
+            made.add(name)
+            st = ttk.Style()
+            st.configure(name, background="#d63a3a", foreground="#ffffff")
+            st.map(name, background=[("active", "#e65050"), ("pressed", "#b02a2a")], foreground=[("active", "#ffffff")])
+        return name
 
     @staticmethod
     def _alive(w):
@@ -61466,7 +61494,20 @@ class App:
             self._upd_check(lambda ok: upd_show())
         updf2 = ttk.Frame(w, padding=(14, 2, 14, 0))
         updf2.pack(fill="x")
-        ttk.Checkbutton(updf2, text=self.t("upd_pre"), variable=v_pre, command=pre_set, takefocus=False).pack(side="left")
+        v_auto = tk.BooleanVar(master=w, value=self.cfg.get("upd_auto", True) is not False)
+
+        def auto_set():
+            self.cfg["upd_auto"] = bool(v_auto.get())
+            save_config(self.cfg)
+            if v_auto.get():
+                upd_msg(self.t("upd_checking"))
+                self._upd_check(lambda ok: upd_show())
+            else:
+                self._upd = None                            # (no more blinking)
+                self._upd_blink()
+                upd_show()
+        ttk.Checkbutton(updf2, text=self.t("upd_auto"), variable=v_auto, command=auto_set, takefocus=False).pack(side="left")
+        ttk.Checkbutton(updf2, text=self.t("upd_pre"), variable=v_pre, command=pre_set, takefocus=False).pack(side="left", padx=(16, 0))
 
         def upd_msg(text):
             if self._alive(upd_lbl):

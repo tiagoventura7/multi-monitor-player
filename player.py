@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.218)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.219)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -325,10 +325,14 @@ if len(sys.argv) > 2 and sys.argv[1] == "--mmp-yt-browser":
         # security rules / timing); pywebview versions without menus keep the bar in the page
         _menu_ok = False
         try:
-            from webview.menu import MenuAction as _MA
+            from webview.menu import MenuAction as _MA, Menu as _MN
+            _acts = [_MA("\u2190  " + _t[0], _back), _MA("\u2b07  " + _t[1], _import)]
+            # macOS (Cocoa): the menu bar holds MENUS only - two loose actions there failed at start («'MenuAction' object has
+            # no attribute 'items'»): they go in a «YouTube» menu (the bar inside the page is added too: one click away)
+            _menu = [_MN("YouTube", _acts)] if sys.platform == "darwin" else _acts
             _w = _wv.create_window(_t[4], "https://www.youtube.com/", js_api=_Api(), width=1280, height=820, min_size=(640, 420),
-                                   menu=[_MA("\u2190  " + _t[0], _back), _MA("\u2b07  " + _t[1], _import)])
-            _menu_ok = True
+                                   menu=_menu)
+            _menu_ok = sys.platform != "darwin"
         except Exception as _e:
             _log(f"menu: {_e}")
             try:
@@ -3318,7 +3322,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.218":
+            if fh.read().strip() == "v5.38.219":
                 return
     except OSError:
         pass
@@ -3327,7 +3331,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.218")
+                fh.write("v5.38.219")
         except OSError:
             pass
         try:
@@ -3475,7 +3479,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.218")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.219")}
     except OSError:
         skipped = set()
 
@@ -3519,7 +3523,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.218\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.219\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3602,7 +3606,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.218\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.219\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3963,7 +3967,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.218 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.219 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7378,6 +7382,24 @@ def avf_input_args(cap, fps):
         a += ["-capture_cursor", "0" if cap.get("mouse") is False else "1", "-pixel_format", "uyvy422"]
         dev = cap.get("device") if str(cap.get("device") or "").startswith("Capture screen") else "Capture screen 0"
         return a + ["-i", dev + ":none"], True, False
+    modes, try_ = cap.get("_avf_modes") or [], int(cap.get("_avf_try") or 0)
+    if modes and not cap.get("size"):
+        # a mode the camera really has (its own list): 1280x720 when it has it, else its first; the frame rate within its range.
+        # Each failed try changes something: try 1 = its biggest mode, 2 = no size at all, 3 = no frame rate either
+        pick = next((m for m in modes if m["size"] == "1280x720"), modes[0]) if try_ % 4 in (0, 3) else modes[0]
+        want = float(fps or 30)
+        f_ = want if pick["fmin"] - 1e-3 <= want <= pick["fmax"] + 1e-3 else pick["fmax"]
+        a[-1] = f"{f_:.6g}"
+        if try_ % 4 == 2:
+            return a + ["-i", cap["device"] + ":none"], True, False
+        if try_ % 4 == 3:
+            a = a[:-2]
+        if try_ % 4 == 1:
+            a += ["-pixel_format", "uyvy422"]
+        a += ["-video_size", pick["size"]]
+        if cap.get("audio"):
+            return a + ["-i", cap["device"] + ":" + cap["audio"]], True, True
+        return a + ["-i", cap["device"] + ":none"], True, False
     size = cap.get("size")
     if not size and not cap.get("own_size") and re.search(r"facetime|isight|built-?in", str(cap.get("device") or ""), re.I):
         # the Mac's own camera: 16:9 (1280x720), the same mode the video call's preview and the participants' feed open it in
@@ -12520,10 +12542,21 @@ class CaptureSource:
 
     def _run(self):
         fails = 0
+        if IS_MAC and self.cap.get("kind") == "video" and self.cap.get("device") and "_avf_modes" not in self.cap:
+            # macOS: the camera's own modes first (avfoundation refuses a size / frame rate the camera does not have)
+            try:
+                modes = avf_parse_modes(dshow_options(self.ffmpeg, "video", self.cap["device"]))
+            except Exception:
+                modes = []
+            self.cap = dict(self.cap, _avf_modes=modes)
+            diag_log(f"capture {self.cap['device']}: modes " + (", ".join(f"{m['size']}@{m['fmin']:g}-{m['fmax']:g}" for m in modes[:8])
+                                                              or "(none listed)"))
         while not self._stop.is_set():
             started, was_live = time.time(), False
             tail = collections.deque(maxlen=8)
             try:
+                if IS_MAC and fails:                     # another way of opening the camera at each failed try
+                    self.cap = dict(self.cap, _avf_try=fails)
                 self._proc = subprocess.Popen(cap_command(self.ffmpeg, self.cap, self.udp_ports), stdin=subprocess.DEVNULL,
                                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=0,
                                               creationflags=_NOWIN | _ABOVE_NORMAL)       # the encoder must not be starved by the players
@@ -12560,8 +12593,14 @@ class CaptureSource:
                 fails += 1
                 msg = next((l for l in reversed(tail) if re.search(r"rror|ould not|not found|nable|ailed|denied", l)),
                            tail[-1] if tail else f"ffmpeg exit {rc}")
+                if fails <= 3 or fails % 20 == 0:
+                    diag_log(f"capture {self.cap.get('device') or self.cap.get('kind')}: failed (try {fails}, exit {rc}): "
+                             + " | ".join(list(tail)[-4:])[:400])
                 if fails >= 2:
-                    self._set("error", msg[:140])
+                    if IS_MAC and re.search(r"ould not|annot use|not authori|denied|ermission", " ".join(tail), re.I):
+                        msg = ("macOS: sem permissão para a câmara / o microfone - Preferências do Sistema › Segurança e "
+                               "Privacidade › Privacidade › Câmara: ligar o Multi-Monitor Player | " + msg)
+                    self._set("error", msg[:200])
                 self._stop.wait(min(8.0, 1.0 + fails))
         self._proc = None
 
@@ -17532,8 +17571,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.218"
-APP_VERSION = "Beta V0.20"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.219"
+APP_VERSION = "Beta V0.21"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -17541,7 +17580,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.218» / «...-build-v5.38.218-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.219» / «...-build-v5.38.219-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18223,7 +18262,7 @@ STR = {
         "cd_mode_down": "Decrescente",
         "cd_mode_up": "Crescente",
         "cd_warn": "Aviso nos últimos (s)",
-        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_neon": "Néon", "cd_th_pink_neon": "Néon rosa", "cd_th_split_flap": "Painel de aeroporto (split-flap)", "cd_th_liquid_metal": "Metal líquido", "cd_th_particles": "Partículas", "cd_th_minimal": "Minimalista", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "Painel LED", "cd_th_gold_gala": "Gala dourada", "cd_th_party": "Festa", "cd_th_christmas": "Natal", "cd_th_candy_cane": "Bengala de Natal", "cd_th_snowy_night": "Noite de neve", "cd_th_new_year": "Passagem de ano", "cd_th_champagne": "Champanhe", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Anel de progresso", "cd_th_tech_launch": "Lançamento tech", "cd_th_gradient_flow": "Gradiente", "cd_th_clean_light": "Luz clara", "cd_th_geometric": "Geométrico", "cd_end_year": "FELIZ {ano}!", "upd_now": "Atualizar app", "about_logs": "Pasta dos logs", "upd_auto": "Procurar atualizações (Search Updates)", "upd_check": "Procurar atualizações", "upd_pre": "Receber Pré-Releases para testes", "upd_checking": "A procurar uma versão nova no GitHub…", "upd_latest": "A app está atualizada (build {build}).", "upd_avail": "Nova versão disponível: {name} (build {build}). «Atualizar app» transfere-a, instala-a e reabre a app.", "upd_err": "Não foi possível procurar atualizações: {err}", "upd_confirm": "A app vai transferir {name} (build {build}), fechar, instalar a versão nova e abrir de novo.\n\nGuarda o show antes, se for preciso. Continuar?", "upd_dl": "A transferir… {done} / {total} MB", "upd_prep": "A preparar a instalação… a app fecha e abre de novo sozinha.", "upd_fail": "A atualização falhou: {err}", "cd_scene_fail": "Countdown: as cenas não podem ser desenhadas neste PC (precisa de OpenGL 3.3) - desenho clássico.", "cd_end_welcome": "BEM-VINDOS", "cd_scene_hint": "Cena do plugin Countdown Arena: fundo, cores, anel / barra e efeitos do zero vêm da cena (as fontes escolhidas abaixo têm prioridade). {ano} no texto = o ano.", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
+        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_neon": "Néon", "cd_th_pink_neon": "Néon rosa", "cd_th_split_flap": "Painel de aeroporto (split-flap)", "cd_th_liquid_metal": "Metal líquido", "cd_th_particles": "Partículas", "cd_th_minimal": "Minimalista", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "Painel LED", "cd_th_gold_gala": "Gala dourada", "cd_th_party": "Festa", "cd_th_christmas": "Natal", "cd_th_candy_cane": "Bengala de Natal", "cd_th_snowy_night": "Noite de neve", "cd_th_new_year": "Passagem de ano", "cd_th_champagne": "Champanhe", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Anel de progresso", "cd_th_tech_launch": "Lançamento tech", "cd_th_gradient_flow": "Gradiente", "cd_th_clean_light": "Luz clara", "cd_th_geometric": "Geométrico", "cd_end_year": "FELIZ {ano}!", "upd_now": "Atualizar app", "rec_need_format": "Para gravar, escolhe a Resolução e a Taxa de frames do output (estão as duas em «Original»): a gravação precisa de um tamanho e de um ritmo fixos.", "about_logs": "Pasta dos logs", "upd_auto": "Procurar atualizações (Search Updates)", "upd_check": "Procurar atualizações", "upd_pre": "Receber Pré-Releases para testes", "upd_checking": "A procurar uma versão nova no GitHub…", "upd_latest": "A app está atualizada (build {build}).", "upd_avail": "Nova versão disponível: {name} (build {build}). «Atualizar app» transfere-a, instala-a e reabre a app.", "upd_err": "Não foi possível procurar atualizações: {err}", "upd_confirm": "A app vai transferir {name} (build {build}), fechar, instalar a versão nova e abrir de novo.\n\nGuarda o show antes, se for preciso. Continuar?", "upd_dl": "A transferir… {done} / {total} MB", "upd_prep": "A preparar a instalação… a app fecha e abre de novo sozinha.", "upd_fail": "A atualização falhou: {err}", "cd_scene_fail": "Countdown: as cenas não podem ser desenhadas neste PC (precisa de OpenGL 3.3) - desenho clássico.", "cd_end_welcome": "BEM-VINDOS", "cd_scene_hint": "Cena do plugin Countdown Arena: fundo, cores, anel / barra e efeitos do zero vêm da cena (as fontes escolhidas abaixo têm prioridade). {ano} no texto = o ano.", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
         "cd_ring": "Mostrar o anel",
         "cd_info": "{name}\nContagem · {total}\n{state}",
         "cd_state_running": "a correr",
@@ -18239,13 +18278,13 @@ STR = {
         "cd_audio_pick": "Escolher…",
         "cd_audio_clear": "Remover",
         "cd_audio_none": "(nenhum)",
-        "cd_sec_layout": "Posição e tamanho (arraste no quadro; roda do rato = tamanho)",
+        "cd_sec_layout": "Posição e tamanho (arraste no quadro ou use os sliders)",
         "cd_scale": "Tamanho (%)",
         "cd_layout_reset": "Repor posição",
         "cd_audio_test": "Testar",
         "cd_audio_stop": "Parar",
-        "cd_pos_x": "X (px, 0 = centro)",
-        "cd_pos_y": "Y (px, 0 = centro, + para baixo)",
+        "cd_pos_x": "Posição X (px)",
+        "cd_pos_y": "Posição Y (px)",
         "cd_center": "Centrar",
 
         "ss_loop": "Repetir a lista em ciclo",
@@ -18760,7 +18799,7 @@ STR = {
         "cd_mode_down": "Count down",
         "cd_mode_up": "Count up",
         "cd_warn": "Warning in the last (s)",
-        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_neon": "Neon", "cd_th_pink_neon": "Pink neon", "cd_th_split_flap": "Split-flap board", "cd_th_liquid_metal": "Liquid metal", "cd_th_particles": "Particles", "cd_th_minimal": "Minimal", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "LED board", "cd_th_gold_gala": "Gold gala", "cd_th_party": "Party", "cd_th_christmas": "Christmas", "cd_th_candy_cane": "Candy cane", "cd_th_snowy_night": "Snowy night", "cd_th_new_year": "New Year's Eve", "cd_th_champagne": "Champagne", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Progress ring", "cd_th_tech_launch": "Tech launch", "cd_th_gradient_flow": "Gradient flow", "cd_th_clean_light": "Clean light", "cd_th_geometric": "Geometric", "cd_end_year": "HAPPY {ano}!", "upd_now": "Update app", "about_logs": "Logs folder", "upd_auto": "Search Updates", "upd_check": "Check for updates", "upd_pre": "Receive Pre-Releases for testing", "upd_checking": "Looking for a new version on GitHub…", "upd_latest": "The app is up to date (build {build}).", "upd_avail": "New version available: {name} (build {build}). «Update app» downloads it, installs it and reopens the app.", "upd_err": "Could not look for updates: {err}", "upd_confirm": "The app will download {name} (build {build}), close, install the new version and open again.\n\nSave the show first if needed. Continue?", "upd_dl": "Downloading… {done} / {total} MB", "upd_prep": "Preparing the installation… the app closes and reopens by itself.", "upd_fail": "The update failed: {err}", "cd_scene_fail": "Countdown: the scenes cannot be drawn on this PC (needs OpenGL 3.3) - classic drawing.", "cd_end_welcome": "WELCOME", "cd_scene_hint": "Countdown Arena plugin scene: background, colours, ring / bar and zero effects come from the scene (the fonts chosen below come first). {ano} in a text = the year.", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows with the end text. X / Y = position of the centre (% of the picture); Size = % of the text size / of the logo's own size / of the whole picture (video).", "cd_sec_msgs": "Text messages", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Size %", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows (at X / Y, at its size) from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
+        "cd_theme": "Theme:", "cd_th_custom": "Custom", "cd_th_classic": "Classic", "cd_th_neon": "Neon", "cd_th_pink_neon": "Pink neon", "cd_th_split_flap": "Split-flap board", "cd_th_liquid_metal": "Liquid metal", "cd_th_particles": "Particles", "cd_th_minimal": "Minimal", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "LED board", "cd_th_gold_gala": "Gold gala", "cd_th_party": "Party", "cd_th_christmas": "Christmas", "cd_th_candy_cane": "Candy cane", "cd_th_snowy_night": "Snowy night", "cd_th_new_year": "New Year's Eve", "cd_th_champagne": "Champagne", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Progress ring", "cd_th_tech_launch": "Tech launch", "cd_th_gradient_flow": "Gradient flow", "cd_th_clean_light": "Clean light", "cd_th_geometric": "Geometric", "cd_end_year": "HAPPY {ano}!", "upd_now": "Update app", "rec_need_format": "To record, choose the output's Resolution and Frame rate (both are «Original»): a recording needs a fixed size and rate.", "about_logs": "Logs folder", "upd_auto": "Search Updates", "upd_check": "Check for updates", "upd_pre": "Receive Pre-Releases for testing", "upd_checking": "Looking for a new version on GitHub…", "upd_latest": "The app is up to date (build {build}).", "upd_avail": "New version available: {name} (build {build}). «Update app» downloads it, installs it and reopens the app.", "upd_err": "Could not look for updates: {err}", "upd_confirm": "The app will download {name} (build {build}), close, install the new version and open again.\n\nSave the show first if needed. Continue?", "upd_dl": "Downloading… {done} / {total} MB", "upd_prep": "Preparing the installation… the app closes and reopens by itself.", "upd_fail": "The update failed: {err}", "cd_scene_fail": "Countdown: the scenes cannot be drawn on this PC (needs OpenGL 3.3) - classic drawing.", "cd_end_welcome": "WELCOME", "cd_scene_hint": "Countdown Arena plugin scene: background, colours, ring / bar and zero effects come from the scene (the fonts chosen below come first). {ano} in a text = the year.", "cd_end_newyear": "HAPPY NEW YEAR!", "cd_end_xmas": "MERRY CHRISTMAS!", "cd_tension": "Tension at N seconds:", "cd_sec_end": "At the end", "cd_end_logo": "Logo at the end", "cd_end_video": "Video at the end", "cd_end_hint": "On reaching zero: the video plays once (with sound) instead of the countdown; without a video, the logo shows with the end text. X / Y = position of the centre (% of the picture); Size = % of the text size / of the logo's own size / of the whole picture (video).", "cd_sec_msgs": "Text messages", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Size %", "cd_msg_at": "At", "cd_msg_min": "min:", "cd_msg_hint": "The message shows (at X / Y, at its size) from N minutes left and stays until the next one (or the end). 0 = off.", "cd_end_text": "Text at the end",
         "cd_ring": "Show the ring",
         "cd_info": "{name}\nCountdown · {total}\n{state}",
         "cd_state_running": "running",
@@ -18776,13 +18815,13 @@ STR = {
         "cd_audio_pick": "Choose…",
         "cd_audio_clear": "Remove",
         "cd_audio_none": "(none)",
-        "cd_sec_layout": "Position and size (drag in the frame; mouse wheel = size)",
+        "cd_sec_layout": "Position and size (drag in the frame or use the sliders)",
         "cd_scale": "Size (%)",
         "cd_layout_reset": "Reset layout",
         "cd_audio_test": "Test",
         "cd_audio_stop": "Stop",
-        "cd_pos_x": "X (px, 0 = center)",
-        "cd_pos_y": "Y (px, 0 = center, + down)",
+        "cd_pos_x": "Position X (px)",
+        "cd_pos_y": "Position Y (px)",
         "cd_center": "Center",
 
         "ss_loop": "Loop the list",
@@ -44777,25 +44816,47 @@ class App:
             v_x.set(f"{max(-640.0, min(640.0, (e.x / PW - 0.5) * 1280)):.0f}")
             v_y.set(f"{max(-360.0, min(360.0, (e.y / PH - 0.5) * 720)):.0f}")
 
-        def wheel(e):
-            cd["scale"] = max(20.0, min(300.0, cd["scale"] + (5 if e.delta > 0 else -5)))
-            v_scale.set(f"{cd['scale']:.0f}")
-            changed()
-            return "break"
+        # (the mouse wheel over the frame no longer changes the size: it scrolls the panel, like everywhere else in it)
         cv.bind("<Button-1>", place)
         cv.bind("<B1-Motion>", place)
-        cv.bind("<MouseWheel>", wheel)
-        srow = ttk.Frame(lf)
-        srow.pack(fill="x", pady=(6, 0))
-        ttk.Label(srow, text=self.t("cd_scale")).pack(side="left")
-        ttk.Entry(srow, textvariable=v_scale, width=6).pack(side="left", padx=6)
 
-        prow = ttk.Frame(lf)
-        prow.pack(fill="x", pady=(6, 0))
-        ttk.Label(prow, text=self.t("cd_pos_x")).pack(side="left")
-        ttk.Spinbox(prow, from_=-640, to=640, increment=5, width=6, textvariable=v_x).pack(side="left", padx=(4, 12))
-        ttk.Label(prow, text=self.t("cd_pos_y")).pack(side="left")
-        ttk.Spinbox(prow, from_=-360, to=360, increment=5, width=6, textvariable=v_y).pack(side="left", padx=4)
+        sgrid = ttk.Frame(lf)
+        sgrid.pack(fill="x", pady=(6, 0))
+        sgrid.columnconfigure(1, weight=1)
+
+        def slider_row(label, var, lo, hi, step):
+            """Label · slider · number box (one grid: the sliders line up), kept in step both ways."""
+            row_ = sgrid.grid_size()[1]
+            ttk.Label(sgrid, text=label).grid(row=row_, column=0, sticky="w", pady=3)
+            busy = {"v": False}
+
+            def from_scale(v_):
+                if busy["v"]:
+                    return
+                busy["v"] = True
+                var.set(f"{round(float(v_) / step) * step:.0f}")
+                busy["v"] = False
+            sc_ = ttk.Scale(sgrid, from_=lo, to=hi, orient="horizontal", command=from_scale)
+            sc_.grid(row=row_, column=1, sticky="we", padx=(8, 8), pady=3)
+
+            def from_var(*_a):
+                if busy["v"]:
+                    return
+                try:
+                    busy["v"] = True
+                    sc_.set(max(lo, min(hi, float(str(var.get()).replace(",", ".")))))
+                except (ValueError, tk.TclError):
+                    pass
+                finally:
+                    busy["v"] = False
+            var.trace_add("write", from_var)
+            from_var()
+            ttk.Spinbox(sgrid, from_=lo, to=hi, increment=step, width=6, textvariable=var).grid(row=row_, column=2, pady=3)
+        slider_row(self.t("cd_scale"), v_scale, 20, 300, 1)
+        slider_row(self.t("cd_pos_x"), v_x, -640, 640, 1)
+        slider_row(self.t("cd_pos_y"), v_y, -360, 360, 1)
+        prow = srow = ttk.Frame(lf)
+        prow.pack(fill="x", pady=(4, 0))
 
         def center():
             v_x.set("0")
@@ -55642,7 +55703,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.218", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.219", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -56024,8 +56085,18 @@ class App:
     def _rec_toggle(self, out):
         if getattr(out, "_rec", None) is not None:
             self._rec_stop(out)
+        elif self._rec_needs_format(out):
+            messagebox.showerror(self.t("btn_rec"), self.t("rec_need_format"), parent=self.root)
         else:
             self._rec_dialog(out)
+
+    def _rec_needs_format(self, out):
+        """Resolution AND frame rate of the output both «Original»: a recording has nothing fixed to be made at (each item
+        brings its own size / rate) - the user has to choose them first."""
+        try:
+            return not self._canvas(out) and not self._ndi_out_fps(out)
+        except Exception:
+            return False
 
     def _rec_format(self, out):
         """(width, height, fps) of a recording = what the output is set to. «Original» resolution: the output's screen
@@ -56196,6 +56267,8 @@ class App:
             return None
         if not self._ffmpeg_path() or np is None:
             return self.t("rec_no_ffmpeg")
+        if self._rec_needs_format(out):
+            return self.t("rec_need_format")
         W2, H2, fps2 = self._rec_format(out)
         try:
             rec = RecSender(out.name, lambda o=out: o.m, lambda o=out: self._ndi_canvas(o), lambda o=out: self._ndi_out_fps(o),
@@ -62122,6 +62195,28 @@ def hw_decode_guess(gpu):
     return {}
 
 
+def vt_hw_decode():
+    """macOS: asks VideoToolbox which codecs THIS Mac decodes in hardware (VTIsHardwareDecodeSupported, macOS 10.13+) -
+    {codec: True / False}, {} when it cannot be asked. (The card's name, «Intel Iris», says nothing about it.)"""
+    if sys.platform != "darwin":
+        return {}
+    try:
+        vt = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox")
+        fn = vt.VTIsHardwareDecodeSupported
+        fn.argtypes, fn.restype = [ctypes.c_uint32], ctypes.c_bool
+        try:                                             # VP9 / AV1 decoders are «supplemental» (macOS 11+): registered first
+            reg = vt.VTRegisterSupplementalVideoDecoderIfAvailable
+            reg.argtypes, reg.restype = [ctypes.c_uint32], None
+            for fcc in (b"vp09", b"av01"):
+                reg(int.from_bytes(fcc, "big"))
+        except AttributeError:
+            pass
+        return {name: bool(fn(int.from_bytes(fcc, "big")))
+                for name, fcc in (("H.264", b"avc1"), ("HEVC", b"hvc1"), ("VP9", b"vp09"), ("AV1", b"av01"))}
+    except Exception:
+        return {}
+
+
 SPLASH_OPEN = [False]
 HW_PROBE_ENC = {"H.264": ["libx264"], "HEVC": ["libx265"], "VP9": ["libvpx-vp9"], "AV1": ["libsvtav1", "libaom-av1", "librav1e"]}
 
@@ -62388,6 +62483,18 @@ class HwSplash:
                     cpu = winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
             except Exception:
                 pass
+        elif IS_MAC:                                    # (platform.processor() says «i386» on Intel Macs)
+            try:
+                cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                     timeout=5).stdout.strip() or cpu
+            except Exception:
+                pass
+        elif not cpu or cpu in ("x86_64", "aarch64"):
+            try:
+                with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as fh_:
+                    cpu = next((ln.split(":", 1)[1].strip() for ln in fh_ if ln.lower().startswith("model name")), cpu)
+            except OSError:
+                pass
         self.set("cpu", f"{cpu or '?'}  ·  {os.cpu_count() or '?'} " + self.T("núcleos lógicos", "logical cores"))
         try:
             if IS_WIN:
@@ -62448,6 +62555,11 @@ class HwSplash:
                 self._hw_probed = True
         except Exception:
             pass
+        if IS_MAC:                                      # the Mac says itself what its hardware decodes (VideoToolbox)
+            vt_ = vt_hw_decode()
+            if vt_:
+                best = vt_
+                self._hw_probed = True
         HW_DECODE.clear()
         HW_DECODE.update(best)
         self._hw_gpu_key = gpu_key

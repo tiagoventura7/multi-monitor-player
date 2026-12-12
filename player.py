@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.219)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.220)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3322,7 +3322,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.219":
+            if fh.read().strip() == "v5.38.220":
                 return
     except OSError:
         pass
@@ -3331,7 +3331,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.219")
+                fh.write("v5.38.220")
         except OSError:
             pass
         try:
@@ -3479,7 +3479,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.219")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.220")}
     except OSError:
         skipped = set()
 
@@ -3523,7 +3523,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.219\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.220\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3606,7 +3606,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.219\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.220\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3967,7 +3967,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.219 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.220 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -5318,6 +5318,299 @@ try:
 except Exception as exc:
     np = None
     NDI_IMPORT_ERRORS.append(f"numpy: {type(exc).__name__}: {exc}")
+
+
+class NdiCtypes:
+    """The part of ndi-python (NDIlib) this app uses, on the NDI runtime's own C library through ctypes. For PCs where
+    ndi-python has no package - Intel Macs (macOS 11 Big Sur and later with the NDI 5 / 6 runtime: libndi.dylib) - and as a
+    fallback anywhere ndi-python is missing. Same names, same objects, so the rest of the app does not know the difference."""
+    FRAME_TYPE_NONE, FRAME_TYPE_VIDEO, FRAME_TYPE_AUDIO, FRAME_TYPE_METADATA, FRAME_TYPE_ERROR = 0, 1, 2, 3, 4
+    FRAME_TYPE_STATUS_CHANGE = 100
+    RECV_COLOR_FORMAT_BGRX_BGRA, RECV_COLOR_FORMAT_UYVY_BGRA, RECV_COLOR_FORMAT_RGBX_RGBA = 0, 1, 2
+    RECV_COLOR_FORMAT_FASTEST, RECV_COLOR_FORMAT_BEST = 100, 101
+    RECV_BANDWIDTH_METADATA_ONLY, RECV_BANDWIDTH_AUDIO_ONLY, RECV_BANDWIDTH_LOWEST, RECV_BANDWIDTH_HIGHEST = -10, 10, 0, 100
+    FOURCC_VIDEO_TYPE_UYVY = int.from_bytes(b"UYVY", "little")
+    FOURCC_VIDEO_TYPE_BGRX = int.from_bytes(b"BGRX", "little")
+    FOURCC_VIDEO_TYPE_BGRA = int.from_bytes(b"BGRA", "little")
+    FOURCC_VIDEO_TYPE_RGBX = int.from_bytes(b"RGBX", "little")
+    FOURCC_VIDEO_TYPE_RGBA = int.from_bytes(b"RGBA", "little")
+    FRAME_FORMAT_TYPE_PROGRESSIVE = 1
+    _SYNTH_TC = 0x7FFFFFFFFFFFFFFF
+
+    @staticmethod
+    def candidates():
+        env = [os.environ.get(k) for k in ("MMP_NDI_DIR", "NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5", "NDI_RUNTIME_DIR_V4")]
+        if sys.platform == "darwin":
+            names = ["libndi.dylib", "libndi_advanced.dylib"]
+            dirs = env + ["/usr/local/lib", os.path.expanduser("~/lib"), "/Library/NDI SDK for Apple/lib/macOS", "/Library/NDI 6 SDK/lib/macOS",
+                          "/Library/NDI 5 SDK/lib/macOS", "/Library/NDI Advanced SDK for Apple/lib/macOS",
+                          "/Applications/NDI Video Monitor.app/Contents/Frameworks",
+                          "/Applications/NDI Studio Monitor.app/Contents/Frameworks", "/opt/homebrew/lib"]
+        elif sys.platform == "win32":
+            names = ["Processing.NDI.Lib.x64.dll"]
+            dirs = env + [r"C:\Program Files\NDI\NDI 6 Runtime\v6", r"C:\Program Files\NDI\NDI 5 Runtime\v5",
+                          r"C:\Program Files\NDI\NDI 6 Tools\Runtime", r"C:\Program Files\NDI\NDI 5 Tools\Runtime"]
+        else:
+            names = ["libndi.so.6", "libndi.so.5", "libndi.so"]
+            dirs = env + ["/usr/lib", "/usr/local/lib", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu"]
+        out = []
+        for d in dirs:
+            if d:
+                out += [os.path.join(d, n) for n in names]
+        return out + names                               # last: the loader's own search path
+
+    @classmethod
+    def load(cls, paths=None):
+        """An NdiCtypes on the first NDI library found, or None (the reason goes to NDI_IMPORT_ERRORS)."""
+        errs = []
+        for p in paths or cls.candidates():
+            if os.path.isabs(p) and not os.path.exists(p):
+                continue
+            try:
+                return cls(ctypes.CDLL(p), p)
+            except Exception as exc:
+                errs.append(f"{p}: {exc}"[:160])
+        NDI_IMPORT_ERRORS.append("libndi (ctypes): " + ("; ".join(errs[-2:]) or "NDI runtime library not found"))
+        return None
+
+    def __init__(self, lib, path):
+        C = ctypes
+        self.lib, self.path = lib, path
+
+        class SourceT(C.Structure):
+            _fields_ = [("p_ndi_name", C.c_char_p), ("p_url_address", C.c_char_p)]
+
+        class FindCreateT(C.Structure):
+            _fields_ = [("show_local_sources", C.c_bool), ("p_groups", C.c_char_p), ("p_extra_ips", C.c_char_p)]
+
+        class RecvCreateV3T(C.Structure):
+            _fields_ = [("source_to_connect_to", SourceT), ("color_format", C.c_int), ("bandwidth", C.c_int),
+                        ("allow_video_fields", C.c_bool), ("p_ndi_recv_name", C.c_char_p)]
+
+        class VideoFrameV2T(C.Structure):
+            _fields_ = [("xres", C.c_int), ("yres", C.c_int), ("FourCC", C.c_uint32), ("frame_rate_N", C.c_int),
+                        ("frame_rate_D", C.c_int), ("picture_aspect_ratio", C.c_float), ("frame_format_type", C.c_int),
+                        ("timecode", C.c_int64), ("p_data", C.c_void_p), ("line_stride_in_bytes", C.c_int),
+                        ("p_metadata", C.c_char_p), ("timestamp", C.c_int64)]
+
+        class AudioFrameV2T(C.Structure):
+            _fields_ = [("sample_rate", C.c_int), ("no_channels", C.c_int), ("no_samples", C.c_int), ("timecode", C.c_int64),
+                        ("p_data", C.c_void_p), ("channel_stride_in_bytes", C.c_int), ("p_metadata", C.c_char_p),
+                        ("timestamp", C.c_int64)]
+
+        class MetadataFrameT(C.Structure):
+            _fields_ = [("length", C.c_int), ("timecode", C.c_int64), ("p_data", C.c_char_p)]
+
+        class SendCreateT(C.Structure):
+            _fields_ = [("p_ndi_name", C.c_char_p), ("p_groups", C.c_char_p), ("clock_video", C.c_bool),
+                        ("clock_audio", C.c_bool)]
+        self._T = dict(src=SourceT, find=FindCreateT, recv=RecvCreateV3T, vid=VideoFrameV2T, aud=AudioFrameV2T,
+                       meta=MetadataFrameT, send=SendCreateT)
+        P, vp = C.POINTER, C.c_void_p
+
+        def fn(name, res, *args, need=True):
+            f = getattr(lib, "NDIlib_" + name, None)
+            if f is None:
+                if need:
+                    raise OSError(f"NDIlib_{name} missing")
+                return None
+            f.restype, f.argtypes = res, list(args)
+            return f
+        self._init = fn("initialize", C.c_bool)
+        self._destroy = fn("destroy", None)
+        self._version = fn("version", C.c_char_p)
+        self._find_create = fn("find_create_v2", vp, P(FindCreateT))
+        self._find_destroy = fn("find_destroy", None, vp)
+        self._find_wait = fn("find_wait_for_sources", C.c_bool, vp, C.c_uint32)
+        self._find_get = fn("find_get_current_sources", P(SourceT), vp, P(C.c_uint32))
+        self._recv_create = fn("recv_create_v3", vp, P(RecvCreateV3T))
+        self._recv_destroy = fn("recv_destroy", None, vp)
+        self._recv_connect = fn("recv_connect", None, vp, P(SourceT))
+        self._recv_capture = fn("recv_capture_v2", C.c_int, vp, P(VideoFrameV2T), P(AudioFrameV2T), P(MetadataFrameT),
+                                C.c_uint32)
+        self._free_v = fn("recv_free_video_v2", None, vp, P(VideoFrameV2T))
+        self._free_a = fn("recv_free_audio_v2", None, vp, P(AudioFrameV2T))
+        self._free_m = fn("recv_free_metadata", None, vp, P(MetadataFrameT))
+        self._send_create = fn("send_create", vp, P(SendCreateT))
+        self._send_destroy = fn("send_destroy", None, vp)
+        self._send_v = fn("send_send_video_v2", None, vp, P(VideoFrameV2T))
+        self._send_va = fn("send_send_video_async_v2", None, vp, P(VideoFrameV2T), need=False)
+        if self._send_va is None:
+            self.send_send_video_async_v2 = None         # (the app then falls back to the synchronous send)
+        outer = self
+
+        class Source:
+            def __init__(self, ndi_name="", url_address=""):
+                self.ndi_name, self.url_address = ndi_name or "", url_address or ""
+
+            def _c(self):
+                n_, u_ = self.ndi_name.encode("utf-8"), (self.url_address or "").encode("utf-8") or None
+                c = SourceT(n_, u_)
+                c._keep = (n_, u_)
+                return c
+
+        class FindCreate:
+            def __init__(self):
+                self.show_local_sources, self.groups, self.extra_ips = True, None, None
+
+        class RecvCreateV3:
+            def __init__(self):
+                self.source_to_connect_to = None
+                self.color_format = outer.RECV_COLOR_FORMAT_BGRX_BGRA
+                self.bandwidth = outer.RECV_BANDWIDTH_HIGHEST
+                self.allow_video_fields = False
+                self.ndi_recv_name = None
+
+        class SendCreate:
+            def __init__(self, ndi_name=""):
+                self.ndi_name, self.groups, self.clock_video, self.clock_audio = ndi_name, None, True, False
+
+        class VideoFrameV2:
+            def __init__(self):
+                self.data, self.FourCC = None, outer.FOURCC_VIDEO_TYPE_BGRX
+                self.frame_rate_N, self.frame_rate_D, self.picture_aspect_ratio = 30000, 1001, 0.0
+                self.xres = self.yres = 0
+                self._c = None
+
+        class Frame:                                     # a received video / audio frame (holds the SDK's struct)
+            pass
+        self.Source, self.FindCreate, self.RecvCreateV3, self.SendCreate = Source, FindCreate, RecvCreateV3, SendCreate
+        self.VideoFrameV2, self._Frame = VideoFrameV2, Frame
+
+    # -- runtime
+    def initialize(self):
+        return bool(self._init())
+
+    def destroy(self):
+        self._destroy()
+
+    def version(self):
+        v = self._version()
+        return (v or b"?").decode("utf-8", "replace") + " (ctypes)"
+
+    # -- finder
+    def find_create_v2(self, settings=None):
+        s = settings or self.FindCreate()
+        g = (s.groups or "").encode() or None
+        x = (s.extra_ips or "").encode() or None
+        c = self._T["find"](bool(s.show_local_sources), g, x)
+        return self._find_create(ctypes.byref(c)) or None
+
+    def find_destroy(self, inst):
+        self._find_destroy(inst)
+
+    def find_wait_for_sources(self, inst, timeout_ms):
+        return bool(self._find_wait(inst, int(timeout_ms)))
+
+    def find_get_current_sources(self, inst):
+        n = ctypes.c_uint32(0)
+        arr = self._find_get(inst, ctypes.byref(n))
+        out = []
+        for i in range(n.value if arr else 0):
+            s = arr[i]
+            out.append(self.Source((s.p_ndi_name or b"").decode("utf-8", "replace"),
+                                   (s.p_url_address or b"").decode("utf-8", "replace")))
+        return out
+
+    # -- receiver
+    def recv_create_v3(self, settings=None):
+        s = settings or self.RecvCreateV3()
+        src = s.source_to_connect_to._c() if s.source_to_connect_to is not None else self._T["src"](None, None)
+        name = (s.ndi_recv_name or "").encode() or None
+        c = self._T["recv"](src, int(s.color_format), int(s.bandwidth), bool(s.allow_video_fields), name)
+        return self._recv_create(ctypes.byref(c)) or None
+
+    def recv_destroy(self, inst):
+        self._recv_destroy(inst)
+
+    def recv_connect(self, inst, src):
+        c = src._c() if src is not None else None
+        self._recv_connect(inst, ctypes.byref(c) if c is not None else None)
+
+    def recv_capture_v2(self, inst, timeout_ms):
+        v, a, m = self._T["vid"](), self._T["aud"](), self._T["meta"]()
+        kind = int(self._recv_capture(inst, ctypes.byref(v), ctypes.byref(a), ctypes.byref(m), int(timeout_ms)))
+        vid = aud = meta = None
+        if kind == self.FRAME_TYPE_VIDEO:
+            vid = self._Frame()
+            vid._c = v
+            vid.xres, vid.yres, vid.FourCC = v.xres, v.yres, v.FourCC
+            vid.frame_rate_N, vid.frame_rate_D, vid.timestamp = v.frame_rate_N, v.frame_rate_D, v.timestamp
+            vid.line_stride_in_bytes = v.line_stride_in_bytes
+            bpp = 2 if v.FourCC in (self.FOURCC_VIDEO_TYPE_UYVY,) else 4
+            stride = v.line_stride_in_bytes or v.xres * bpp
+            raw = (ctypes.c_uint8 * (stride * v.yres)).from_address(v.p_data) if v.p_data else bytearray(stride * v.yres)
+            arr = np.frombuffer(raw, dtype=np.uint8).reshape(v.yres, stride)
+            vid.data = arr[:, :v.xres * bpp].reshape(v.yres, v.xres, bpp)   # (a view on the SDK's buffer, until it is freed)
+        elif kind == self.FRAME_TYPE_AUDIO:
+            aud = self._Frame()
+            aud._c = a
+            aud.sample_rate, aud.no_channels, aud.no_samples = a.sample_rate, a.no_channels, a.no_samples
+            st = (a.channel_stride_in_bytes or a.no_samples * 4) // 4
+            nch = max(1, a.no_channels)
+            if a.p_data and a.no_samples > 0:
+                raw = (ctypes.c_float * (st * nch)).from_address(a.p_data)
+                aud.data = np.frombuffer(raw, dtype=np.float32).reshape(nch, st)[:, :a.no_samples]
+            else:
+                aud.data = np.zeros((2, 0), dtype=np.float32)
+        elif kind == self.FRAME_TYPE_METADATA:
+            meta = self._Frame()
+            meta._c = m
+            meta.data = (m.p_data or b"").decode("utf-8", "replace")
+        return kind, vid, aud, meta
+
+    def recv_free_video_v2(self, inst, frame):
+        if frame is not None and getattr(frame, "_c", None) is not None:
+            frame.data = None
+            self._free_v(inst, ctypes.byref(frame._c))
+            frame._c = None
+
+    def recv_free_audio_v2(self, inst, frame):
+        if frame is not None and getattr(frame, "_c", None) is not None:
+            frame.data = None
+            self._free_a(inst, ctypes.byref(frame._c))
+            frame._c = None
+
+    def recv_free_metadata(self, inst, frame):
+        if frame is not None and getattr(frame, "_c", None) is not None:
+            self._free_m(inst, ctypes.byref(frame._c))
+            frame._c = None
+
+    # -- sender
+    def send_create(self, settings=None):
+        s = settings or self.SendCreate()
+        n_ = (s.ndi_name or "").encode("utf-8")
+        g_ = (s.groups or "").encode() or None
+        c = self._T["send"](n_, g_, bool(s.clock_video), bool(s.clock_audio))
+        return self._send_create(ctypes.byref(c)) or None
+
+    def send_destroy(self, inst):
+        self._send_destroy(inst)
+
+    def _vframe(self, video):
+        fr = np.ascontiguousarray(video.data) if not video.data.flags["C_CONTIGUOUS"] else video.data
+        video.data = fr                                  # (kept alive by the caller's video object: async sends read it later)
+        h, w = fr.shape[0], fr.shape[1]
+        c = self._T["vid"](w, h, int(video.FourCC), int(video.frame_rate_N), int(video.frame_rate_D),
+                           float(video.picture_aspect_ratio or (w / h if h else 0)), self.FRAME_FORMAT_TYPE_PROGRESSIVE,
+                           self._SYNTH_TC, fr.ctypes.data, int(fr.strides[0]), None, 0)
+        video._c = c
+        return c
+
+    def send_send_video_v2(self, inst, video):
+        self._send_v(inst, ctypes.byref(self._vframe(video)))
+
+    def send_send_video_async_v2(self, inst, video):
+        if video is None:
+            self._send_va(inst, None)                    # flush
+        else:
+            self._send_va(inst, ctypes.byref(self._vframe(video)))
+
+
+if ndi is None and np is not None and os.environ.get("MMP_NDI_CTYPES", "1") != "0":
+    ndi = NdiCtypes.load()                               # no ndi-python (Intel Macs): the NDI runtime's own library
+if ndi is not None and os.environ.get("MMP_NDI_CTYPES") == "force" and not isinstance(ndi, NdiCtypes):
+    ndi = NdiCtypes.load() or ndi                        # (tests: the ctypes path even where ndi-python exists)
 
 
 def yt_info_is_live(info):
@@ -7386,16 +7679,20 @@ def avf_input_args(cap, fps):
     if modes and not cap.get("size"):
         # a mode the camera really has (its own list): 1280x720 when it has it, else its first; the frame rate within its range.
         # Each failed try changes something: try 1 = its biggest mode, 2 = no size at all, 3 = no frame rate either
-        pick = next((m for m in modes if m["size"] == "1280x720"), modes[0]) if try_ % 4 in (0, 3) else modes[0]
+        pick = next((m for m in modes if m["size"] == "1280x720"), modes[0]) if try_ % 5 in (0, 3) else modes[0]
         want = float(fps or 30)
         f_ = want if pick["fmin"] - 1e-3 <= want <= pick["fmax"] + 1e-3 else pick["fmax"]
         a[-1] = f"{f_:.6g}"
-        if try_ % 4 == 2:
+        if try_ % 5 == 2:
             return a + ["-i", cap["device"] + ":none"], True, False
-        if try_ % 4 == 3:
+        if try_ % 5 == 3:
             a = a[:-2]
-        if try_ % 4 == 1:
+        if try_ % 5 in (1, 4):                         # (a raw 720p picture is ~1.8 MB: more than the small probe size)
+            a = [("5000000" if x == "131072" else x) for x in a]
+        if try_ % 5 == 1:
             a += ["-pixel_format", "uyvy422"]
+        if try_ % 5 == 4:
+            a += ["-pixel_format", "nv12", "-use_wallclock_as_timestamps", "1"]
         a += ["-video_size", pick["size"]]
         if cap.get("audio"):
             return a + ["-i", cap["device"] + ":" + cap["audio"]], True, True
@@ -12179,7 +12476,7 @@ class CdaSource(MFCaptureSource):
         logo = cd.get("end_logo") or ""
         logo = logo if (logo and os.path.isfile(logo)) else ""
         st["zero_text"], st["logo"] = ztext, logo
-        pos = (cd.get("end_tx", 50.0), cd.get("end_ty", 94.0), cd.get("logo_x", 50.0), cd.get("logo_y", 50.0),
+        pos = (cd.get("end_tx", 50.0), cd.get("end_ty", 50.0), cd.get("logo_x", 50.0), cd.get("logo_y", 50.0),
                cd.get("end_tsize", 100.0), cd.get("logo_size", 100.0))
         if any(abs(a - b) > 0.01 for a, b in zip(pos, (50.0, 94.0, 50.0, 50.0, 100.0, 100.0))):
             st["zero_pos"] = ((pos[0] / 100.0, pos[1] / 100.0), (pos[2] / 100.0, pos[3] / 100.0), pos[4] / 100.0, pos[5] / 100.0)
@@ -12554,9 +12851,13 @@ class CaptureSource:
         while not self._stop.is_set():
             started, was_live = time.time(), False
             tail = collections.deque(maxlen=8)
+            notes = collections.deque(maxlen=6)          # the last lines that are not progress lines (what went wrong)
             try:
                 if IS_MAC and fails:                     # another way of opening the camera at each failed try
                     self.cap = dict(self.cap, _avf_try=fails)
+                if IS_MAC and fails <= 6:
+                    cmd_ = cap_command(self.ffmpeg, self.cap, self.udp_ports)
+                    diag_log(f"capture cmd (try {fails}): " + " ".join(cmd_[1:])[:500])
                 self._proc = subprocess.Popen(cap_command(self.ffmpeg, self.cap, self.udp_ports), stdin=subprocess.DEVNULL,
                                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=0,
                                               creationflags=_NOWIN | _ABOVE_NORMAL)       # the encoder must not be starved by the players
@@ -12578,15 +12879,31 @@ class CaptureSource:
                     tail.append(line)
                     if line.startswith("frame=") or "speed=" in line:
                         self.progress = line[:140]
+                    else:
+                        notes.append(line)
                     if not was_live and (line.startswith("frame=") or line.startswith("size=") or "time=" in line):
                         was_live = True
-                        fails = 0
                         self._set("live")
+                        if not IS_MAC:
+                            fails = 0
             rc = proc.wait()
             self._proc = None
             if self._stop.is_set():
                 break
-            if was_live:                                 # device unplugged / window closed: wait and try again
+            ran = time.time() - started
+            if was_live and IS_MAC and ran < 8.0:
+                # (macOS camera: it started and stopped at once - counted as a failed try, so the next try opens it another way)
+                fails += 1
+                if fails <= 6 or fails % 20 == 0:
+                    diag_log(f"capture {self.cap.get('device') or self.cap.get('kind')}: stopped after {ran:.1f} s (try {fails}, "
+                             f"exit {rc}): " + " | ".join(notes)[:600])
+                self._set("waiting")
+                self._stop.wait(1.5)
+            elif was_live:                               # device unplugged / window closed: wait and try again
+                if IS_MAC:
+                    fails = 0
+                    diag_log(f"capture {self.cap.get('device') or self.cap.get('kind')}: ended after {ran:.0f} s (exit {rc}): "
+                             + " | ".join(notes)[-300:])
                 self._set("waiting")
                 self._stop.wait(1.5)
             else:
@@ -12595,7 +12912,7 @@ class CaptureSource:
                            tail[-1] if tail else f"ffmpeg exit {rc}")
                 if fails <= 3 or fails % 20 == 0:
                     diag_log(f"capture {self.cap.get('device') or self.cap.get('kind')}: failed (try {fails}, exit {rc}): "
-                             + " | ".join(list(tail)[-4:])[:400])
+                             + " | ".join(notes or list(tail)[-4:])[:600])
                 if fails >= 2:
                     if IS_MAC and re.search(r"ould not|annot use|not authori|denied|ermission", " ".join(tail), re.I):
                         msg = ("macOS: sem permissão para a câmara / o microfone - Preferências do Sistema › Segurança e "
@@ -17571,8 +17888,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.219"
-APP_VERSION = "Beta V0.21"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.220"
+APP_VERSION = "Beta V0.22"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -17580,7 +17897,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.219» / «...-build-v5.38.219-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.220» / «...-build-v5.38.220-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18093,7 +18410,7 @@ STR = {
         "ndi_source": "Fonte",
         "ndi_waiting": "A aguardar sinal NDI…",
         "ndi_missing_lib": "NDI indisponível. Instale: pip install ndi-python numpy",
-        "ndi_out_missing": "NDI output requer: pip install ndi-python numpy", "ndi_mac_intel": "NDI indisponível neste Mac: a biblioteca ndi-python não tem versão para Macs Intel com o Python {py} (só para Apple silicon, ou uma antiga para o Python 3.10). O numpy já está instalado.",
+        "ndi_out_missing": "NDI output requer: pip install ndi-python numpy", "ndi_mac_intel": "NDI indisponível neste Mac: a biblioteca do NDI (libndi.dylib) não foi encontrada. Instale o NDI Runtime / NDI Tools (versão 5 ou 6; num Mac Intel com Big Sur o libNDI 5.5.x serve) - a app procura em /usr/local/lib e nas pastas do NDI SDK em /Library. Depois reinicie a app. (Python {py})",
         "st_ndi_out_err": "NDI output '{name}' parou: {err}",
         "st_ndi_search": "A procurar fontes NDI…",
         "st_ndi_added": "NDI Input criado — fonte: {src}",
@@ -18630,7 +18947,7 @@ STR = {
         "ndi_source": "Source",
         "ndi_waiting": "Waiting for NDI signal…",
         "ndi_missing_lib": "NDI unavailable. Install: pip install ndi-python numpy",
-        "ndi_out_missing": "NDI output requires: pip install ndi-python numpy", "ndi_mac_intel": "NDI is not available on this Mac: the ndi-python library has no build for Intel Macs with Python {py} (only for Apple silicon, or an old one for Python 3.10). numpy is already installed.",
+        "ndi_out_missing": "NDI output requires: pip install ndi-python numpy", "ndi_mac_intel": "NDI is not available on this Mac: the NDI library (libndi.dylib) was not found. Install the NDI Runtime / NDI Tools (version 5 or 6; on an Intel Mac with Big Sur libNDI 5.5.x works) - the app looks in /usr/local/lib and in the NDI SDK folders under /Library. Then restart the app. (Python {py})",
         "st_ndi_out_err": "NDI output '{name}' stopped: {err}",
         "st_ndi_search": "Looking for NDI sources…",
         "st_ndi_added": "NDI Input created — source: {src}",
@@ -26584,7 +26901,7 @@ def cd_default():
             "ring_size": 100.0, "ring_width": 38.0, "ring_dir": "cw", "ring_fill": "auto", "ring_auto": True,
             "ring_color": "#50C878", "ring_track": "#3C3C3C",
             "theme": "classic", "tension": False, "tension_s": 10.0, "end_logo": "", "end_video": "",
-            "end_tx": 50.0, "end_ty": 94.0, "end_tsize": 100.0, "logo_x": 50.0, "logo_y": 50.0, "logo_size": 100.0,
+            "end_tx": 50.0, "end_ty": 50.0, "end_ty50": True, "end_tsize": 100.0, "logo_x": 50.0, "logo_y": 50.0, "logo_size": 100.0,
             "video_x": 50.0, "video_y": 50.0, "video_size": 100.0,
             "msgs": [{"min": 0.0, "text": "", "x": 50.0, "y": 96.0, "size": 100.0} for _ in range(3)]}
 
@@ -26665,6 +26982,9 @@ def cd_clean(raw):
     num("tension_s", 1, 600)
     for key in ("end_tx", "end_ty", "logo_x", "logo_y", "video_x", "video_y"):
         num(key, 0, 100)
+    if not raw.get("end_ty50") and abs(float(cd.get("end_ty", 50.0)) - 94.0) < 0.01:
+        cd["end_ty"] = 50.0                               # (the old default, 94 %, at the bottom: the end text is now centred)
+    cd["end_ty50"] = True
     for key in ("end_tsize", "logo_size", "video_size"):
         num(key, 5, 400)
     for key in ("end_logo", "end_video"):
@@ -26831,7 +27151,7 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
         msg = cd.get("end_text") or end_default
         if msg:
             ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
-                cd.get("end_tx", 50.0) * 12.8, cd.get("end_ty", 94.0) * 7.2, tfnt,
+                cd.get("end_tx", 50.0) * 12.8, cd.get("end_ty", 50.0) * 7.2, tfnt,
                 cd.get("text_size", 34.0) * 1.6 * cd.get("end_tsize", 100.0) / 100.0, _bgr(cd.get("text_color", "#B4B4B4")),
                 re.sub(r"[{}\\]", "", msg)))
         return "\n".join(ev)
@@ -26902,7 +27222,7 @@ def cd_ass(cd, title, now, end_default="", blink=None, wall=None, days=None, mon
     msg = (cd.get("end_text") or end_default) if zero else ""
     if msg:                                             # (its own place and size: «At the end»)
         ev.append(r"{\an5\pos(%d,%d)%s\fs%d\b1\bord0\shad0\1c&H%s&}%s" % (
-            cd.get("end_tx", 50.0) * 12.8, cd.get("end_ty", 94.0) * 7.2, tfnt, tsize * 1.6 * cd.get("end_tsize", 100.0) / 100.0,
+            cd.get("end_tx", 50.0) * 12.8, cd.get("end_ty", 50.0) * 7.2, tfnt, tsize * 1.6 * cd.get("end_tsize", 100.0) / 100.0,
             color if cd.get("zero_red", True) else tcol, re.sub(r"[{}\\]", "", msg)))
     note_m = None if zero else cd_message_at(cd, left)
     if note_m:                                          # text message: a band at its own place and size
@@ -44765,7 +45085,7 @@ class App:
             cv.create_text(cx, cy, text="00:00", fill=cd.get("counter_color", "#FFFFFF"), font=(cfont, fsz, "bold"))
             # end text / text messages: where they go (dim)
             if cd.get("end_text"):
-                cv.create_text(cd.get("end_tx", 50.0) / 100 * PW, cd.get("end_ty", 94.0) / 100 * PH, text=cd["end_text"][:30],
+                cv.create_text(cd.get("end_tx", 50.0) / 100 * PW, cd.get("end_ty", 50.0) / 100 * PH, text=cd["end_text"][:30],
                                fill=cd.get("text_color", "#B4B4B4"), font=(cd.get("text_font") or UI_FONT,
                                                                          max(5, int(7 * cd.get("end_tsize", 100.0) / 100)), "bold"))
             for m_ in cd.get("msgs") or ():
@@ -45871,8 +46191,8 @@ class App:
 
     def _ndi_missing_text(self, key):
         """Install hint + the real import/initialisation problem, so it can be diagnosed."""
-        if IS_MAC and ndi is None and platform.machine() != "arm64":
-            return self.t("ndi_mac_intel", py=sys.version.split()[0])
+        if IS_MAC and ndi is None:
+            return self.t("ndi_mac_intel", py=sys.version.split()[0]) + ("\n\n" + "\n".join(NDI_IMPORT_ERRORS[-2:]))
         extra = list(NDI_IMPORT_ERRORS)
         if ndi is not None and np is not None and NDI._ok is False:
             extra.append(self.t("ndi_init_false"))
@@ -55703,7 +56023,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.219", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.220", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -62604,8 +62924,9 @@ class HwSplash:
         except Exception as exc:
             self.set("yt", str(exc), "warn")
         try:
-            self.set("ndi", self.T("runtime instalado", "runtime installed") if NDI.available else self.T("runtime NDI não instalado", "NDI runtime not installed"),
-                     "ok" if NDI.available else "warn")
+            how = (" · " + os.path.basename(getattr(ndi, "path", "")) + " (ctypes)") if isinstance(ndi, NdiCtypes) else ""
+            self.set("ndi", (self.T("runtime instalado", "runtime installed") + how) if NDI.available
+                     else self.T("runtime NDI não instalado", "NDI runtime not installed"), "ok" if NDI.available else "warn")
         except Exception as exc:
             self.set("ndi", str(exc), "warn")
         try:

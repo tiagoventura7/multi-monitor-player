@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.215)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.216)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3311,7 +3311,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.215":
+            if fh.read().strip() == "v5.38.216":
                 return
     except OSError:
         pass
@@ -3320,7 +3320,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.215")
+                fh.write("v5.38.216")
         except OSError:
             pass
         try:
@@ -3468,7 +3468,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.215")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.216")}
     except OSError:
         skipped = set()
 
@@ -3512,7 +3512,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.215\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.216\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3595,7 +3595,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.215\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.216\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3956,7 +3956,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.215 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.216 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -17525,8 +17525,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.215"
-APP_VERSION = "Beta V0.17"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.216"
+APP_VERSION = "Beta V0.18"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -17534,7 +17534,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.215» / «...-build-v5.38.215-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.216» / «...-build-v5.38.216-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -19546,7 +19546,7 @@ def mkloop_times(it):
     return (ts[0], ts[1]) if len(ts) == 2 and ts[1] - ts[0] > 0.05 else None
 
 # ==== Triggers (automations, vMix-like): WHEN <something> is in a STATE -> do an ACTION ===============================
-TRG_WHEN = ("time", "date", "interval", "start", "item", "output", "live", "trigger")
+TRG_WHEN = ("time", "date", "interval", "start", "item", "output", "live", "trigger", "countdown")
 TRG_STATES = {
     "time": ("daily", "weekdays", "weekend", "mon", "tue", "wed", "thu", "fri", "sat", "sun"),
     "date": ("once",),
@@ -19556,14 +19556,15 @@ TRG_STATES = {
     "output": ("on", "off", "playing", "stopped", "paused", "muted", "unmuted", "rec_on", "rec_off", "stream_on", "stream_off"),
     "live": ("signal_on", "signal_off"),
     "trigger": ("fired",),
+    "countdown": ("cd_at", "cd_zero", "cd_started", "cd_paused"),
 }
 TRG_ACTIONS = ("play_item", "stop_item", "preview_item", "out_play", "out_pause", "out_stop", "out_next", "out_prev",
                "out_on", "out_off", "out_mute", "out_unmute", "out_volume", "out_seek", "rec_start", "rec_stop",
                "stream_start", "stream_stop", "ndi_on", "ndi_off", "play_all", "pause_all", "stop_all", "blackout_on",
                "blackout_off", "mv_on", "mv_off", "co_on", "co_off", "trigger_on", "trigger_off", "run", "http", "shortcut",
-               "pip_play", "pip_stop", "cd_start", "cd_pause", "cd_reset", "cd_set", "cd_add")
+               "pip_play", "pip_stop", "pip_state", "cd_start", "cd_pause", "cd_reset", "cd_set", "cd_add")
 TRG_ACT_REF = {"play_item": "item", "stop_item": "item", "preview_item": "item", "trigger_on": "trigger", "trigger_off": "trigger",
-               "shortcut": "shortcut", "pip_play": "pip", "pip_stop": "pip", "cd_start": "countdown", "cd_pause": "countdown",
+               "shortcut": "shortcut", "pip_play": "pip", "pip_stop": "pip", "pip_state": "pipstate", "cd_start": "countdown", "cd_pause": "countdown",
                "cd_reset": "countdown", "cd_set": "countdown", "cd_add": "countdown"}
 TRG_ACT_VAL = {"out_volume": "0-100", "out_seek": "s", "run": "cmd", "http": "url", "pip_play": "itemno", "cd_set": "cdtime",
                "cd_add": "cdadd"}
@@ -19605,7 +19606,7 @@ TRG_TXT = {
            "a_blackout_off": "Blackout desligado", "a_mv_on": "Ligar Multiview", "a_mv_off": "Desligar Multiview",
            "a_co_on": "Ligar Output Composto", "a_co_off": "Desligar Output Composto", "a_trigger_on": "Ativar trigger",
            "a_trigger_off": "Desativar trigger", "a_run": "Executar programa / comando", "a_http": "Pedido HTTP (URL)",
-           "a_pip_play": "PiP: reproduzir item nº", "a_pip_stop": "PiP: parar", "a_cd_start": "Countdown: iniciar", "a_cd_pause": "Countdown: pausa", "a_cd_reset": "Countdown: repor", "a_cd_set": "Countdown: definir tempo", "a_cd_add": "Countdown: somar / tirar tempo", "v_itemno": "nº do item na lista", "v_cdtime": "mm:ss ou segundos", "v_cdadd": "+1:00 / -30", "a_shortcut": "Ação de atalho", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» falhou: {e}"},
+           "a_pip_play": "PiP: reproduzir item nº", "a_pip_stop": "PiP: parar", "a_pip_state": "PiP: mudar estado", "w_countdown": "Countdown", "s_cd_at": "chega ao minuto", "s_cd_zero": "chega a zero", "s_cd_started": "começa a contar", "s_cd_paused": "em pausa", "v_cdat": "minutos (5) ou mm:ss (4:30)", "ps_full": "Fullscreen", "ps_manual": "Manual", "a_cd_start": "Countdown: iniciar", "a_cd_pause": "Countdown: pausa", "a_cd_reset": "Countdown: repor", "a_cd_set": "Countdown: definir tempo", "a_cd_add": "Countdown: somar / tirar tempo", "v_itemno": "nº do item na lista", "v_cdtime": "mm:ss ou segundos", "v_cdadd": "+1:00 / -30", "a_shortcut": "Ação de atalho", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» falhou: {e}"},
     "en": {"title": "Triggers", "hint": "Automations: WHEN something is in a STATE, do an ACTION (with an optional delay). "
            "Triggers are saved with the show; they can also be saved / loaded as a list of their own.",
            "c_on": "On", "c_name": "Name", "c_when": "When", "c_state": "State", "c_action": "Action", "c_delay": "Delay",
@@ -19638,7 +19639,7 @@ TRG_TXT = {
            "a_blackout_off": "Blackout off", "a_mv_on": "Multiview on", "a_mv_off": "Multiview off",
            "a_co_on": "Composite Output on", "a_co_off": "Composite Output off", "a_trigger_on": "Turn a trigger on",
            "a_trigger_off": "Turn a trigger off", "a_run": "Run program / command", "a_http": "HTTP request (URL)",
-           "a_pip_play": "PiP: play item no.", "a_pip_stop": "PiP: stop", "a_cd_start": "Countdown: start", "a_cd_pause": "Countdown: pause", "a_cd_reset": "Countdown: reset", "a_cd_set": "Countdown: set time", "a_cd_add": "Countdown: add / take time", "v_itemno": "item no. in the list", "v_cdtime": "mm:ss or seconds", "v_cdadd": "+1:00 / -30", "a_shortcut": "Shortcut action", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» failed: {e}"},
+           "a_pip_play": "PiP: play item no.", "a_pip_stop": "PiP: stop", "a_pip_state": "PiP: change state", "w_countdown": "Countdown", "s_cd_at": "reaches the minute", "s_cd_zero": "reaches zero", "s_cd_started": "starts counting", "s_cd_paused": "paused", "v_cdat": "minutes (5) or mm:ss (4:30)", "ps_full": "Fullscreen", "ps_manual": "Manual", "a_cd_start": "Countdown: start", "a_cd_pause": "Countdown: pause", "a_cd_reset": "Countdown: reset", "a_cd_set": "Countdown: set time", "a_cd_add": "Countdown: add / take time", "v_itemno": "item no. in the list", "v_cdtime": "mm:ss or seconds", "v_cdadd": "+1:00 / -30", "a_shortcut": "Shortcut action", "fired": "Trigger «{n}»: {a}", "err": "Trigger «{n}» failed: {e}"},
 }
 
 
@@ -23863,7 +23864,7 @@ def hw_enc_args(codec, kbps, fps, lowlat=False, name=None, preset="balanced"):
     return None
 
 
-def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path):
+def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path, pix="bgr0"):
     """ONE ffmpeg for the whole recording: PCM audio on a local TCP socket (opened first: the encoder waits for it) + raw pictures
     (bgr0, the output's resolution, a steady fps) on stdin, both fed in real time by the app -> one continuous file (Matroska while
     recording: safe if anything crashes; remuxed to the chosen container at the end)."""
@@ -23873,8 +23874,12 @@ def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path):
            "-i", f"tcp://127.0.0.1:{audio_port}?listen=1&listen_timeout=20000"]
     if vc:
         w, h = size
-        cmd += ["-f", "rawvideo", "-pix_fmt", "bgr0", "-s", f"{w}x{h}", "-framerate", f"{fps:g}"] + ff_tqs(ff, 64) + [
-                "-i", "pipe:0", "-map", "1:v:0"]
+        # the pictures carry the moment they arrive (wall clock) and the file is made constant-rate from that: when the pipe or
+        # the encoder cannot take every picture (starting up, a busy machine) the video still keeps the real time - a picture is
+        # repeated, never «slow, then fast». (They were numbered 0, 1, 2… at the frame rate: a late encoder put the whole video
+        # behind and it then ran fast to the end.)
+        cmd += ["-f", "rawvideo", "-pix_fmt", pix, "-s", f"{w}x{h}", "-framerate", f"{fps:g}", "-use_wallclock_as_timestamps", "1"] + \
+            ff_tqs(ff, 8) + ["-i", "pipe:0", "-map", "1:v:0", "-fps_mode", "cfr", "-r", f"{fps:g}"]
         fam = st.get("enc", "auto")
         preset = st.get("preset", "balanced")
         hwa = None
@@ -23907,10 +23912,15 @@ def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path):
     return cmd + ["-f", "matroska", out_path]
 
 
-def rec_final_cmd(ff, st, tmp_path, final_path):
-    """Matroska of the recording -> the chosen container, without re-encoding."""
+def rec_final_cmd(ff, st, tmp_path, final_path, voff=0.0):
+    """Matroska of the recording -> the chosen container, without re-encoding. voff = seconds the video is put back (the
+    encoder read its first picture that late after the sound started)."""
     _lab, cont, vc, _ac = REC_FORMATS[st["fmt"]]
-    cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", tmp_path, "-map", "0", "-c", "copy"]
+    if voff and vc:
+        cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", tmp_path, "-itsoffset", f"{voff:.3f}", "-i", tmp_path,
+               "-map", "1:v:0", "-map", "0:a:0", "-c", "copy"]
+    else:
+        cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", tmp_path, "-map", "0", "-c", "copy"]
     if cont in ("mp4", "mov"):
         cmd += ["-movflags", "+faststart"]
         if vc == "h265":
@@ -24082,6 +24092,7 @@ class RecSender(NdiSender):
         self.final = os.path.join(self.st["dir"], f"{safe}_{stamp}.{REC_FORMATS[self.st['fmt']][1]}")
         self.tmp = os.path.join(self.st["dir"], f".{safe}_{stamp}.recording.mkv")
         self.enc, self.t0, self.frames, self.err, self.state = None, None, 0, "", "rec"
+        self.t_v1 = None
         self._fit_cache = {}
 
     def _fps(self):
@@ -24127,7 +24138,13 @@ class RecSender(NdiSender):
             srv.bind(("127.0.0.1", 0))
             port = srv.getsockname()[1]
             srv.close()
-            cmd = rec_encoder_cmd(self.ff, self.st, self.rec_size, self.rec_fps, port, self.tmp)
+            try:
+                import cv2 as _cv2                              # (pictures sent as YUV 4:2:0: 2.7 x less through the pipe than BGR0)
+                self._yuv = _cv2
+            except ImportError:
+                self._yuv = None
+            cmd = rec_encoder_cmd(self.ff, self.st, self.rec_size, self.rec_fps, port, self.tmp,
+                                  pix="yuv420p" if self._yuv is not None else "bgr0")
             self.enc = subprocess.Popen(cmd, stdin=subprocess.PIPE if vc else subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             errs = collections.deque(maxlen=6)
@@ -24182,8 +24199,19 @@ class RecSender(NdiSender):
                 elif cur is None or (not cur[1] and self._slot is None):
                     cur = self._grab_black()
                 self.sending = bool(cur[1])
-                self.enc.stdin.write(self._fit(cur[0]).data)     # a steady stream: new picture, or the last one again
+                pic = self._fit(cur[0])
+                if self._yuv is not None:
+                    pic = self._yuv.cvtColor(pic, self._yuv.COLOR_BGRA2YUV_I420)
+                self.enc.stdin.write(pic.data)                    # a steady stream: new picture, or the last one again
+                if self.t_v1 is None:
+                    # the encoder starts reading its pictures only once it is ready (a second or more with NVENC): the pictures'
+                    # clock starts there, the sound's at t0 -> the video is put back by that much when the file is finished
+                    self.enc.stdin.flush()
+                    self.t_v1 = time.perf_counter()
                 self.frames += 1
+                late = time.perf_counter() - (self.t0 + self.frames * period)
+                if late > period:                                 # behind: the missed slots are skipped (the encoder repeats
+                    self.frames += int(late / period)             # the picture from the wall-clock times), never written late
         except Exception as exc:
             self.err = str(exc)[:200]
             diag_log(f"record {self.name}: {exc}")
@@ -24223,7 +24251,11 @@ class RecSender(NdiSender):
         if not os.path.isfile(self.tmp) or os.path.getsize(self.tmp) < 1024:
             self.state, self.err = "error", self.err or " | ".join(getattr(self, "_errs", [])) or "nothing was recorded"
             return None
-        if REC_FORMATS[self.st["fmt"]][1] == "mkv":
+        voff = (self.t_v1 - self.t0) if (self.t_v1 is not None and self.t0 is not None) else 0.0
+        voff = voff if 0.02 < voff < 30 else 0.0
+        if voff:
+            diag_log(f"record {self.name}: the encoder read its first picture {voff:.2f} s after the start - video put back by that")
+        if REC_FORMATS[self.st["fmt"]][1] == "mkv" and not voff:
             try:
                 os.replace(self.tmp, self.final)
                 self.state = "done"
@@ -24231,7 +24263,7 @@ class RecSender(NdiSender):
             except OSError as exc:
                 self.state, self.err = "error", str(exc)
                 return None
-        r = subprocess.run(rec_final_cmd(self.ff, self.st, self.tmp, self.final), capture_output=True, text=True,
+        r = subprocess.run(rec_final_cmd(self.ff, self.st, self.tmp, self.final, voff), capture_output=True, text=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode == 0 and os.path.isfile(self.final):
             try:
@@ -29167,6 +29199,26 @@ class App:
             return {"on": self._trg_out_on(o), "off": not self._trg_out_on(o), "playing": playing, "paused": paused,
                     "stopped": not playing and not paused, "muted": muted, "unmuted": not muted, "rec_on": rec, "rec_off": not rec,
                     "stream_on": stream, "stream_off": not stream}.get(st, False)
+        if w == "countdown":
+            it = self._trg_item(tr["ref"])
+            cd = (it or {}).get("cd") if it is not None and it.get("is_countdown") else None
+            if not cd:
+                return False
+            left, done = cd_value(cd, time.monotonic())
+            if st == "cd_zero":
+                return bool(done)
+            if st == "cd_started":
+                return bool(cd.get("running"))
+            if st == "cd_paused":
+                return not cd.get("running") and not done and cd_elapsed(cd, time.monotonic()) > 0
+            try:                                        # «reaches the minute»: 5 = 5:00, or mm:ss / h:mm:ss
+                v = str(tr["value"]).strip()
+                at = self._trg_secs(v) if ":" in v else float(v.replace(",", ".")) * 60.0
+            except ValueError:
+                return False
+            if cd.get("mode") == "up":
+                return left >= at
+            return 0 < left <= at + 1e-6 or (done and at <= 0)
         if w == "live":
             it = self._trg_item(tr["ref"])
             ls = self._rtmp.get(it["id"]) if it is not None else None
@@ -29264,8 +29316,19 @@ class App:
                 cdi = self._trg_item(ref)
                 if cdi is None or not cdi.get("is_countdown"):
                     raise ValueError("countdown?")
+            if TRG_ACT_REF.get(a) == "pipstate":
+                m_ = re.fullmatch(r"(\d+):p([1-4]):(full|manual)", str(ref or ""))
+                o = self._trg_out(ref) if m_ else None
+                if o is None:
+                    raise ValueError("PiP?")
+                pn = int(m_.group(2))
             deck = (getattr(o, "pip_decks", None) or {}).get(pn) if (o is not None and pn) else None
-            if a == "pip_play":
+            if a == "pip_state":
+                c_ = self._pip_cfg(o)[pn - 1]                   # Fullscreen <-> Manual (its own place and size)
+                c_["mode"] = m_.group(3)
+                if getattr(o, "comp", None) is not None and pn in (getattr(o, "pip_decks", None) or {}):
+                    o.comp.pip_rect(pn, pip_rect(c_), alpha=float(c_.get("opacity", 1.0)), xf=pip_xf(c_))
+            elif a == "pip_play":
                 k = int(float(val.strip() or 0)) - 1
                 if not (0 <= k < len(self.items)) or self.items[k].get("is_group"):
                     raise ValueError("item nº?")
@@ -29402,6 +29465,9 @@ class App:
             for o in self.outs:                                  # each output's PiP layers too
                 res += [(f"{o.num}:p{n}", f"{o.name} · PiP {n}") for n in range(1, 5)]
             return res
+        if kind == "pipstate":
+            return [(f"{o.num}:p{n}:{m}", f"{o.name} · PiP {n} · {self._tg('ps_' + m)}") for o in self.outs for n in range(1, 5)
+                    for m in ("full", "manual")]
         if kind == "countdown":
             res = []
             for k, it in enumerate(self.items):
@@ -29425,13 +29491,15 @@ class App:
             what = self._trg_ref_label(w, tr["ref"])
         elif w in ("item", "live", "trigger"):
             what = self._tg("w_" + w) + " " + self._trg_ref_label(w, tr["ref"])
+        elif w == "countdown":
+            what = self._tg("w_" + w) + " " + self._trg_ref_label("countdown", tr["ref"])
         else:
             what = self._tg("w_" + w) + (f" {tr['value']}" if tr["value"] and w != "start" else "")
         return what
 
     def _trg_state_txt(self, tr):
         st = self._tg("s_" + tr["state"])
-        if tr["when"] == "item" and tr["state"] in ("marker", "remaining") and tr["value"]:
+        if ((tr["when"] == "item" and tr["state"] in ("marker", "remaining")) or tr["state"] == "cd_at") and tr["value"]:
             st += f" {tr['value']}"
         return st
 
@@ -29560,7 +29628,7 @@ class App:
         def fill_combos(t):
             when = t["when"]
             cb_state.configure(values=[self._tg("s_" + s) for s in TRG_STATES[when]])
-            kind = when if when in ("item", "output", "live", "trigger") else None
+            kind = when if when in ("item", "output", "live", "trigger", "countdown") else None
             refs["ref"] = self._trg_ref_options(kind) if kind else []
             if kind == "trigger":
                 refs["ref"] = [r for r in refs["ref"] if r[0] != str(t["id"])]
@@ -29568,8 +29636,9 @@ class App:
             ak = TRG_ACT_REF.get(t["action"])
             refs["aref"] = self._trg_ref_options(ak) if ak else []
             cb_aref.configure(values=[lab for _v, lab in refs["aref"]], state="readonly" if ak else "disabled")
-            needs_val = when in ("time", "date", "interval") or (when == "item" and t["state"] in ("marker", "remaining"))
-            hint = {"time": "v_time", "date": "v_date", "interval": "v_interval"}.get(when) or \
+            needs_val = when in ("time", "date", "interval") or (when == "item" and t["state"] in ("marker", "remaining")) \
+                or (when == "countdown" and t["state"] == "cd_at")
+            hint = {"time": "v_time", "date": "v_date", "interval": "v_interval", "countdown": "v_cdat"}.get(when) or \
                 ("v_" + t["state"] if when == "item" else "")
             lb_val.configure(text=self._tg("value") + (f" ({self._tg(hint)})" if hint and needs_val else ""))
             e_val.configure(state="normal" if needs_val else "disabled")
@@ -54876,7 +54945,15 @@ class App:
                 return
         if show_dur is not None:
             pos, dur = show_pos, show_dur                      # the progress bar and the times show the slideshow's own length
-        if live_in and self._n % UI_EVERY == 0 and self._spweb_src(item) is not None:
+        if item is not None and item.get("is_countdown") and self._n % UI_EVERY == 0:
+            if getattr(out, "_live_ui", None) != ("cd", item["id"]):  # a countdown: no times / bar under the monitor (its own
+                out._live_ui = ("cd", item["id"])                  # clock is the picture)
+                if out.timeline:
+                    out.timeline.set(dur=1, pos=0.0, t_in=0.0, t_out=None)
+                cfg_if(out.time_lbl, text="")
+                cfg_if(out.rem_lbl, text="", style="Rem.TLabel")
+            cfg_if(out.play_btn, text="▶" if paused else "⏸")
+        elif live_in and self._n % UI_EVERY == 0 and self._spweb_src(item) is not None:
             src = self._spweb_src(item)                         # Spotify Browser: the track's name and times come from the web player
             tr = src.track
             p_s, d_s = spweb_secs(tr["pos"]), spweb_secs(tr["dur"])
@@ -55541,7 +55618,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.215", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.216", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

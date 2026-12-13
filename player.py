@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.221)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.222)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3386,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.221":
+            if fh.read().strip() == "v5.38.222":
                 return
     except OSError:
         pass
@@ -3395,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.221")
+                fh.write("v5.38.222")
         except OSError:
             pass
         try:
@@ -3543,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.221")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.222")}
     except OSError:
         skipped = set()
 
@@ -3587,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.221\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.222\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3670,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.221\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.222\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4031,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.221 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.222 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -5655,6 +5655,8 @@ class NdiCtypes:
         fr = np.ascontiguousarray(video.data) if not video.data.flags["C_CONTIGUOUS"] else video.data
         video.data = fr                                  # (kept alive by the caller's video object: async sends read it later)
         h, w = fr.shape[0], fr.shape[1]
+        if int(getattr(video, "xres", 0) or 0) > 0 and int(getattr(video, "yres", 0) or 0) > 0:
+            w, h = int(video.xres), int(video.yres)       # (P216: two planes in one buffer - the picture is half its rows)
         c = self._T["vid"](w, h, int(video.FourCC), int(video.frame_rate_N), int(video.frame_rate_D),
                            float(video.picture_aspect_ratio or (w / h if h else 0)), self.FRAME_FORMAT_TYPE_PROGRESSIVE,
                            self._SYNTH_TC, fr.ctypes.data, int(fr.strides[0]), None, 0)
@@ -6984,7 +6986,12 @@ class NdiSender:
                 except Exception:
                     pass
             settings = ndi.SendCreate()
-            settings.ndi_name = self.name
+            settings.ndi_name = getattr(self, "src_name", "") or self.name
+            if getattr(self, "groups", ""):
+                try:
+                    settings.groups = self.groups                # NDI groups: only receivers in these groups see the source
+                except Exception:
+                    pass
             settings.clock_video = True                          # the NDI SDK paces the frames at the exact frame rate
             sender = ndi.send_create(settings)
             if not sender:
@@ -17952,8 +17959,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.221"
-APP_VERSION = "Beta V0.23"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.222"
+APP_VERSION = "Beta V0.24"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -17961,7 +17968,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.221» / «...-build-v5.38.221-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.222» / «...-build-v5.38.222-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18401,7 +18408,7 @@ STR = {
         "st_rtmp_added": "RTMP Input criado — endereço: {addr}  ·  chave: {rk}",
         "st_rtmp_locked": "A chave não pode ser alterada enquanto o input está a receber sinal.",
         "btn_ndi": "NDI Input",
-        "btn_ndi_out": "Saída NDI",
+        "btn_ndi_out": "Saída NDI", "btn_ndi_opts": "⇉ Saída NDI…", "ndi_opts_tip": "Opções da saída NDI: nome da fonte, grupos, formato (High Bandwidth / HX3), cor e qualidade", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: envia também este output na rede em SMPTE ST 2110 (vídeo 4:2:2 10-bit não comprimido + áudio L24). Clique direito: opções ST 2110", "st_need_format": "Para enviar em 10 bits ST 2110, escolhe primeiro a Resolução e a Taxa de frames do output (não podem estar em «Original»): o ST 2110 envia um tamanho e um ritmo fixos.", "st_off_fmt": "{name}: ST 2110 desligado (a resolução ou a taxa de frames passou a «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Envia este output em SMPTE ST 2110: vídeo ST 2110-20 (YCbCr 4:2:2 10-bit, não comprimido, BT.709) e áudio ST 2110-30 (L24 48 kHz estéreo), por RTP multicast. Os recetores abrem o ficheiro SDP. Sem relógio PTP: os streams seguem o relógio deste computador.", "st_dlg_ip": "Destino (IP multicast)", "st_dlg_port": "Porta do vídeo", "st_dlg_aport": "Porta do áudio", "st_dlg_ttl": "TTL", "st_dlg_iface": "IP da placa de rede (vazio = automático)", "st_dlg_audio": "Enviar também o áudio (ST 2110-30)", "st_dlg_start": "Iniciar", "st_dlg_rate": "{w}x{h} a {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ mais do que uma rede de 1 Gbit/s aguenta: use 10 GbE ou uma resolução menor", "st_on": "{name}: a enviar ST 2110 para {ip}:{port}", "st_off": "{name}: ST 2110 desligado", "st_err": "{name}: o envio ST 2110 parou - {err}", "ndi_dlg_title": "Saída NDI - {name}", "ndi_dlg_on": "Enviar este output por NDI", "ndi_dlg_name": "Nome da fonte", "ndi_dlg_seen_as": "Visto na rede como: {full}", "ndi_dlg_groups": "Grupos NDI", "ndi_dlg_groups_hint": "Separados por vírgulas; vazio = público (todos os recetores veem a fonte)", "ndi_dlg_fmt": "Formato", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s em 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "O envio em HX3 só é possível com o NDI Advanced SDK (licença comercial da NDI). Com o runtime NDI normal a app envia em High Bandwidth; os recetores recebem HX3 de outras fontes sem problema.", "ndi_dlg_color": "Cor", "ndi_col_auto": "Automática: UYVY 4:2:2 quando possível (mais leve)", "ndi_col_bgra": "BGRA sempre (4:4:4, mais CPU)", "ndi_quality_hint": "(também para a janela e o monitor)", "ndi_dlg_off": "Desligada.", "ndi_dlg_now": "A enviar «{name}»: {w}x{h} a {fps} fps, {what} · origem {mode} · {lib}", "ndi_dlg_img": "imagem", "ndi_dlg_black": "preto (nada a reproduzir)",
         "tip_collapse": "Recolher / expandir", "tip_transform": "Output Transform: rodar, escalar, espelhar e cortar a imagem deste output", "tip_remove_out": "Remover output", "tip_big_mon": "Monitor grande", "rec_chk_tip": "Marcado: começa já a gravar (com as últimas definições, sem janela); desmarcado: pára a gravação", "tip_prev": "Anterior", "tip_play": "Play / pausa", "tip_stop": "Parar", "tip_next": "Seguinte", "tip_to_in": "Ir para o ponto IN", "tip_to_out": "Ir para o ponto OUT", "tip_frame_back": "Frame anterior", "tip_frame_fwd": "Frame seguinte", "tip_info": "Ajuda e atalhos", "tip_lang": "Idioma", "tip_status_on": "No ar", "ndi_quality": "Qualidade NDI", "btn_lock_kb": "🔒 Bloquear teclado", "btn_lock_kb_on": "🔓 Teclado bloqueado",
         "quality_label": "Qualidade", "big_title": "Janela maior", "btn_multiview": "Multiview", "btn_composite": "Output Composto", "btn_sync": "Sync", "sy_title": "Sincronização Main / Backup", "sy_role": "Este computador é:", "sy_host": "IP do Main (só no Backup):", "sy_port": "Porta:", "sy_key": "Chave (igual nos dois):", "sy_fail": "Backup assume após (s):", "sy_start": "Iniciar", "sy_stop": "Parar", "sy_promote": "Promover a Main", "sy_hint": "Os dois computadores têm de estar na mesma rede e ter a mesma chave. Abre as portas TCP da porta escolhida e da seguinte na firewall do Main. A ligação não é cifrada (uso em rede local). No Backup, as ações feitas à mão na reprodução são desfeitas pelo Main; os ecrãs, os dispositivos de áudio e o Multiview/Composto ficam os do próprio Backup.", "sy_st_main": "Main ativo na porta {port}. Backups ligados: {n}", "sy_st_denied": "O Main recusou a ligação: chave errada", "sy_st_conn": "Ligado ao Main {host}", "sy_st_wait": "A ligar ao Main {host}… {err}", "sy_st_applied": "Último show recebido às {t} (vezes: {n})", "sy_st_files": "A copiar ficheiros do Main: {done} / {total} MB ({left} em falta)", "ndi_preview": "Pré-visualização", "ndi_preview_pick": "Clica numa fonte da lista para a ver aqui", "ndi_preview_wait": "A ligar à fonte NDI…", "ndi_preview_err": "Não foi possível receber esta fonte", "ndi_ctx_inputs": "NDI Inputs", "ndi_ctx_none": "(sem fontes NDI na rede)", "ndi_ctx_refresh": "Procurar de novo", "ndi_ctx_window": "Janela de importação…", "sy_st_off": "Sincronização desligada", "sy_st_bk_files": "O Backup está a copiar ficheiros: {done} / {total} MB", "sy_st_sent": "Show enviado (versão {n}, {f} ficheiros)", "sy_st_promoted": "Este computador assumiu como Main", "sy_err_listen": "Sync: não foi possível abrir a porta: {err}", "sy_err_host": "Sync: indica o IP do Main", "sy_promoted": "Backup promovido a Main", "sy_promoted_msg": "O Main deixou de responder. Este computador assumiu como Main e continua a reprodução do ponto em que estava.",  "ar_devices": "Dispositivos de áudio (por sistema)", "ar_pa_missing": "Routing PortAudio: dispositivo ou sounddevice/ffmpeg indisponível (o mpv toca normalmente)", "ar_pa_failed": "Routing PortAudio falhou: {err}", "ar_pa_live": "Motor PortAudio ativo: {n} canais a {r} Hz, latência do dispositivo ~{ms} ms", "ar_pa_idle": "Motor PortAudio: carrega em Aplicar para abrir o dispositivo", "ar_asio_nosd": "precisa de «pip install sounddevice»", "ar_asio_nodrv": "nenhum driver ASIO instalado", "ar_asio_reg": "drivers no Windows: {names} — o PortAudio não os lista (abre o programa do dispositivo, ex. Dante Virtual Soundcard, e carrega em Atualizar lista)",  "ar_src_ch": "Canais da fonte:", "ar_dst_ch": "Canais do dispositivo:", "ar_rate": "Frequência:", "ar_bits": "Bits:", "ar_auto": "Auto (dispositivo)", "ar_corner": "Dispositivo ↓  /  Fonte →", "ar_ch": "Canal", "ar_default_dev": "Dispositivo por defeito do sistema", "ar_current": "Dispositivo: {dev}", "ar_live": "A tocar: o dispositivo abriu com {n} canais a {r} Hz", "ar_idle": "(o output não está a tocar: o dispositivo ainda não foi aberto)", "ar_na": "indisponível neste libmpv", "ar_identity": "1:1", "ar_spread": "Repetir", "ar_mono_all": "Mono → todos", "ar_clear": "Limpar", "ar_refresh": "Atualizar lista", "ar_hint": "Clica numa célula para ligar um canal da fonte (coluna) a um canal do dispositivo (linha); vários canais no mesmo destino são misturados. A saída NDI não é afetada.",  "co_title": "Output Composto", "co_res": "Resolução", "co_apply": "Aplicar", "split_none": "Sem Split (output normal)", "split_of": "Split {n}", "split_suffix": "Split", "st_split_on": "{name}: Split de {src} ativo (indisponível para inputs)", "st_split_off": "{name}: Split desligado", "st_split_blocked": "{name} tem um Split ativo: está indisponível para inputs", "st_split_win_only": "Split Output só funciona no Windows", "btn_rtmp_out": "Live Stream", "rt_title": "Live Stream — {name}", "rt_server": "Servidor:", "rt_url": "URL do servidor:", "rt_key": "Chave da stream:", "rt_show_key": "Mostrar", "rt_res": "Resolução:", "rt_fps": "Frames/s:", "rt_vbr": "Bitrate vídeo (kbit/s):", "rt_gop": "Keyframe (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Perfil:", "rt_cbr": "Bitrate constante (CBR)", "rt_zerolat": "Baixa latência (zerolatency)", "rt_adev": "Fonte de áudio:", "rt_abr": "Bitrate áudio (kbit/s):", "rt_asr": "Taxa de amostragem (Hz):", "rt_silence": "(sem áudio: silêncio)", "btn_vcam": "MMP - Virtual Camera",
         "btn_vcall": "Video-call (sala de espera)…", "vc_title": "Video-Call", "vc_link": "Link da sala:",
@@ -18938,7 +18945,7 @@ STR = {
         "st_rtmp_added": "RTMP Input created — address: {addr}  ·  key: {rk}",
         "st_rtmp_locked": "The key cannot be changed while the input is receiving signal.",
         "btn_ndi": "NDI Input",
-        "btn_ndi_out": "NDI output",
+        "btn_ndi_out": "NDI output", "btn_ndi_opts": "⇉ NDI output…", "ndi_opts_tip": "NDI output options: source name, groups, format (High Bandwidth / HX3), colour and quality", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: also sends this output on the network as SMPTE ST 2110 (uncompressed 4:2:2 10-bit video + L24 audio). Right-click: ST 2110 options", "st_need_format": "To send 10 bits ST 2110, first choose the output's Resolution and Frame rate (they can't be «Original»): ST 2110 sends a fixed size and rate.", "st_off_fmt": "{name}: ST 2110 switched off (resolution or frame rate became «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Sends this output as SMPTE ST 2110: ST 2110-20 video (YCbCr 4:2:2 10-bit, uncompressed, BT.709) and ST 2110-30 audio (L24 48 kHz stereo), over RTP multicast. Receivers open the SDP file. No PTP clock: the streams follow this computer's clock.", "st_dlg_ip": "Destination (multicast IP)", "st_dlg_port": "Video port", "st_dlg_aport": "Audio port", "st_dlg_ttl": "TTL", "st_dlg_iface": "Network card IP (empty = automatic)", "st_dlg_audio": "Also send the audio (ST 2110-30)", "st_dlg_start": "Start", "st_dlg_rate": "{w}x{h} at {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ more than a 1 Gbit/s network carries: use 10 GbE or a smaller resolution", "st_on": "{name}: sending ST 2110 to {ip}:{port}", "st_off": "{name}: ST 2110 off", "st_err": "{name}: ST 2110 sending stopped - {err}", "ndi_dlg_title": "NDI output - {name}", "ndi_dlg_on": "Send this output over NDI", "ndi_dlg_name": "Source name", "ndi_dlg_seen_as": "Seen on the network as: {full}", "ndi_dlg_groups": "NDI groups", "ndi_dlg_groups_hint": "Comma separated; empty = public (every receiver sees the source)", "ndi_dlg_fmt": "Format", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s at 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "Sending HX3 needs the NDI Advanced SDK (a commercial NDI licence). With the normal NDI runtime the app sends High Bandwidth; receiving HX3 from other sources works fine.", "ndi_dlg_color": "Colour", "ndi_col_auto": "Automatic: UYVY 4:2:2 when possible (lighter)", "ndi_col_bgra": "Always BGRA (4:4:4, more CPU)", "ndi_quality_hint": "(also for the window and the monitor)", "ndi_dlg_off": "Off.", "ndi_dlg_now": "Sending «{name}»: {w}x{h} at {fps} fps, {what} · source {mode} · {lib}", "ndi_dlg_img": "picture", "ndi_dlg_black": "black (nothing playing)",
         "tip_collapse": "Collapse / expand", "tip_transform": "Output Transform: rotate, scale, mirror and cut this output's picture", "tip_remove_out": "Remove output", "tip_big_mon": "Big monitor", "rec_chk_tip": "Ticked: starts recording at once (with the last settings, no dialog); unticked: stops the recording", "tip_prev": "Previous", "tip_play": "Play / pause", "tip_stop": "Stop", "tip_next": "Next", "tip_to_in": "Go to the IN point", "tip_to_out": "Go to the OUT point", "tip_frame_back": "Previous frame", "tip_frame_fwd": "Next frame", "tip_info": "Help and shortcuts", "tip_lang": "Language", "tip_status_on": "On air", "ndi_quality": "NDI quality", "btn_lock_kb": "🔒 Lock keyboard", "btn_lock_kb_on": "🔓 Keyboard locked",
         "quality_label": "Quality", "big_title": "Bigger window", "btn_multiview": "Multiview", "btn_composite": "Composite Output", "btn_sync": "Sync", "sy_title": "Main / Backup synchronisation", "sy_role": "This computer is:", "sy_host": "Main IP (Backup only):", "sy_port": "Port:", "sy_key": "Key (same on both):", "sy_fail": "Backup takes over after (s):", "sy_start": "Start", "sy_stop": "Stop", "sy_promote": "Promote to Main", "sy_hint": "Both computers must be on the same network and use the same key. Allow the chosen TCP port and the next one in the Main's firewall. The link is not encrypted (local network use). On the Backup, playback actions made by hand are undone by the Main; its screens, audio devices and Multiview / Composite stay the Backup's own.", "sy_st_main": "Main active on port {port}. Backups connected: {n}", "sy_st_denied": "The Main refused the connection: wrong key", "sy_st_conn": "Connected to Main {host}", "sy_st_wait": "Connecting to Main {host}… {err}", "sy_st_applied": "Last show received at {t} (times: {n})", "sy_st_files": "Copying files from the Main: {done} / {total} MB ({left} left)", "ndi_preview": "Preview", "ndi_preview_pick": "Click a source in the list to see it here", "ndi_preview_wait": "Connecting to the NDI source…", "ndi_preview_err": "This source could not be received", "ndi_ctx_inputs": "NDI Inputs", "ndi_ctx_none": "(no NDI sources on the network)", "ndi_ctx_refresh": "Search again", "ndi_ctx_window": "Import window…", "sy_st_off": "Synchronisation is off", "sy_st_bk_files": "The Backup is copying files: {done} / {total} MB", "sy_st_sent": "Show sent (version {n}, {f} files)", "sy_st_promoted": "This computer took over as Main", "sy_err_listen": "Sync: could not open the port: {err}", "sy_err_host": "Sync: enter the Main's IP", "sy_promoted": "Backup promoted to Main", "sy_promoted_msg": "The Main stopped answering. This computer took over as Main and keeps playing from where it was.",  "ar_devices": "Audio devices (by system)", "ar_pa_missing": "PortAudio routing: device or sounddevice/ffmpeg unavailable (mpv plays normally)", "ar_pa_failed": "PortAudio routing failed: {err}", "ar_pa_live": "PortAudio engine on: {n} channels at {r} Hz, device latency ~{ms} ms", "ar_pa_idle": "PortAudio engine: press Apply to open the device", "ar_asio_nosd": "needs «pip install sounddevice»", "ar_asio_nodrv": "no ASIO driver installed", "ar_asio_reg": "drivers in Windows: {names} — PortAudio does not list them (start the device program, e.g. Dante Virtual Soundcard, then press Refresh list)",  "ar_src_ch": "Source channels:", "ar_dst_ch": "Device channels:", "ar_rate": "Sample rate:", "ar_bits": "Bit depth:", "ar_auto": "Auto (device)", "ar_corner": "Device ↓  /  Source →", "ar_ch": "Channel", "ar_default_dev": "System default device", "ar_current": "Device: {dev}", "ar_live": "Playing: the device opened with {n} channels at {r} Hz", "ar_idle": "(the output is not playing: the device has not been opened yet)", "ar_na": "not available in this libmpv", "ar_identity": "1:1", "ar_spread": "Repeat", "ar_mono_all": "Mono → all", "ar_clear": "Clear", "ar_refresh": "Refresh list", "ar_hint": "Click a cell to connect a source channel (column) to a device channel (row); several channels into one destination are mixed. NDI output is not affected.",  "co_title": "Composite Output", "co_res": "Resolution", "co_apply": "Apply", "split_none": "No Split (normal output)", "split_of": "Split {n}", "split_suffix": "Split", "st_split_on": "{name}: Split of {src} on (unavailable for inputs)", "st_split_off": "{name}: Split off", "st_split_blocked": "{name} has an active Split: unavailable for inputs", "st_split_win_only": "Split Output only works on Windows", "btn_rtmp_out": "Live Stream", "rt_title": "Live Stream — {name}", "rt_server": "Server:", "rt_url": "Server URL:", "rt_key": "Stream key:", "rt_show_key": "Show", "rt_res": "Resolution:", "rt_fps": "Frames/s:", "rt_vbr": "Video bitrate (kbit/s):", "rt_gop": "Keyframe (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Profile:", "rt_cbr": "Constant bitrate (CBR)", "rt_zerolat": "Low latency (zerolatency)", "rt_adev": "Audio source:", "rt_abr": "Audio bitrate (kbit/s):", "rt_asr": "Sample rate (Hz):", "rt_silence": "(no audio: silence)", "btn_vcam": "MMP - Virtual Camera",
         "btn_vcall": "Video-call (waiting room)…", "vc_title": "Video-Call", "vc_link": "Room link:",
@@ -24337,6 +24344,88 @@ def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path, pix="bgr0"):
     return cmd + ["-f", "matroska", out_path]
 
 
+def ndi_cfg_clean(raw):
+    """NDI output options of an output: source name (empty = the output's), groups, format (hb = High Bandwidth / hx3), colour
+    (auto = UYVY 4:2:2 when the picture comes from ffmpeg, BGRA otherwise / bgra = always BGRA)."""
+    d = {"name": "", "groups": "", "fmt": "hb", "color": "auto"}
+    if isinstance(raw, dict):
+        d["name"] = re.sub(r"[\r\n\t()]", " ", str(raw.get("name") or "")).strip()[:60]
+        d["groups"] = ",".join(g.strip() for g in str(raw.get("groups") or "").split(",") if g.strip())[:120]
+        d["fmt"] = "hx3" if raw.get("fmt") == "hx3" else "hb"
+        d["color"] = "bgra" if raw.get("color") == "bgra" else "auto"
+    return d
+
+
+def ndi_hx3_ok():
+    """Sending NDI|HX3 (H.264 / H.265) needs the NDI ADVANCED SDK (a commercial licence from NDI): the normal runtime only sends
+    NDI High Bandwidth. True only when the library loaded is the Advanced one AND this app can feed it (not yet)."""
+    return False
+
+
+ST2110_DEF = {"ip": "", "port": 5004, "audio": True, "aport": 5006, "ttl": 16, "iface": ""}
+
+
+def st2110_clean(raw, num=1):
+    """ST 2110 settings of an output: destination (multicast by default 239.100.0.<output>), ports, sound on / off, TTL and
+    the network card's own address (multicast leaves through it; empty = the system's choice)."""
+    d = dict(ST2110_DEF, ip=f"239.100.0.{max(1, min(254, int(num or 1)))}")
+    if isinstance(raw, dict):
+        ip = str(raw.get("ip") or "").strip()
+        if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip) and all(int(x) < 256 for x in ip.split(".")):
+            d["ip"] = ip
+        ifc = str(raw.get("iface") or "").strip()
+        d["iface"] = ifc if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ifc) else ""
+        for k, lo, hi in (("port", 1024, 65534), ("aport", 1024, 65534), ("ttl", 1, 255)):
+            try:
+                d[k] = max(lo, min(hi, int(raw.get(k, d[k]))))
+            except (TypeError, ValueError):
+                pass
+        d["audio"] = raw.get("audio", True) is not False
+    return d
+
+
+def st2110_mbps(size, fps, audio=True):
+    """Network rate of an ST 2110-20 stream (4:2:2 10-bit = 20 bits a pixel) + ST 2110-30 (L24 stereo), with ~5 % of headers."""
+    w, h = size
+    return (w * h * 20 * float(fps) * 1.05 + (48000 * 24 * 2 * 1.1 if audio else 0)) / 1e6
+
+
+def st2110_cmd(ff, cfg, size, fps, audio_port, sdp_path, pix="bgr0"):
+    """ONE ffmpeg: the output's pictures (raw, stdin) + its sound (TCP, like a recording) -> RTP: video SMPTE ST 2110-20 style
+    (RFC 4175, uncompressed YCbCr 4:2:2 10-bit, BT.709) and sound ST 2110-30 style (L24 48 kHz stereo, 1 ms packets), with the
+    SDP file the receivers open. (No PTP clock: the streams follow this computer's clock.)"""
+    w, h = size
+    q = f"ttl={cfg['ttl']}" + (f"&localaddr={cfg['iface']}" if cfg.get("iface") else "")
+    cmd = [ff, "-hide_banner", "-loglevel", "error", "-y",
+           "-f", "f32le", "-ar", str(REC_SR), "-ac", "2", "-probesize", "32", "-analyzeduration", "0"] + ff_tqs(ff, 1024) + [
+           "-i", f"tcp://127.0.0.1:{audio_port}?listen=1&listen_timeout=20000",
+           "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{w}x{h}", "-framerate", f"{fps:g}", "-use_wallclock_as_timestamps", "1",
+           "-probesize", "32", "-analyzeduration", "0"] + ff_tqs(ff, 64) + ["-i", "pipe:0",
+           "-sdp_file", sdp_path,
+           "-map", "1:v:0", "-fps_mode", "cfr", "-r", f"{fps:g}",
+           "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv422p10le",
+           "-c:v", "rawvideo", "-f", "rtp", f"rtp://{cfg['ip']}:{cfg['port']}?pkt_size=1400&buffer_size=8388608&{q}"]
+    if cfg.get("audio"):
+        cmd += ["-map", "0:a:0", "-c:a", "pcm_s24be", "-ar", "48000", "-ac", "2", "-f", "rtp",
+                f"rtp://{cfg['ip']}:{cfg['aport']}?pkt_size=300&{q}"]
+    return cmd
+
+
+def st2110_sdp_fix(text, fps):
+    """ffmpeg's SDP + the ST 2110 attributes receivers look for (colorimetry, exact frame rate, packing, 1 ms audio packets)."""
+    fr = f"{int(round(fps * 1000))}/1001" if abs(fps * 1001 - round(fps * 1000) * 1000) < 1 and fps % 1 else f"{fps:g}"
+    out = []
+    for ln in text.splitlines():
+        if ln.startswith("a=fmtp:") and "sampling=" in ln and "colorimetry" not in ln:
+            ln = ln.rstrip("; ") + f"; exactframerate={fr}; colorimetry=BT709; PM=2110GPM; SSN=ST2110-20:2017; TCS=SDR; TP=2110TPW"
+        out.append(ln)
+        if ln.startswith("a=rtpmap:") and " L24/" in ln:
+            out.append("a=ptime:1")
+    if not any(ln.startswith("s=") and "Multi-Monitor" in ln for ln in out):
+        out = [("s=Multi-Monitor Player ST 2110" if ln.startswith("s=") else ln) for ln in out]
+    return "\n".join(out) + "\n"
+
+
 def rec_final_cmd(ff, st, tmp_path, final_path, voff=0.0):
     """Matroska of the recording -> the chosen container, without re-encoding. voff = seconds the video is put back (the
     encoder read its first picture that late after the sound started)."""
@@ -24554,8 +24643,16 @@ class RecSender(NdiSender):
         out[oy:oy + nh, ox:ox + nw] = frame[ys][:, xs]
         return out
 
+    yuv_pipe = True                                     # pictures through the pipe as YUV 4:2:0 (cv2) - the ST 2110 sender sends BGR0
+
+    def _has_video(self):
+        return REC_FORMATS[self.st["fmt"]][2]
+
+    def _enc_cmd(self, port, pix):
+        return rec_encoder_cmd(self.ff, self.st, self.rec_size, self.rec_fps, port, self.tmp, pix=pix)
+
     def _run(self):
-        vc = REC_FORMATS[self.st["fmt"]][2]
+        vc = self._has_video()
         sock = None
         stop_audio = threading.Event()
         try:
@@ -24565,11 +24662,10 @@ class RecSender(NdiSender):
             srv.close()
             try:
                 import cv2 as _cv2                              # (pictures sent as YUV 4:2:0: 2.7 x less through the pipe than BGR0)
-                self._yuv = _cv2
+                self._yuv = _cv2 if self.yuv_pipe else None
             except ImportError:
                 self._yuv = None
-            cmd = rec_encoder_cmd(self.ff, self.st, self.rec_size, self.rec_fps, port, self.tmp,
-                                  pix="yuv420p" if self._yuv is not None else "bgr0")
+            cmd = self._enc_cmd(port, "yuv420p" if self._yuv is not None else "bgr0")
             self.enc = subprocess.Popen(cmd, stdin=subprocess.PIPE if vc else subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             errs = collections.deque(maxlen=6)
@@ -24701,6 +24797,65 @@ class RecSender(NdiSender):
         self.state, self.err = "error", (r.stderr or "").strip()[-300:]
         diag_log(f"record {self.name}: final file failed ({self.err}); the recording stays in {self.tmp}")
         return None
+
+
+class St2110Sender(RecSender):
+    """«10 bits (ST 2110)» of an output: the same picture / sound pipeline as a recording (the output's picture at its resolution
+    and frame rate, steady, + its sound), sent live as RTP streams (st2110_cmd) instead of a file, until it is switched off."""
+    yuv_pipe = False
+
+    def __init__(self, name, player_fn, size_fn, fps_fn, ffmpeg, cfg, size, fps, sdp_path):
+        NdiSender.__init__(self, name, player_fn, size_fn, fps_fn)
+        self.ff, self.cfg, self.st = ffmpeg, dict(cfg), {}
+        self.rec_size, self.rec_fps = (max(16, int(size[0]) // 2 * 2), max(16, int(size[1]) // 2 * 2)), float(fps)
+        self.audio = RecAudio(ffmpeg, name)
+        self.sdp = sdp_path
+        self.enc, self.t0, self.frames, self.err, self.state = None, None, 0, "", "live"
+        self.t_v1 = None
+        self._fit_cache = {}
+
+    def _has_video(self):
+        return True
+
+    def _enc_cmd(self, port, pix):
+        try:
+            os.remove(self.sdp)
+        except OSError:
+            pass
+        threading.Thread(target=self._sdp_fixer, daemon=True).start()
+        return st2110_cmd(self.ff, self.cfg, self.rec_size, self.rec_fps, port, self.sdp, pix=pix)
+
+    def _sdp_fixer(self):
+        for _ in range(100):                                # ffmpeg writes the SDP once its outputs are open
+            time.sleep(0.2)
+            try:
+                with open(self.sdp, encoding="utf-8") as fh:
+                    txt = fh.read()
+            except OSError:
+                continue
+            if "m=video" in txt and ("m=audio" in txt or not self.cfg.get("audio")):
+                with open(self.sdp, "w", encoding="utf-8") as fh:
+                    fh.write(st2110_sdp_fix(txt, self.rec_fps))
+                diag_log(f"st2110 {self.name}: SDP -> {self.sdp}")
+                return
+
+    def alive(self):
+        return self._thread is not None and self._thread.is_alive() and self.enc is not None and self.enc.poll() is None
+
+    def finish(self):
+        self.stop()
+        if self._thread is not None:
+            self._thread.join(timeout=3)
+        enc = self.enc
+        if enc is not None:
+            try:
+                enc.wait(timeout=3)
+            except Exception:
+                try:
+                    enc.kill()
+                except Exception:
+                    pass
+        self.state = "off"
 
 
 class FitLabel(ttk.Label):
@@ -30952,6 +31107,13 @@ class App:
             return
         self._comp_canvas_update(out)
         self._update_output_frame_aspect(out)
+        if getattr(out, "_st", None) is not None:           # ST 2110 has the output's resolution / fps: started again with them
+            self._st_stop(out)
+            if self._st_needs_format(out):
+                out.depth_var.set(self.t("depth_8"))
+                self.status_t("st_off_fmt", THEMES[self.theme_name]["RED"], name=out.name)
+            else:
+                self._st_start(out, silent=True)
 
     def _update_output_frame_aspect(self, out):
         if not hasattr(out, "frame") or not hasattr(out, "res_var"):
@@ -47374,6 +47536,9 @@ class App:
         out.ndi_sender.hold_fn = lambda o=out: time.time() < getattr(o, "_ndi_hold_until", 0.0)
         out.ndi_sender.spec_fn = lambda o=out: self._ndi_ff_spec(o)
         out.ndi_sender.pip_fn = lambda o=out: self._ndi_pips(o)
+        nc = self._ndi_cfg(out)
+        out.ndi_sender.src_name, out.ndi_sender.groups = nc["name"], nc["groups"]
+        out.ndi_sender.force_bgr = nc["color"] == "bgra"
         out.ndi_sender.refresh()
         out.ndi_sender.start()
         self._style_ndi_btn(out)
@@ -48089,6 +48254,289 @@ class App:
             self._vcam_label(out, v.device or v.want)                   # the camera that was really opened
             self.status_t("vcam_on", name=out.name, dev=v.device or "?")
         self.root.after(1000, lambda o=out: self._vcam_poll(o))
+
+    # ---- NDI output options / ST 2110 (10 bits)
+    def _ndi_cfg(self, out):
+        c = getattr(out, "ndi_cfg", None)
+        if not isinstance(c, dict):
+            c = out.ndi_cfg = ndi_cfg_clean(None)
+        return c
+
+    def _st_cfg(self, out):
+        c = getattr(out, "st_cfg", None)
+        if not isinstance(c, dict):
+            c = out.st_cfg = st2110_clean(None, out.num)
+        return c
+
+    def _ndi_out_restart(self, out):
+        if out.ndi_sender is not None:
+            self._ndi_out_stop(out)
+            self._ndi_out_start(out, silent=True)
+
+    def _ndi_dialog(self, out):
+        """«NDI Output…»: the source's name and groups, the format (High Bandwidth / HX3), the colour format, the quality, and
+        what is being sent right now."""
+        theme = THEMES[self.theme_name]
+        key = ("ndi_opts", out.num)
+        old = self.__dict__.setdefault("_ndi_dlgs", {}).get(key)
+        if old is not None and old.winfo_exists():
+            old.deiconify()
+            old.lift()
+            return
+        cfg = dict(self._ndi_cfg(out))
+        win = tk.Toplevel(self.root)
+        self._ndi_dlgs[key] = win
+        win.title(self.t("ndi_dlg_title", name=out.name))
+        win.configure(bg=theme["BG"])
+        win.transient(self.root)
+        win.resizable(False, False)
+        body = ttk.Frame(win, padding=14)
+        body.pack(fill="both", expand=True)
+        on_var = tk.BooleanVar(value=out.ndi_sender is not None)
+        ttk.Checkbutton(body, text=self.t("ndi_dlg_on"), variable=on_var).grid(row=0, column=0, columnspan=2, sticky="w")
+        r = 1
+        ttk.Label(body, text=self.t("ndi_dlg_name")).grid(row=r, column=0, sticky="w", pady=(10, 2))
+        name_var = tk.StringVar(value=cfg["name"])
+        ent = ttk.Entry(body, textvariable=name_var, width=34)
+        ent.grid(row=r, column=1, sticky="we", pady=(10, 2))
+        r += 1
+        host = socket.gethostname().split(".")[0].upper()
+        prev = ttk.Label(body, style="Hint.TLabel")
+        prev.grid(row=r, column=1, sticky="w")
+
+        def show_name(*_a):
+            prev.configure(text=self.t("ndi_dlg_seen_as", full=f"{host} ({name_var.get().strip() or out.name})"))
+        name_var.trace_add("write", show_name)
+        show_name()
+        r += 1
+        ttk.Label(body, text=self.t("ndi_dlg_groups")).grid(row=r, column=0, sticky="w", pady=(8, 2))
+        grp_var = tk.StringVar(value=cfg["groups"])
+        ttk.Entry(body, textvariable=grp_var, width=34).grid(row=r, column=1, sticky="we", pady=(8, 2))
+        r += 1
+        ttk.Label(body, text=self.t("ndi_dlg_groups_hint"), style="Hint.TLabel").grid(row=r, column=1, sticky="w")
+        r += 1
+        ttk.Label(body, text=self.t("ndi_dlg_fmt")).grid(row=r, column=0, sticky="nw", pady=(10, 2))
+        ff = ttk.Frame(body)
+        ff.grid(row=r, column=1, sticky="w", pady=(10, 2))
+        fmt_var = tk.StringVar(value=cfg["fmt"] if (cfg["fmt"] != "hx3" or ndi_hx3_ok()) else "hb")
+        ttk.Radiobutton(ff, text=self.t("ndi_fmt_hb"), value="hb", variable=fmt_var).pack(anchor="w")
+        hx = ttk.Radiobutton(ff, text=self.t("ndi_fmt_hx3"), value="hx3", variable=fmt_var)
+        hx.pack(anchor="w")
+        if not ndi_hx3_ok():
+            hx.state(["disabled"])
+        ttk.Label(ff, text=self.t("ndi_hx3_note"), style="Hint.TLabel", wraplength=330, justify="left").pack(anchor="w", pady=(2, 0))
+        r += 1
+        ttk.Label(body, text=self.t("ndi_dlg_color")).grid(row=r, column=0, sticky="nw", pady=(10, 2))
+        cf = ttk.Frame(body)
+        cf.grid(row=r, column=1, sticky="w", pady=(10, 2))
+        col_var = tk.StringVar(value=cfg["color"])
+        ttk.Radiobutton(cf, text=self.t("ndi_col_auto"), value="auto", variable=col_var).pack(anchor="w")
+        ttk.Radiobutton(cf, text=self.t("ndi_col_bgra"), value="bgra", variable=col_var).pack(anchor="w")
+        r += 1
+        ttk.Label(body, text=self.t("ndi_quality")).grid(row=r, column=0, sticky="w", pady=(10, 2))
+        qv = tk.StringVar(value=out.q_var.get())
+        qcb = ttk.Combobox(body, textvariable=qv, values=list(self.NDI_QUALITIES), state="readonly", width=8)
+        qcb.grid(row=r, column=1, sticky="w", pady=(10, 2))
+        r += 1
+        ttk.Label(body, text=self.t("ndi_quality_hint"), style="Hint.TLabel").grid(row=r, column=1, sticky="w")
+        r += 1
+        stat = ttk.Label(body, style="Hint.TLabel", wraplength=420, justify="left")
+        stat.grid(row=r, column=0, columnspan=2, sticky="w", pady=(12, 0))
+
+        def tick():
+            if not win.winfo_exists():
+                return
+            snd = out.ndi_sender
+            if snd is None:
+                txt = self.t("ndi_dlg_off")
+            else:
+                sz = snd.size_value or (0, 0)
+                txt = self.t("ndi_dlg_now", name=f"{host} ({getattr(snd, 'src_name', '') or out.name})", w=sz[0], h=sz[1],
+                             fps=f"{snd.fps_value:g}", mode=snd.mode, what=self.t("ndi_dlg_img") if snd.sending else self.t("ndi_dlg_black"),
+                             lib=("libndi (ctypes)" if isinstance(ndi, NdiCtypes) else "ndi-python"))
+            stat.configure(text=txt)
+            win.after(1000, tick)
+        tick()
+        r += 1
+        bb = ttk.Frame(body)
+        bb.grid(row=r, column=0, columnspan=2, sticky="e", pady=(14, 0))
+
+        def apply_(close=True):
+            new = ndi_cfg_clean({"name": name_var.get(), "groups": grp_var.get(), "fmt": fmt_var.get(), "color": col_var.get()})
+            changed = new != self._ndi_cfg(out)
+            out.ndi_cfg = new
+            if qv.get() != out.q_var.get():
+                out.q_var.set(qv.get())
+                self._on_ndi_quality(out)
+            if on_var.get() and out.ndi_sender is None:
+                self._ndi_out_start(out)
+            elif not on_var.get() and out.ndi_sender is not None:
+                self._ndi_out_stop(out, silent=False)
+            elif changed:
+                self._ndi_out_restart(out)
+            self._style_ndi_btn(out)
+            if close:
+                win.destroy()
+        ttk.Button(bb, text=self.t("btn_apply"), command=lambda: apply_(False)).pack(side="left", padx=(0, 6))
+        ttk.Button(bb, text="OK", command=apply_).pack(side="left", padx=(0, 6))
+        ttk.Button(bb, text=self.t("yt_btn_cancel"), command=win.destroy).pack(side="left")
+        try:
+            win.geometry(f"+{self.root.winfo_rootx() + 160}+{self.root.winfo_rooty() + 80}")
+        except Exception:
+            pass
+
+    def _st_needs_format(self, out):
+        try:
+            return not (self._canvas(out) and self._ndi_out_fps(out))
+        except Exception:
+            return True
+
+    def _on_depth(self, out):
+        """8 bits / 10 bits (ST 2110): 10 bits sends this output as SMPTE ST 2110 streams (its options first)."""
+        want10 = out.depth_var.get() == self.t("depth_10")
+        if not want10:
+            self._st_stop(out, silent=False)
+            return
+        if getattr(out, "_st", None) is not None:
+            return
+        if self._st_needs_format(out):
+            out.depth_var.set(self.t("depth_8"))
+            messagebox.showerror(self.t("depth_label"), self.t("st_need_format"), parent=self.root)
+            return
+        if not self._st_dialog(out, starting=True):
+            out.depth_var.set(self.t("depth_8"))
+
+    def _st_dialog(self, out, starting=False):
+        """ST 2110 options of an output (right-click on the bits list): destination, ports, sound, TTL, network card. True = OK."""
+        theme = THEMES[self.theme_name]
+        cfg = dict(self._st_cfg(out))
+        win = tk.Toplevel(self.root)
+        win.title(self.t("st_dlg_title", name=out.name))
+        win.configure(bg=theme["BG"])
+        win.transient(self.root)
+        win.resizable(False, False)
+        body = ttk.Frame(win, padding=14)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=self.t("st_dlg_intro"), style="Hint.TLabel", wraplength=440, justify="left").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
+        vs = {}
+        rows = (("ip", "st_dlg_ip", 16), ("port", "st_dlg_port", 8), ("aport", "st_dlg_aport", 8), ("ttl", "st_dlg_ttl", 6),
+                ("iface", "st_dlg_iface", 16))
+        for k, (key, lab, wd) in enumerate(rows, start=1):
+            ttk.Label(body, text=self.t(lab)).grid(row=k, column=0, sticky="w", pady=2)
+            vs[key] = tk.StringVar(value=str(cfg[key]))
+            ttk.Entry(body, textvariable=vs[key], width=wd).grid(row=k, column=1, sticky="w", pady=2)
+        aud = tk.BooleanVar(value=cfg["audio"])
+        ttk.Checkbutton(body, text=self.t("st_dlg_audio"), variable=aud).grid(row=len(rows) + 1, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        info = ttk.Label(body, style="Hint.TLabel", wraplength=440, justify="left")
+        info.grid(row=len(rows) + 2, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        sz, fps = self._canvas(out), self._ndi_out_fps(out)
+
+        def upd(*_a):
+            if sz and fps:
+                mb = st2110_mbps(sz, fps, aud.get())
+                info.configure(text=self.t("st_dlg_rate", w=sz[0], h=sz[1], fps=f"{fps:g}", mb=f"{mb:,.0f}".replace(",", " "),
+                                           warn=self.t("st_dlg_gbe") if mb > 950 else "",
+                                           sdp=self._st_sdp_path(out)))
+        aud.trace_add("write", upd)
+        upd()
+        res = {"ok": False}
+        bb = ttk.Frame(body)
+        bb.grid(row=len(rows) + 3, column=0, columnspan=3, sticky="e", pady=(14, 0))
+
+        def ok():
+            new = st2110_clean({k: v.get() for k, v in vs.items()} | {"audio": aud.get()}, out.num)
+            out.st_cfg = new
+            res["ok"] = True
+            win.destroy()
+            if starting or getattr(out, "_st", None) is not None:
+                self._st_stop(out)
+                self._st_start(out)
+        ttk.Button(bb, text=self.t("st_dlg_start") if starting else "OK", command=ok).pack(side="left", padx=(0, 6))
+        ttk.Button(bb, text=self.t("yt_btn_cancel"), command=win.destroy).pack(side="left")
+        try:
+            win.geometry(f"+{self.root.winfo_rootx() + 160}+{self.root.winfo_rooty() + 80}")
+        except Exception:
+            pass
+        win.grab_set()
+        self.root.wait_window(win)
+        return res["ok"]
+
+    def _st_sdp_path(self, out):
+        d = os.path.join(self._app_dir(), "st2110")
+        return os.path.join(d, re.sub(r"[^\w\- ]+", "_", out.name).strip().replace(" ", "_") + ".sdp")
+
+    def _st_start(self, out, silent=False):
+        if getattr(out, "_st", None) is not None or out not in self.outs:
+            return
+        if not self._ffmpeg_path() or np is None:
+            if not silent:
+                messagebox.showerror(self.t("depth_label"), self.t("rec_no_ffmpeg"), parent=self.root)
+            out.depth_var.set(self.t("depth_8"))
+            return
+        if self._st_needs_format(out):
+            out.depth_var.set(self.t("depth_8"))
+            if not silent:
+                messagebox.showerror(self.t("depth_label"), self.t("st_need_format"), parent=self.root)
+            return
+        (w, h), fps = self._canvas(out), self._ndi_out_fps(out)
+        cfg = self._st_cfg(out)
+        sdp = self._st_sdp_path(out)
+        os.makedirs(os.path.dirname(sdp), exist_ok=True)
+        snd = St2110Sender(out.name, lambda o=out: o.m, lambda o=out: self._ndi_canvas(o), lambda o=out: self._ndi_out_fps(o),
+                           self._ffmpeg_path(), cfg, (w, h), fps, sdp)
+        snd.hold_fn = lambda o=out: time.time() < getattr(o, "_ndi_hold_until", 0.0)
+        snd.spec_fn = lambda o=out: self._rec_live_spec(self._ndi_ff_spec(o), o, REC_PORT_V)
+        snd.pip_fn = lambda o=out: self._rec_pips(o)
+        snd.refresh()
+        snd.audio.update(self._rec_audio_spec(out))
+        snd.start()
+        out._st = snd
+        out.depth_var.set(self.t("depth_10"))
+        diag_log(f"st2110 {out.name}: start {w}x{h} {fps:g} fps -> {cfg['ip']}:{cfg['port']}"
+                 + (f" + audio :{cfg['aport']}" if cfg["audio"] else "") + f" ({st2110_mbps((w, h), fps, cfg['audio']):.0f} Mbit/s)")
+        self.status_t("st_on", name=out.name, ip=cfg["ip"], port=cfg["port"])
+        self._st_tick()
+
+    def _st_stop(self, out, silent=True):
+        snd, out._st = getattr(out, "_st", None), None
+        if snd is not None:
+            threading.Thread(target=snd.finish, daemon=True).start()
+            diag_log(f"st2110 {out.name}: stop")
+            if not silent:
+                self.status_t("st_off", name=out.name)
+        if getattr(out, "depth_var", None) is not None and snd is not None:
+            out.depth_var.set(self.t("depth_8"))
+
+    def _st_tick(self):
+        """Every 0.3 s while an output sends ST 2110: what it plays goes to the sender (picture + sound); a dead sender is shown."""
+        if self.__dict__.get("_st_ticking"):
+            return
+        busy = False
+        for o in list(self.outs):
+            snd = getattr(o, "_st", None)
+            if snd is None:
+                continue
+            busy = True
+            try:
+                snd.refresh()
+                snd.audio.update(self._rec_audio_spec(o))
+                if snd._stop.is_set() or (snd.enc is not None and snd.enc.poll() is not None):
+                    err = snd.err or " | ".join(getattr(snd, "_errs", [])) or "ffmpeg"
+                    self._st_stop(o)
+                    diag_log(f"st2110 {o.name}: failed: {err}")
+                    self.status_t("st_err", THEMES[self.theme_name]["RED"], name=o.name, err=err[:160])
+            except SHUTDOWN:
+                raise
+            except Exception:
+                pass
+        if busy and not self._closing:
+            self._st_ticking = True
+
+            def again():
+                self._st_ticking = False
+                self._st_tick()
+            self.root.after(300, again)
 
     def _toggle_ndi_out(self, out):
         want = out.ndi_var.get() if out.ndi_var is not None else out.ndi_sender is None
@@ -56083,7 +56531,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.221", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.222", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -60176,7 +60624,8 @@ class App:
             for o in self.outs:
                 if o.ndi_sender is not None:
                     o.ndi_sender.refresh()                  # fps / canvas follow the output and the file ("Original")
-                    o.ndi_sender.force_bgr = o.vcam is not None and getattr(o, "_vcam_src", None) is not None
+                    o.ndi_sender.force_bgr = ((o.vcam is not None and getattr(o, "_vcam_src", None) is not None)
+                                              or self._ndi_cfg(o)["color"] == "bgra")
                 if getattr(o, "_vcam_src", None) is not None:
                     o._vcam_src.refresh()
         if self._n % 20 == 0:
@@ -60646,34 +61095,44 @@ class App:
         out.res_cb.bind("<<ComboboxSelected>>", lambda e, o=out: self._on_format_change(o))
         out.res_cb.bind("<Return>", lambda e, o=out: self._on_format_change(o))
         out.res_cb.bind("<FocusOut>", lambda e, o=out: self._on_format_change(o))
+        dp_lbl = self._tx(ttk.Label(fmt1, style="Hint.TLabel"), "depth_label")      # 8 bits / 10 bits (ST 2110)
+        dp_lbl.configure(background=theme["PANEL"])
+        dp_lbl.grid(row=2, column=0, sticky="w")
+        out.depth_var = tk.StringVar(value=self.t("depth_8"))
+        out.depth_cb = ttk.Combobox(fmt1, textvariable=out.depth_var, values=[self.t("depth_8"), self.t("depth_10")],
+                                    state="readonly", width=13)
+        out.depth_cb.grid(row=3, column=0, sticky="w", pady=(0, 3))
+        out.depth_cb.bind("<<ComboboxSelected>>", lambda e, o=out: self._on_depth(o))
+        out.depth_cb.bind("<Button-3>", lambda e, o=out: self._st_dialog(o))
+        self._tip(out.depth_cb, "depth_tip")
         rs_lbl = ttk.Label(fmt1, style="Hint.TLabel", text=self.t("rs_label"))
         rs_lbl.configure(background=theme["PANEL"])
-        rs_lbl.grid(row=2, column=0, sticky="w")
+        rs_lbl.grid(row=4, column=0, sticky="w")
         out.scaler = "auto"
         out.rs_var = tk.StringVar(value=self.t("rs_auto"))
         out.rs_cb = ttk.Combobox(fmt1, textvariable=out.rs_var, values=[self.t("rs_" + k) for k, _s, _d in OUT_SCALERS],
                                  state="readonly", width=10)
-        out.rs_cb.grid(row=3, column=0, sticky="w", pady=(0, 3))
+        out.rs_cb.grid(row=5, column=0, sticky="w", pady=(0, 3))
         out.rs_cb.bind("<<ComboboxSelected>>", lambda e, o=out: self._on_scaler(o))
         self._tip(out.rs_cb, "rs_tip")
         fps_lbl = self._tx(ttk.Label(fmt1, style="Hint.TLabel"), "fps_label")
         fps_lbl.configure(background=theme["PANEL"])
-        fps_lbl.grid(row=4, column=0, sticky="w")
+        fps_lbl.grid(row=6, column=0, sticky="w")
         out.fps_var = tk.StringVar(value=self.t("opt_original"))
         out.fps_cb = ttk.Combobox(fmt1, textvariable=out.fps_var,
                                   values=[self.t("opt_original")] + FPS_OPTIONS[1:],
                                   state="normal", width=10)
-        out.fps_cb.grid(row=5, column=0, sticky="w", pady=(0, 3))
+        out.fps_cb.grid(row=7, column=0, sticky="w", pady=(0, 3))
         out.fps_cb.bind("<<ComboboxSelected>>", lambda e, o=out: self._on_format_change(o))
         out.fps_cb.bind("<Return>", lambda e, o=out: self._on_format_change(o))
         out.fps_cb.bind("<FocusOut>", lambda e, o=out: self._on_format_change(o))
         ad_lbl = self._tx(ttk.Label(fmt1, style="Hint.TLabel"), "adelay_label")
         ad_lbl.configure(background=theme["PANEL"])
-        ad_lbl.grid(row=6, column=0, sticky="w")
+        ad_lbl.grid(row=8, column=0, sticky="w")
         out.adelay_var = tk.StringVar(value="0")
         out.adelay_sp = ttk.Spinbox(fmt1, textvariable=out.adelay_var, from_=-2000, to=2000, increment=10, width=9,
                                     command=lambda o=out: self._on_adelay(o))
-        out.adelay_sp.grid(row=7, column=0, sticky="w", pady=(0, 3))
+        out.adelay_sp.grid(row=9, column=0, sticky="w", pady=(0, 3))
         for seq in ("<Return>", "<FocusOut>"):
             out.adelay_sp.bind(seq, lambda e, o=out: self._on_adelay(o))
         self._tip(out.adelay_sp, "adelay_tip")
@@ -60703,7 +61162,7 @@ class App:
         out.xfade_cb.bind("<Return>", lambda e, o=out: self._on_xfade_change(o))
         out.xfade_cb.bind("<FocusOut>", lambda e, o=out: self._on_xfade_change(o))
         self._wheel_to_panel(out.xtype_cb)
-        for cb in (out.res_cb, out.fps_cb):
+        for cb in (out.res_cb, out.fps_cb, out.depth_cb):
             self._wheel_to_panel(cb)
 
         nm_box = ttk.Frame(left, style="Panel.TFrame", width=PV_W, height=34)       # fixed size (2 lines): a long name never resizes the panel
@@ -60757,10 +61216,15 @@ class App:
         out.preview_on = tk.BooleanVar(value=True)
         chkrow = right_side
         out.ndi_var = tk.BooleanVar(value=False)
-        out.ndi_btn = self._tx(ttk.Checkbutton(chkrow, variable=out.ndi_var, takefocus=False,
-                                               command=lambda o=out: self._toggle_ndi_out(o)), "btn_ndi_out")
+        ndf = ttk.Frame(chkrow, style="Panel.TFrame")                 # ☐ + «NDI Output…» button (its options window)
+        ndf.pack(side="top", anchor="w")
+        out.ndi_btn = ttk.Checkbutton(ndf, variable=out.ndi_var, takefocus=False, command=lambda o=out: self._toggle_ndi_out(o))
         out.ndi_btn.configure(style="TCheckbutton")
-        out.ndi_btn.pack(side="top", anchor="w")
+        out.ndi_btn.pack(side="left")
+        out.ndi_opt_btn = self._tx(ttk.Button(ndf, style="Small.TButton", takefocus=False,
+                                              command=lambda o=out: self._ndi_dialog(o)), "btn_ndi_opts")
+        out.ndi_opt_btn.pack(side="left", padx=(0, 0))
+        self._tip(out.ndi_opt_btn, "ndi_opts_tip")
 
         def q_menu(e, o=out):
             m = self._make_menu(self.root)
@@ -61499,6 +61963,7 @@ class App:
         self._dmx_stop(out)
         self._tc_stop(out)
         self._ndi_out_stop(out)
+        self._st_stop(out)
         self._rtmp_out_stop(out)
         self._vmic_stop(out)
         self._vcam_stop(out)
@@ -61552,6 +62017,8 @@ class App:
                          "volume": int(round(float(o.vol.get()))),
                          "ndi": o.ndi_sender is not None, "vcam": o.vcam is not None, "audio": getattr(o, "ar", None) or ar_default(),
                          "ndi_quality": o.q_var.get() if hasattr(o, "q_var") else "1", "audio_delay": int(getattr(o, "adelay", 0) or 0),
+                         "ndi_cfg": self._ndi_cfg(o), "depth": "10" if getattr(o, "_st", None) is not None else "8",
+                         "st2110": self._st_cfg(o),
                          "resize_filter": getattr(o, "scaler", "auto"),
                          "transform": dict(getattr(o, "xf", None) or xf_default()), "crossfade": int(getattr(o, "xfade", 0) or 0), "transition": getattr(o, "xtype", "none"),
                          "rtmp": [{k: v for k, v in c.items() if k != "key"} for c in getattr(o, "rtmp_cfgs", None) or rtmp_tabs_clean(None)],
@@ -61594,6 +62061,12 @@ class App:
                                 xf=od.get("transform"), collapsed=od.get("collapsed") is True, split=od.get("split"), vcam=od.get("vcam") is True, agc=od.get("agc") is True, xfade=od.get("crossfade"), xtype=od.get("transition"), rtmp=od.get("rtmp"),
                                 q=od.get("ndi_quality") if od.get("ndi_quality") in self.NDI_QUALITIES else None)
                 if o_new is not None:
+                    o_new.ndi_cfg = ndi_cfg_clean(od.get("ndi_cfg"))
+                    o_new.st_cfg = st2110_clean(od.get("st2110"), o_new.num)
+                    if od.get("ndi_cfg") and o_new.ndi_sender is not None:
+                        self._ndi_out_restart(o_new)
+                    if od.get("depth") == "10":
+                        self.root.after(2500, lambda o_=o_new: self._st_start(o_, silent=True))
                     o_new.pip_cfg = pip_clean(od.get("pips"))
                     c = od.get("color")
                     if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c):

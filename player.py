@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.227)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.228)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3386,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.227":
+            if fh.read().strip() == "v5.38.228":
                 return
     except OSError:
         pass
@@ -3395,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.227")
+                fh.write("v5.38.228")
         except OSError:
             pass
         try:
@@ -3543,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.227")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.228")}
     except OSError:
         skipped = set()
 
@@ -3587,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.227\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.228\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3670,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.227\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.228\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4031,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.227 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.228 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -5308,8 +5308,14 @@ def _patch_mpv_breadcrumbs():
             pass
 
 
+# decoding threads per mpv. «0» (automatic) = one per logical core: on a 32-thread Xeon every deck of every output opened ~33
+# decoding threads and their picture buffers (4 outputs x 2 decks: 367 threads, 3.4 GB). 8 decode 4K60 H.264 / HEVC in software.
+DEC_THREADS = max(2, min(8, os.cpu_count() or 4))
+
+
 def new_mpv(**kw):
     """mpv instance without the playback progress bar mpv otherwise draws on the Windows taskbar icon."""
+    kw.setdefault("vd_lavc_threads", DEC_THREADS)
     raw = yt_cookie_opts()[2]
     ex = yt_extra_opts()[1]
     if ex:
@@ -12822,10 +12828,24 @@ class _GdiGrabber:
         import ctypes
         from ctypes import wintypes as wt
         self.ct, self.wt = ctypes, wt
-        self.u32, self.g32 = ctypes.windll.user32, ctypes.windll.gdi32
-        for fn, res in ((self.g32.CreateCompatibleDC, wt.HDC), (self.g32.CreateDIBSection, wt.HBITMAP),
-                        (self.g32.SelectObject, wt.HGDIOBJ), (self.u32.GetDC, wt.HDC), (self.u32.GetWindowDC, wt.HDC)):
-            fn.restype = res
+        # own copies of user32 / gdi32 with every argument type declared. With ctypes.windll's shared functions and no argtypes,
+        # a 64-bit handle (HDC / HBITMAP above 2**31) went in as a C int: «argument 1: OverflowError: int too long to convert»
+        # and the Screen capture never started.
+        self.u32, self.g32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+        u, g, H, I, U, P = self.u32, self.g32, wt.HANDLE, ctypes.c_int, wt.UINT, ctypes.c_void_p
+        for fn, res, args in ((g.CreateCompatibleDC, wt.HDC, [wt.HDC]),
+                              (g.CreateDIBSection, wt.HBITMAP, [wt.HDC, P, U, P, H, wt.DWORD]),
+                              (g.SelectObject, wt.HGDIOBJ, [wt.HDC, wt.HGDIOBJ]),
+                              (g.DeleteObject, wt.BOOL, [wt.HGDIOBJ]), (g.DeleteDC, wt.BOOL, [wt.HDC]),
+                              (g.BitBlt, wt.BOOL, [wt.HDC, I, I, I, I, wt.HDC, I, I, wt.DWORD]),
+                              (g.GdiFlush, wt.BOOL, []),
+                              (u.GetDC, wt.HDC, [wt.HWND]), (u.GetWindowDC, wt.HDC, [wt.HWND]),
+                              (u.ReleaseDC, I, [wt.HWND, wt.HDC]),
+                              (u.PrintWindow, wt.BOOL, [wt.HWND, wt.HDC, U]),
+                              (u.GetWindowRect, wt.BOOL, [wt.HWND, P]),
+                              (u.GetCursorInfo, wt.BOOL, [P]),
+                              (u.DrawIconEx, wt.BOOL, [wt.HDC, I, I, H, I, I, U, H, U])):
+            fn.restype, fn.argtypes = res, args
         self.w, self.h = int(w), int(h)
 
         class BMIH(ctypes.Structure):
@@ -18142,8 +18162,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.227"
-APP_VERSION = "Beta V0.29"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.228"
+APP_VERSION = "Beta V0.30"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18151,7 +18171,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.227» / «...-build-v5.38.227-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.228» / «...-build-v5.38.228-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18406,6 +18426,13 @@ RES_OPTIONS = ["Original", "1920x1080", "1280x720", "3840x2160", "720x576", "102
 FPS_OPTIONS = ["Original", "24", "25", "30", "50", "60"]
 LANGS = [("pt", "Português"), ("en", "English")]
 
+# the built-in ISF effects' control labels (written in Portuguese) in English
+ISF_LABEL_EN = {"Velocidade": "Speed", "Cor": "Colour", "Cor A": "Colour A", "Cor B": "Colour B", "Ângulo": "Angle", "Torção": "Twist",
+                "Tamanho": "Size", "Tamanho do grão": "Grain size", "Saturação": "Saturation", "Rodar": "Rotate", "Padrão": "Pattern",
+                "Mudanças por segundo": "Changes per second", "Matiz": "Hue", "Linha em movimento": "Moving line", "Limpar": "Clear",
+                "Intensidade": "Intensity", "Imagem": "Image", "Frequência": "Frequency", "Escala": "Scale", "Duração do rasto": "Trail length",
+                "Células da grelha": "Grid cells", "Centro": "Centre", "Anéis": "Rings", "Amplitude": "Amplitude", "A cores": "In colour"}
+
 STR = {
     "pt": {
         "app_title": "Leitor Multi-Monitor",
@@ -18413,8 +18440,8 @@ STR = {
         "welcome_new": "Novo Show",
         "welcome_load": "Carregar Show",
         "welcome_last": "Abrir Último Show",
-        "out_window": "Output {n}",
-        "out_label": "Output {n}",
+        "out_window": "Saída {n}",
+        "out_label": "Saída {n}",
         "identify": "Identificar Ecrãs",
         "add_output": "Adicionar Output",
         "out_on": "Ligar",
@@ -18431,7 +18458,7 @@ STR = {
         "btn_add_files": "＋ Ficheiros",
         "btn_add_folder": "＋ Pasta",
         "btn_youtube": "YouTube",
-        "btn_logins": "Logins", "lg_title": "Logins — Conta Google e Spotify",
+        "btn_logins": "Contas", "lg_title": "Logins — Conta Google e Spotify",
         "lg_help": "Inicie sessão nas suas contas. O nome e a imagem da conta ficam guardados e a sessão é usada nas importações: a Conta Google serve o YouTube (vídeos com restrição de idade, listas privadas, sem o aviso «não é um robô») e o Google Drive (os seus ficheiros na nuvem: Importar › Google Drive), e o Spotify lê as suas playlists privadas, as Músicas gostadas e listas completas.",
         "lg_login": "Iniciar sessão…", "lg_google": "Conta Google (YouTube + Google Drive)", "btn_gdrive": "Google Drive…", "gd_title": "Google Drive", "gd_need_login": "O Google Drive usa a sua Conta Google. Iniciar sessão agora (janela Logins)?", "gd_account": "Conta Google: {a}", "gd_google_acc": "Conta Google…", "gd_mine": "O meu Drive", "gd_shared": "Partilhados comigo", "gd_recent": "Recentes", "gd_name": "Nome", "gd_size": "Tamanho", "gd_date": "Modificado", "gd_import": "Adicionar (reproduzir da nuvem)", "gd_import_dl": "Transferir e adicionar", "gd_dl_opt": "Transferir para o computador", "gd_added_stream": "{n} ficheiro(s) adicionado(s): reproduzem diretamente do Google Drive (precisa de internet).", "gd_dest": "Guardar em:", "gd_search": "Pesquisa: {t}", "gd_loading": "A ler o Drive…", "gd_err": "Não foi possível ler o Drive: {e} — inicie sessão outra vez na Conta Google (Logins).", "gd_count": "{n} ficheiro(s) de vídeo / áudio / imagem. Duplo clique numa pasta para a abrir; selecione ficheiros e «Adicionar».", "gd_empty": "Pasta vazia.", "gd_downloading": "Google Drive: a transferir «{n}»{p} ({k} na fila)…", "gd_dl_err": "Google Drive: «{n}» falhou: {e}", "gd_done": "Google Drive: {n} ficheiro(s) importado(s).", "lg_relogin": "Trocar de conta…", "lg_logout": "Terminar sessão", "lg_none": "Sem sessão iniciada",
         "lg_signed_in": "Sessão iniciada", "lg_premium": "Premium", "lg_free": "Gratuita", "lg_unknown_name": "(conta ligada)",
@@ -18452,20 +18479,20 @@ STR = {
         "sp_err": "Não foi possível ler este link: {err}", "sp_import": "Importar", "sp_video": "Importar com vídeo (videoclip) em vez de só áudio",
         "st_sp_searching": "Spotify: a procurar no YouTube… {k}/{n}", "st_sp_done": "Spotify: {n} música(s) importada(s) de «{title}»",
         "st_sp_done_missing": "Spotify: {n} importada(s), {m} sem correspondência no YouTube (ver player.log)",
-        "btn_rec": "⏺ Gravar", "rec_title": "Gravar", "rec_from_out": "Resolução e fps (do output):", "rec_amode": "Som da gravação:", "rec_post": "Post-effects (como se ouve no output)", "rec_pre": "Pre-effects (som original do conteúdo)", "rec_ask_stop": "O output «{name}» está a gravar.\n\nParar e guardar a gravação?", "rec_fmt": "Formato:", "rec_res": "Resolução:", "rec_fps": "Frames por segundo:", "rec_vbr": "Taxa de bits vídeo:", "rec_abr": "Taxa de bits áudio:", "rec_dir": "Pasta:", "rec_start": "Iniciar gravação", "yt_q_more": "a procurar mais qualidades / codecs…", "st_yt_more_q": "YouTube: mais {n} qualidade(s) / codec(s) no menu Qualidade", "rec_enc": "Codificação de vídeo:", "rec_enc_auto": "Automático ({enc})", "rec_enc_cpu": "Processador (libx264 / libx265)", "rec_enc_cpu_short": "processador", "rec_preset": "Predefinição:", "rec_pr_quality": "Qualidade", "rec_pr_balanced": "Equilibrado", "rec_pr_speed": "Rapidez (menos carga)", "rec_enc_fail": "O codificador {enc} não funciona neste computador:\n\n{err}\n\nEscolhe outro (ou Automático).", "rec_hint": "Grava em tempo real tudo o que este output mostra e toca (com o volume, mute e efeitos), sem interrupções: em pausa grava a imagem parada e silêncio, até carregar em REC para parar.", "rec_hint_pcm": "ProRes / WAV: áudio PCM 24-bit (sem perdas).", "rec_saving": "A guardar…", "rec_saved": "Gravação guardada: {name}", "rec_saved_open": "Gravação guardada em:\n{path}\n\nAbrir a pasta?", "rec_failed": "A gravação falhou:\n{err}", "rec_no_ffmpeg": "A gravação precisa do ffmpeg.", "ctx_yt_hw": "Aceleração por hardware", "st_hw_on": "Aceleração por hardware ligada ({n} vídeo(s) do PC)", "st_hw_off": "Aceleração por hardware desligada ({n} vídeo(s) do PC)", "st_yt_hw_on": "Aceleração por hardware ligada ({n} item(s) do YouTube)", "st_yt_hw_off": "Aceleração por hardware desligada ({n} item(s) do YouTube)", "cap_audio_in": "Entrada de áudio:", "cap_audio_none": "(sem áudio)", "api_tip_off": "Controlo pelo Companion", "api_tip_disabled": "API de controlo desligada (api_on = false)", "api_tip_fail": "A API de controlo não arrancou: a porta {port} está ocupada (outra instância do player?)", "api_tip_on": "Companion ligado (porta {port}):", "api_tip_last": "Último comando: {cmd} (há {ago} s)", "api_tip_key": "Pedidos com a chave errada de: {who}", "api_tip_wait": "À espera do Companion (porta {port}) — clica para ver o endereço", "api_info": "Para ligar o Companion a este player:\n\nIP: {ips}  (ou 127.0.0.1 no mesmo PC)\nPorta: {port}\nRede: {lan}\nChave: {akey}\n\nLigados agora:\n{clients}", "api_lan_yes": "aceita ligações da rede", "api_lan_no": "só este computador", "api_key_yes": "sim (api_key)", "api_key_no": "não", "api_bad_key": "chave errada", "api_none": "(ninguém)", "st_ytdlp_updating": "A atualizar o yt-dlp (YouTube)…", "st_ytdlp_ok": "yt-dlp atualizado: o YouTube volta a tocar a partir do próximo item", "st_ytdlp_fail": "Não foi possível atualizar o yt-dlp (ver player.log)", "yt_dl_progress": "A descarregar… {pct}%", "deno_ask": "O YouTube passou a exigir um motor JavaScript (Deno) para o yt-dlp. Sem ele, os vídeos são recusados (erro 403).\n\nDescarregar o Deno agora (cerca de 40 MB, para a pasta tools da app)?", "st_deno_dl": "A descarregar o Deno (YouTube)…", "st_deno_ok": "Deno instalado: o YouTube volta a funcionar a partir do próximo item", "st_deno_fail": "Não foi possível descarregar o Deno (ver player.log)", "st_ffmpeg_dl": "Inputs em direto (live do YouTube, RTMP, capturas) precisam do ffmpeg: a descarregar… {msg}", "st_ffmpeg_ok": "ffmpeg instalado: a iniciar o input", "st_ffmpeg_fail": "Sem ffmpeg ({err}). Lives do YouTube: carrega outra vez em Play (abrem diretamente no mpv)", "btn_audio_routing": "Opções de Áudio", "ar_tab_hw": "Hardware", "ar_tab_fx": "Effects", "fx_items": "Volume dos itens", "fx_agc_master": "Automatic Gain Control geral (todos os outputs)", "fx_hint": "Duplo clique numa barra repõe 0 dB · as alterações aplicam-se logo e ficam guardadas no show", "fx_eq": "Equalizador (12 bandas)", "fx_target": "Aplicar a:", "fx_master": "Geral (todos os outputs)", "fx_flat": "Repor (0 dB)", "fx_no_items": "Não há itens na lista", "ar_output": "Output:", "ar_no_outputs": "Não há outputs: adiciona um output primeiro",
+        "btn_rec": "⏺ Gravar", "rec_title": "Gravar", "rec_from_out": "Resolução e fps (do output):", "rec_amode": "Som da gravação:", "rec_post": "Post-effects (como se ouve no output)", "rec_pre": "Pre-effects (som original do conteúdo)", "rec_ask_stop": "O output «{name}» está a gravar.\n\nParar e guardar a gravação?", "rec_fmt": "Formato:", "rec_res": "Resolução:", "rec_fps": "Frames por segundo:", "rec_vbr": "Taxa de bits vídeo:", "rec_abr": "Taxa de bits áudio:", "rec_dir": "Pasta:", "rec_start": "Iniciar gravação", "yt_q_more": "a procurar mais qualidades / codecs…", "st_yt_more_q": "YouTube: mais {n} qualidade(s) / codec(s) no menu Qualidade", "rec_enc": "Codificação de vídeo:", "rec_enc_auto": "Automático ({enc})", "rec_enc_cpu": "Processador (libx264 / libx265)", "rec_enc_cpu_short": "processador", "rec_preset": "Predefinição:", "rec_pr_quality": "Qualidade", "rec_pr_balanced": "Equilibrado", "rec_pr_speed": "Rapidez (menos carga)", "rec_enc_fail": "O codificador {enc} não funciona neste computador:\n\n{err}\n\nEscolhe outro (ou Automático).", "rec_hint": "Grava em tempo real tudo o que este output mostra e toca (com o volume, mute e efeitos), sem interrupções: em pausa grava a imagem parada e silêncio, até carregar em REC para parar.", "rec_hint_pcm": "ProRes / WAV: áudio PCM 24-bit (sem perdas).", "rec_saving": "A guardar…", "rec_saved": "Gravação guardada: {name}", "rec_saved_open": "Gravação guardada em:\n{path}\n\nAbrir a pasta?", "rec_failed": "A gravação falhou:\n{err}", "rec_no_ffmpeg": "A gravação precisa do ffmpeg.", "ctx_yt_hw": "Aceleração por hardware", "st_hw_on": "Aceleração por hardware ligada ({n} vídeo(s) do PC)", "st_hw_off": "Aceleração por hardware desligada ({n} vídeo(s) do PC)", "st_yt_hw_on": "Aceleração por hardware ligada ({n} item(s) do YouTube)", "st_yt_hw_off": "Aceleração por hardware desligada ({n} item(s) do YouTube)", "cap_audio_in": "Entrada de áudio:", "cap_audio_none": "(sem áudio)", "api_tip_off": "Controlo pelo Companion", "api_tip_disabled": "API de controlo desligada (api_on = false)", "api_tip_fail": "A API de controlo não arrancou: a porta {port} está ocupada (outra instância do player?)", "api_tip_on": "Companion ligado (porta {port}):", "api_tip_last": "Último comando: {cmd} (há {ago} s)", "api_tip_key": "Pedidos com a chave errada de: {who}", "api_tip_wait": "À espera do Companion (porta {port}) — clica para ver o endereço", "api_info": "Para ligar o Companion a este player:\n\nIP: {ips}  (ou 127.0.0.1 no mesmo PC)\nPorta: {port}\nRede: {lan}\nChave: {akey}\n\nLigados agora:\n{clients}", "api_lan_yes": "aceita ligações da rede", "api_lan_no": "só este computador", "api_key_yes": "sim (api_key)", "api_key_no": "não", "api_bad_key": "chave errada", "api_none": "(ninguém)", "st_ytdlp_updating": "A atualizar o yt-dlp (YouTube)…", "st_ytdlp_ok": "yt-dlp atualizado: o YouTube volta a tocar a partir do próximo item", "st_ytdlp_fail": "Não foi possível atualizar o yt-dlp (ver player.log)", "yt_dl_progress": "A descarregar… {pct}%", "deno_ask": "O YouTube passou a exigir um motor JavaScript (Deno) para o yt-dlp. Sem ele, os vídeos são recusados (erro 403).\n\nDescarregar o Deno agora (cerca de 40 MB, para a pasta tools da app)?", "st_deno_dl": "A descarregar o Deno (YouTube)…", "st_deno_ok": "Deno instalado: o YouTube volta a funcionar a partir do próximo item", "st_deno_fail": "Não foi possível descarregar o Deno (ver player.log)", "st_ffmpeg_dl": "Inputs em direto (live do YouTube, RTMP, capturas) precisam do ffmpeg: a descarregar… {msg}", "st_ffmpeg_ok": "ffmpeg instalado: a iniciar o input", "st_ffmpeg_fail": "Sem ffmpeg ({err}). Lives do YouTube: carrega outra vez em Play (abrem diretamente no mpv)", "btn_audio_routing": "Opções de Áudio", "ar_tab_hw": "Equipamento", "ar_tab_fx": "Efeitos", "fx_items": "Volume dos itens", "fx_agc_master": "Automatic Gain Control geral (todos os outputs)", "fx_hint": "Duplo clique numa barra repõe 0 dB · as alterações aplicam-se logo e ficam guardadas no show", "fx_eq": "Equalizador (12 bandas)", "fx_target": "Aplicar a:", "fx_master": "Geral (todos os outputs)", "fx_flat": "Repor (0 dB)", "fx_no_items": "Não há itens na lista", "ar_output": "Saída:", "ar_no_outputs": "Não há outputs: adiciona um output primeiro",
         "btn_play": "Reproduzir",
         "btn_stop": "Parar",
         "btn_remove": "Remover",
-        "btn_clear": "Limpar lista", "btn_view": "Vista", "view_pp": "Preview/Program", "pp_hint": "Clique: item para PREVIEW · CUT ou duplo clique: vai para o PROGRAM · duplo clique num output da direita: passa a ser o PROGRAM", "pp_cut_tip": "Põe o item do PREVIEW no ar no output PROGRAM (com a transição desse output)", "pp_program_is": "Program:", "pp_outputs": "Outros outputs", "pp_pick_tip": "O output que está no PROGRAM", "pp_on_lbl": "Ligar / desligar", "pp_name_tip": "Nome do output (Enter para guardar)", "pp_small_name_tip": "Clique: mudar o nome deste output", "pp_items": "Itens", "pp_items_tip": "", "pp_tab_all": "Todos", "pp_tab_tip": "Clique: só os itens deste grupo · duplo clique: mudar o nome · botão direito: menu do grupo", "pp_no_outputs": "Sem outputs: adicione um output", "pp_small_tip": "Duplo clique na imagem: este output passa a ser o PROGRAM", "pp_next_tip": "Item seguinte da lista do PROGRAM", "wsrv_tip": "Web server: a app no browser de outro dispositivo (clica para configurar)", "wsrv_title": "Web server", "wsrv_hint": "Controla a app a partir de um browser na rede (telemóvel, tablet, outro PC): outputs, lista e a janela DMX completa. O nome .local é anunciado na rede por mDNS.", "wsrv_enable": "Ligar o web server", "wsrv_addr": "Endereço (mDNS)", "wsrv_addr_ex": "ex.: mmp.local:8080 ou nome-do-pc.local:8080", "wsrv_key": "Chave (opcional)", "wsrv_urls": "Abrir num browser:", "wsrv_running": "A funcionar · {n} ligado(s) agora", "wsrv_stopped": "Desligado", "wsrv_no_mdns": "Sem mDNS: falta o pacote zeroconf (pip install zeroconf). Usa o endereço IP.", "wsrv_mdns_err": "mDNS falhou: {err}", "wsrv_port_busy": "A porta {port} está ocupada ({err})", "wsrv_apply": "Aplicar", "wsrv_open": "Abrir no browser", "wsrv_on": "Ligar", "wsrv_off": "Desligar", "wsrv_items_hint": "Clique = selecionar · duplo clique = reproduzir", "btn_tc": "⏲ Timecode LTC", "tc_tip": "Liga / desliga o timecode LTC deste output", "tc_edit_tip": "Definições do timecode (dispositivo, canal, fps…)", "tc_err": "Timecode: {err}", "tip_list_total": "Σ: posição na lista / tempo total de todos os itens da lista deste output", "tc_hint": "Envia timecode LTC (SMPTE) num canal de um dispositivo de áudio livre. O tempo é o da lista deste output: a soma dos itens já tocados + a posição do item atual (Σ).", "tc_dev": "Dispositivo", "about_deps_ok": "Todos os componentes estão instalados", "about_deps_missing": "Componentes em falta: {n}", "about_deps_install": "Instalar", "about_deps_done": "Instalação terminada.", "about_deps_restart": "Reinicie a app para usar as bibliotecas Python instaladas.", "about_deps_failed": "Não foi possível instalar:", "about_hw": "Este computador", "about_hw_wait": "a verificar…", "about_hw_again": "Verificar de novo", "about_hw_copy": "Copiar", "tc_grid_hint": "Como no Dante Controller: linhas = o timecode de cada output, colunas = os canais do dispositivo. Clique num cruzamento para enviar o LTC desse output para esse canal (outra vez: desliga). ♪ = canal já usado pelo som de um output.", "tc_grid_pick": "Escolha um dispositivo", "tc_grid_corner": "LTC ↓   canal →", "tp_tip": "Test pattern no ecrã (grelha, barras de cor; ou em movimento diagonal). Esc ou duplo clique no padrão desliga", "tp_static": "Padrão fixo (grelha + barras)", "tp_motion": "Padrão em movimento diagonal", "tp_sweep": "Linha diagonal com rasto (varrimento lento)", "tp_bars": "Barras de cor (ecrã inteiro)", "tp_ramp": "Rampas de cinzento / vermelho / verde / azul", "tp_checker": "Xadrez", "tp_white": "Branco", "tp_grey": "Cinzento 50 %", "tp_black": "Preto", "tp_red": "Vermelho", "tp_green": "Verde", "tp_blue": "Azul", "tp_off": "Desligar", "tp_no_screen": "Test pattern: escolhe primeiro um ecrã", "tp_err": "Test pattern: {err}", "tc_dev_none": "(nenhum)", "tc_route": "Saída de áudio", "tc_route_btn": "Opções de Áudio…", "tc_route_hint": "O dispositivo e o canal do timecode escolhem-se em Opções de Áudio › Hardware.", "tc_ch": "Canal", "tc_fps": "Frames por segundo", "tc_level": "Nível (dBFS)", "tc_start": "Timecode inicial", "tc_only_play": "Só enquanto o output está a reproduzir", "tc_auto": "Auto play", "cap_pv_grip_tip": "Arrasta para mudar a altura do preview (ou redimensiona a janela)", "show_mouse": "Mostrar rato (Show Mouse)", "show_mouse_tip": "O ponteiro do rato fica visível sobre o ecrã deste output (por defeito fica escondido)", "stats_btn": "Statistics", "stats_tip": "Informação em tempo real por cima da imagem do output (janela do output e screens do composite): resolução, codec, descodificação, fps, frames perdidos / atrasados, sincronização A/V, cache e o ritmo do motor de 2 decks. Aparece também nas gravações / NDI enquanto estiver ligado", "cap_direct_mon": "Sinal direto (cru) no output · o dispositivo só pode ser aberto por um player", "ctx_cap_direct": "Sinal direto (cru, sem processamento)", "tc_auto_tip": "O timecode liga-se sozinho quando o output começa a reproduzir e desliga-se quando o output pára (em pausa continua ligado)", "tc_go": "Iniciar", "tc_stop_b": "Parar", "tc_running": "A enviar timecode.", "tc_stopped": "Timecode parado.", "tc_in_use": "em uso por {o}", "tc_need": "É preciso o sounddevice e o numpy (pip install sounddevice numpy).", "tc_no_dev": "Escolhe um dispositivo de áudio.", "tc_bad_ch": "Este dispositivo só tem {n} canais.", "dmx_tip": "DMX / Art-Net: iluminação com as cores do conteúdo deste output", "dmx_hint": "Arrasta os fixtures sobre a imagem do output (canto = redimensionar, Delete = remover). A cor média de cada célula é enviada por Art-Net para a iluminação.", "dmx_on": "Enviar Art-Net", "dmx_iface": "Placa de rede", "dmx_if_all": "Automática (todas)", "dmx_dest": "IP de destino", "dmx_port": "Porta", "dmx_master": "Master %", "dmx_full": "Pacotes de 512 canais", "dmx_stop": "Output sem imagem", "dmx_stop_black": "Apagar as luzes", "dmx_stop_hold": "Manter as últimas cores", "dmx_fixtures": "Fixtures", "dmx_name": "Nome", "dmx_univ": "Universo", "dmx_addr": "Endereço", "dmx_mode": "Modo", "dmx_cells": "Células", "dmx_cols": "Colunas", "dmx_rows": "Linhas", "dmx_gain": "Ganho %", "dmx_order": "Ordem das cores", "dmx_pix": "Ordem das células", "dmx_fx_on": "Ativo", "dmx_m_rgb": "RGB (3 canais)", "dmx_m_rgbw": "RGBW (4 canais)", "dmx_m_drgb": "Dimmer + RGB (4 canais)", "dmx_m_drgbw": "Dimmer + RGBW (5 canais)", "dmx_m_rgba": "RGBA (âmbar, 4 canais)", "dmx_m_rgbl": "RGBL (lima, 4 canais)", "dmx_m_rgbma": "RGBMA (menta + âmbar, 5 canais)", "dmx_m_rgbwa": "RGBWA (branco + âmbar, 5 canais)", "dmx_m_rgbwauv": "RGBWA+UV (6 canais)", "dmx_m_dim": "Intensidade (1 canal)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 canais)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 canais)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 canais)", "dmx_rb_title": "Robot (moving head)", "dmx_rb_pan": "Pan", "dmx_rb_tilt": "Tilt", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Foco", "dmx_rb_iris": "Íris", "dmx_rb_frost": "Frost", "dmx_rb_strobe": "Strobe", "dmx_rb_speed": "Vel. pan/tilt", "dmx_rb_color": "Cor", "dmx_rb_cmy": "Cor da imagem (CMY) + dimmer", "dmx_rb_white": "Branco, dimmer = brilho da imagem", "dmx_p_lr": "Linhas, esquerda → direita", "dmx_p_snake": "Linhas em zigue-zague", "dmx_p_tb": "Colunas, cima → baixo", "dmx_p_tb_snake": "Colunas em zigue-zague", "dmx_add": "＋ Adicionar", "dmx_dup": "Duplicar", "dmx_del": "Remover", "dmx_none_sel": "Seleciona ou adiciona um fixture.", "dmx_uses": "Usa {n} canais: de {u}.{a} até {eu}.{ec}", "dmx_st_off": "Art-Net desligado.", "dmx_st_nonp": "Falta o numpy (pip install numpy).", "dmx_st_err": "Erro: {err}", "dmx_st_on": "A enviar {u} universo(s) para {d}:{p} · {n} pacotes", "gpu_texcodec_hap": "Este ficheiro é {codec} mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão com HAP/DXV (ex.: compilações shinchiro).", "gpu_texcodec_dxv": "Este ficheiro é {codec} (Resolume) mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão recente.", "gpu_title": "Placa gráfica", "gpu_gl": "A placa gráfica (ou o seu driver) não suporta o motor de 2 decks (OpenGL): transições suaves, PiPs compostos e o monitor do output usam o motor clássico. Detalhe: {err}", "gpu_dual": "O motor de 2 decks não arrancou nesta placa gráfica: este output usa o motor clássico (sem transições compostas). Detalhe: {err}", "gpu_hwdec": "A placa gráfica não descodifica vídeo {codec} por hardware: este vídeo é descodificado pelo processador (mais carga; pode travar em resoluções altas).", "ss_ind_editor": "Individual editor", "ss_sel_all": "Selecionar todos", "ss_remove_sel": "Remover selecionados ({n})", "rta_bars": "Barras", "rta_mountain": "Montanha", "sc_hdr_in": "Inputs (itens da lista)", "sc_hdr_out": "Outputs", "sc_in_pla": "Play", "sc_in_sto": "Stop", "sc_in_mut": "Silenciar (ligar/desligar)", "sc_in_loo": "Loop (ligar/desligar)", "sc_in_pip": "PiP ", "sc_out_onoff": "Ligar / desligar", "sc_out_stop": "Stop", "sc_out_mute": "Silenciar (ligar/desligar)", "sc_out_ndi": "NDI Output (ligar/desligar)", "sc_out_rec": "Gravação (iniciar/parar)", "sc_out_vcam": "Câmara virtual (ligar/desligar)", "view_details": "Detalhes", "view_thumbs": "Miniaturas", "view_icons": "Ícones", "ctx_on": "Ligado", "ctx_fade_ms": "Duração (s)", "ctx_pip_none": "Nenhum", "ctx_sched_time": "Hora (hh:mm:ss)",
+        "btn_clear": "Limpar lista", "btn_view": "Vista", "view_pp": "Pré-visualização/Programa", "pp_hint": "Clique: item para PREVIEW · CUT ou duplo clique: vai para o PROGRAM · duplo clique num output da direita: passa a ser o PROGRAM", "pp_cut_tip": "Põe o item do PREVIEW no ar no output PROGRAM (com a transição desse output)", "pp_program_is": "Programa:", "pp_outputs": "Outros outputs", "pp_pick_tip": "O output que está no PROGRAM", "pp_on_lbl": "Ligar / desligar", "pp_name_tip": "Nome do output (Enter para guardar)", "pp_small_name_tip": "Clique: mudar o nome deste output", "pp_items": "Itens", "pp_items_tip": "", "pp_tab_all": "Todos", "pp_tab_tip": "Clique: só os itens deste grupo · duplo clique: mudar o nome · botão direito: menu do grupo", "pp_no_outputs": "Sem outputs: adicione um output", "pp_small_tip": "Duplo clique na imagem: este output passa a ser o PROGRAM", "pp_next_tip": "Item seguinte da lista do PROGRAM", "wsrv_tip": "Web server: a app no browser de outro dispositivo (clica para configurar)", "wsrv_title": "Servidor web", "wsrv_hint": "Controla a app a partir de um browser na rede (telemóvel, tablet, outro PC): outputs, lista e a janela DMX completa. O nome .local é anunciado na rede por mDNS.", "wsrv_enable": "Ligar o web server", "wsrv_addr": "Endereço (mDNS)", "wsrv_addr_ex": "ex.: mmp.local:8080 ou nome-do-pc.local:8080", "wsrv_key": "Chave (opcional)", "wsrv_urls": "Abrir num browser:", "wsrv_running": "A funcionar · {n} ligado(s) agora", "wsrv_stopped": "Desligado", "wsrv_no_mdns": "Sem mDNS: falta o pacote zeroconf (pip install zeroconf). Usa o endereço IP.", "wsrv_mdns_err": "mDNS falhou: {err}", "wsrv_port_busy": "A porta {port} está ocupada ({err})", "wsrv_apply": "Aplicar", "wsrv_open": "Abrir no browser", "wsrv_on": "Ligar", "wsrv_off": "Desligar", "wsrv_items_hint": "Clique = selecionar · duplo clique = reproduzir", "btn_tc": "⏲ Código de tempo LTC", "tc_tip": "Liga / desliga o timecode LTC deste output", "tc_edit_tip": "Definições do timecode (dispositivo, canal, fps…)", "tc_err": "Código de tempo: {err}", "tip_list_total": "Σ: posição na lista / tempo total de todos os itens da lista deste output", "tc_hint": "Envia timecode LTC (SMPTE) num canal de um dispositivo de áudio livre. O tempo é o da lista deste output: a soma dos itens já tocados + a posição do item atual (Σ).", "tc_dev": "Dispositivo", "about_deps_ok": "Todos os componentes estão instalados", "about_deps_missing": "Componentes em falta: {n}", "about_deps_install": "Instalar", "about_deps_done": "Instalação terminada.", "about_deps_restart": "Reinicie a app para usar as bibliotecas Python instaladas.", "about_deps_failed": "Não foi possível instalar:", "about_hw": "Este computador", "about_hw_wait": "a verificar…", "about_hw_again": "Verificar de novo", "about_hw_copy": "Copiar", "tc_grid_hint": "Como no Dante Controller: linhas = o timecode de cada output, colunas = os canais do dispositivo. Clique num cruzamento para enviar o LTC desse output para esse canal (outra vez: desliga). ♪ = canal já usado pelo som de um output.", "tc_grid_pick": "Escolha um dispositivo", "tc_grid_corner": "LTC ↓   canal →", "tp_tip": "Test pattern no ecrã (grelha, barras de cor; ou em movimento diagonal). Esc ou duplo clique no padrão desliga", "tp_static": "Padrão fixo (grelha + barras)", "tp_motion": "Padrão em movimento diagonal", "tp_sweep": "Linha diagonal com rasto (varrimento lento)", "tp_bars": "Barras de cor (ecrã inteiro)", "tp_ramp": "Rampas de cinzento / vermelho / verde / azul", "tp_checker": "Xadrez", "tp_white": "Branco", "tp_grey": "Cinzento 50 %", "tp_black": "Preto", "tp_red": "Vermelho", "tp_green": "Verde", "tp_blue": "Azul", "tp_off": "Desligar", "tp_no_screen": "Test pattern: escolhe primeiro um ecrã", "tp_err": "Padrão de teste: {err}", "tc_dev_none": "(nenhum)", "tc_route": "Saída de áudio", "tc_route_btn": "Opções de Áudio…", "tc_route_hint": "O dispositivo e o canal do timecode escolhem-se em Opções de Áudio › Hardware.", "tc_ch": "Canal", "tc_fps": "Frames por segundo", "tc_level": "Nível (dBFS)", "tc_start": "Timecode inicial", "tc_only_play": "Só enquanto o output está a reproduzir", "tc_auto": "Reprodução automática", "cap_pv_grip_tip": "Arrasta para mudar a altura do preview (ou redimensiona a janela)", "show_mouse": "Mostrar rato", "show_mouse_tip": "O ponteiro do rato fica visível sobre o ecrã deste output (por defeito fica escondido)", "stats_btn": "Estatísticas", "stats_tip": "Informação em tempo real por cima da imagem do output (janela do output e screens do composite): resolução, codec, descodificação, fps, frames perdidos / atrasados, sincronização A/V, cache e o ritmo do motor de 2 decks. Aparece também nas gravações / NDI enquanto estiver ligado", "cap_direct_mon": "Sinal direto (cru) no output · o dispositivo só pode ser aberto por um player", "ctx_cap_direct": "Sinal direto (cru, sem processamento)", "tc_auto_tip": "O timecode liga-se sozinho quando o output começa a reproduzir e desliga-se quando o output pára (em pausa continua ligado)", "tc_go": "Iniciar", "tc_stop_b": "Parar", "tc_running": "A enviar timecode.", "tc_stopped": "Timecode parado.", "tc_in_use": "em uso por {o}", "tc_need": "É preciso o sounddevice e o numpy (pip install sounddevice numpy).", "tc_no_dev": "Escolhe um dispositivo de áudio.", "tc_bad_ch": "Este dispositivo só tem {n} canais.", "dmx_tip": "DMX / Art-Net: iluminação com as cores do conteúdo deste output", "dmx_hint": "Arrasta os fixtures sobre a imagem do output (canto = redimensionar, Delete = remover). A cor média de cada célula é enviada por Art-Net para a iluminação.", "dmx_on": "Enviar Art-Net", "dmx_iface": "Placa de rede", "dmx_if_all": "Automática (todas)", "dmx_dest": "IP de destino", "dmx_port": "Porta", "dmx_master": "Geral %", "dmx_full": "Pacotes de 512 canais", "dmx_stop": "Output sem imagem", "dmx_stop_black": "Apagar as luzes", "dmx_stop_hold": "Manter as últimas cores", "dmx_fixtures": "Projetores", "dmx_name": "Nome", "dmx_univ": "Universo", "dmx_addr": "Endereço", "dmx_mode": "Modo", "dmx_cells": "Células", "dmx_cols": "Colunas", "dmx_rows": "Linhas", "dmx_gain": "Ganho %", "dmx_order": "Ordem das cores", "dmx_pix": "Ordem das células", "dmx_fx_on": "Ativo", "dmx_m_rgb": "RGB (3 canais)", "dmx_m_rgbw": "RGBW (4 canais)", "dmx_m_drgb": "Dimmer + RGB (4 canais)", "dmx_m_drgbw": "Dimmer + RGBW (5 canais)", "dmx_m_rgba": "RGBA (âmbar, 4 canais)", "dmx_m_rgbl": "RGBL (lima, 4 canais)", "dmx_m_rgbma": "RGBMA (menta + âmbar, 5 canais)", "dmx_m_rgbwa": "RGBWA (branco + âmbar, 5 canais)", "dmx_m_rgbwauv": "RGBWA+UV (6 canais)", "dmx_m_dim": "Intensidade (1 canal)", "dmx_m_diablo_basic": "Robot · Ayrton Diablo Basic (34 canais)", "dmx_m_diablo_std": "Robot · Ayrton Diablo Standard (36 canais)", "dmx_m_diablo_ext": "Robot · Ayrton Diablo Extended (56 canais)", "dmx_rb_title": "Robô (cabeça móvel)", "dmx_rb_pan": "Rotação (pan)", "dmx_rb_tilt": "Inclinação (tilt)", "dmx_rb_zoom": "Zoom", "dmx_rb_focus": "Foco", "dmx_rb_iris": "Íris", "dmx_rb_frost": "Difusão (frost)", "dmx_rb_strobe": "Estroboscópio", "dmx_rb_speed": "Vel. pan/tilt", "dmx_rb_color": "Cor", "dmx_rb_cmy": "Cor da imagem (CMY) + dimmer", "dmx_rb_white": "Branco, dimmer = brilho da imagem", "dmx_p_lr": "Linhas, esquerda → direita", "dmx_p_snake": "Linhas em zigue-zague", "dmx_p_tb": "Colunas, cima → baixo", "dmx_p_tb_snake": "Colunas em zigue-zague", "dmx_add": "＋ Adicionar", "dmx_dup": "Duplicar", "dmx_del": "Remover", "dmx_none_sel": "Seleciona ou adiciona um fixture.", "dmx_uses": "Usa {n} canais: de {u}.{a} até {eu}.{ec}", "dmx_st_off": "Art-Net desligado.", "dmx_st_nonp": "Falta o numpy (pip install numpy).", "dmx_st_err": "Erro: {err}", "dmx_st_on": "A enviar {u} universo(s) para {d}:{p} · {n} pacotes", "gpu_texcodec_hap": "Este ficheiro é {codec} mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão com HAP/DXV (ex.: compilações shinchiro).", "gpu_texcodec_dxv": "Este ficheiro é {codec} (Resolume) mas o motor de vídeo (libmpv) desta instalação não tem esse descodificador: atualiza o libmpv (mpv-2.dll) para uma versão recente.", "gpu_title": "Placa gráfica", "gpu_gl": "A placa gráfica (ou o seu driver) não suporta o motor de 2 decks (OpenGL): transições suaves, PiPs compostos e o monitor do output usam o motor clássico. Detalhe: {err}", "gpu_dual": "O motor de 2 decks não arrancou nesta placa gráfica: este output usa o motor clássico (sem transições compostas). Detalhe: {err}", "gpu_hwdec": "A placa gráfica não descodifica vídeo {codec} por hardware: este vídeo é descodificado pelo processador (mais carga; pode travar em resoluções altas).", "ss_ind_editor": "Editor individual", "ss_sel_all": "Selecionar todos", "ss_remove_sel": "Remover selecionados ({n})", "rta_bars": "Barras", "rta_mountain": "Montanha", "sc_hdr_in": "Inputs (itens da lista)", "sc_hdr_out": "Saídas", "sc_in_pla": "Reproduzir", "sc_in_sto": "Parar", "sc_in_mut": "Silenciar (ligar/desligar)", "sc_in_loo": "Loop (ligar/desligar)", "sc_in_pip": "PiP ", "sc_out_onoff": "Ligar / desligar", "sc_out_stop": "Parar", "sc_out_mute": "Silenciar (ligar/desligar)", "sc_out_ndi": "NDI Output (ligar/desligar)", "sc_out_rec": "Gravação (iniciar/parar)", "sc_out_vcam": "Câmara virtual (ligar/desligar)", "view_details": "Detalhes", "view_thumbs": "Miniaturas", "view_icons": "Ícones", "ctx_on": "Ligado", "ctx_fade_ms": "Duração (s)", "ctx_pip_none": "Nenhum", "ctx_sched_time": "Hora (hh:mm:ss)",
         "btn_up": "▲ Subir",
         "btn_down": "▼ Descer",
         "col_pos": "#",
         "col_nome": "Ficheiro",
-        "col_out": "Output",
+        "col_out": "Saída",
         "col_next": "Próximo",
-        "col_rep": "Loop",
-        "col_fade_in": "Fade In",
-        "col_fade_out": "Fade Out", "col_opacity": "Opacidade", "opacity_q": "Opacidade (0 a 100 %):",
+        "col_rep": "Repetir",
+        "col_fade_in": "Entrada gradual",
+        "col_fade_out": "Saída gradual", "col_opacity": "Opacidade", "opacity_q": "Opacidade (0 a 100 %):",
         "col_mute": "Silenciar",
         "col_ms": "Antes do fim (ms)",
         "col_f1": "Congelar 1º",
@@ -18489,7 +18516,7 @@ STR = {
         "ctx_remove": "Remover",
         "ctx_rename": "Renomear",
         "ctx_play": "Reproduzir", "ctx_stop": "Parar", "vcam_rename_tip": "Mudar o nome desta câmara virtual", "vmic_rename_tip": "Mudar o nome deste microfone virtual", "vmic_rename_title": "Saída de áudio virtual", "vmic_rename_q": "Nome do microfone deste output (aparece assim nas outras apps):", "vmic_tip": "Envia o áudio deste output para um microfone virtual com este nome (DirectShow: ffmpeg, VLC, algumas apps de broadcast). Só aparece no sistema enquanto a caixa estiver ligada.", "vmic_on": "Microfone virtual de {name} ligado: {dev}", "vmic_err": "Microfone virtual de {name}: {err}", "vmic_win_only": "O microfone virtual só existe no Windows", "vcam_rename_title": "Câmara virtual", "vcam_rename_q": "Nome da câmara deste output (aparece assim nas outras apps):", "vcam_name_taken": "Já há uma câmara chamada «{name}»", "vcam_build_ask": "A câmara virtual da app passa a ser uma câmara por output, com o nome que escolheres, e só aparece no sistema enquanto a caixa estiver ligada.\n\nPara isso a app compila a câmara uma vez (descarrega um compilador, ~90 MB, que depois apaga). Se existir a câmara antiga (registada para todo o PC), o Windows pede uma vez autorização de administrador para a remover.\n\nContinuar?", "out_color_other": "Outra cor…", "out_color_tip": "Cor do output (também nos itens que ele toca)", "pl_save_menu": "Guardar ▾", "wf_reading": "A ler o áudio…", "wf_none": "Sem áudio",
-        "ctx_output": "Output",
+        "ctx_output": "Saída",
         "ctx_aspect": "Aspecto",
         "asp_fit": "Ajustar (manter proporção)",
         "asp_fill": "Preencher (cortar o excesso)",
@@ -18499,7 +18526,7 @@ STR = {
         "asp_a43": "Forçar 4:3",
         "aspect_line": "Aspecto: {mode}",
         "hint": "Vermelho = em reprodução · Azul = selecionado. Clique com Ctrl/Shift ou use Ctrl+A para selecionar vários itens. Arraste as linhas para reordenar e os limites dos cabeçalhos para redimensionar as colunas. Botão direito nos cabeçalhos Fade/Congelar/Próximo aplica a todos ou aos selecionados.",
-        "opt_shuffle": "Shuffle",
+        "opt_shuffle": "Aleatório",
         "opt_blackout": "Ecrã preto (B)",
         "opt_mute": "Silenciar (M)",
         "opt_volume": "Volume",
@@ -18509,16 +18536,16 @@ STR = {
         "mon_enabled": "Ativar monitor",
         "mon_caption": "atual / total   ·   restante",
         "res_label": "Resolução",
-        "fps_label": "FPS", "rs_label": "Resize filter", "rs_tip": "Como a imagem é ampliada / reduzida para a resolução e o ecrã do output (Yadif / Bwdif: desentrelaçar vídeo entrelaçado, 1080i, câmaras)",
-        "rs_auto": "Automático", "rs_none": "None (nearest)", "rs_bilinear": "Bilinear", "rs_bicubic": "Bicubic", "rs_spline": "Spline36",
-        "rs_lanczos": "Lanczos", "rs_ewa": "EWA Lanczos", "rs_yadif": "Yadif", "rs_bwdif": "Bwdif",
+        "fps_label": "Imagens/s", "rs_label": "Filtro de redimensionamento", "rs_tip": "Como a imagem é ampliada / reduzida para a resolução e o ecrã do output (Yadif / Bwdif: desentrelaçar vídeo entrelaçado, 1080i, câmaras)",
+        "rs_auto": "Automático", "rs_none": "Nenhum (vizinho mais próximo)", "rs_bilinear": "Bilinear", "rs_bicubic": "Bicúbico", "rs_spline": "Spline36",
+        "rs_lanczos": "Lanczos", "rs_ewa": "EWA Lanczos", "rs_yadif": "Yadif (desentrelaçar)", "rs_bwdif": "Bwdif (desentrelaçar)",
         "opt_original": "Original",
         "ip_header": "ITEM SELECIONADO",
         "ip_placeholder": "Selecione um item da lista",
         "ip_unavailable": "Pré-visualização indisponível",
         "btn_mark_in": "[ Início (I)",
         "btn_mark_out": "Fim ] (O)",
-        "btn_marks_clear": "Limpar", "ipa_btn": "♪ Audio Preview", "ipa_tip": "Ouvir o som do input em preview num dispositivo à escolha (p. ex. auscultadores), sem mexer no som dos outputs", "ipa_off": "Desligado (preview sem som)", "ipa_none": "(nenhum dispositivo de áudio encontrado)", "st_ipa_on": "Audio Preview ligado", "st_ipa_off": "Audio Preview desligado",
+        "btn_marks_clear": "Limpar", "ipa_btn": "♪ Pré-escuta de áudio", "ipa_tip": "Ouvir o som do input em preview num dispositivo à escolha (p. ex. auscultadores), sem mexer no som dos outputs", "ipa_off": "Desligado (preview sem som)", "ipa_none": "(nenhum dispositivo de áudio encontrado)", "st_ipa_on": "Audio Preview ligado", "st_ipa_off": "Audio Preview desligado",
         "info_select": "Selecione um item da lista.",
         "info_loading": "A carregar…",
         "info_load_err": "Erro ao carregar: {err}",
@@ -18576,11 +18603,11 @@ STR = {
         "dlg_add_files": "Adicionar ficheiros",
         "dlg_add_folder": "Adicionar pasta",
         "dlg_youtube": "Adicionar vídeo do YouTube",
-        "btn_rtmp": "RTMP Input",
+        "btn_rtmp": "Entrada RTMP",
         "dlg_rtmp": "Adicionar RTMP Input",
         "ask_rtmp_key": "Nome do input (é também a chave RTMP):",
         "ask_rtmp_rename": "Nova chave (nome do input):",
-        "rtmp_title": "RTMP INPUT",
+        "rtmp_title": "ENTRADA RTMP",
         "rtmp_address": "Endereço",
         "rtmp_key": "Chave",
         "rtmp_waiting": "A aguardar sinal…",
@@ -18590,11 +18617,11 @@ STR = {
         "rtmp_no_ffmpeg": "ffmpeg não encontrado. Coloque o ffmpeg junto ao programa ou no PATH.",
         "st_rtmp_added": "RTMP Input criado — endereço: {addr}  ·  chave: {rk}",
         "st_rtmp_locked": "A chave não pode ser alterada enquanto o input está a receber sinal.",
-        "btn_ndi": "NDI Input",
+        "btn_ndi": "Entrada NDI",
         "btn_ndi_out": "Saída NDI", "vcam_mac14_no_ndi": "No macOS 14 ou mais recente o sistema já não carrega câmaras virtuais do tipo antigo (DAL). Aqui a câmara virtual usa a saída NDI deste output + o «NDI Virtual Input» (NDI Tools, gratuito). Para isso a app precisa do NDI: instala o NDI Tools (https://ndi.video/tools/) e reinicia a app.", "vcam_mac14_ok": "Câmara virtual (macOS 14+): este output está a ser enviado por NDI como «{src}» e o NDI Virtual Input foi aberto.\n\n1. No ícone do NDI Virtual Input na barra de menus, escolhe a fonte «{src}».\n2. No Zoom / Teams / Meet / FaceTime escolhe a câmara do NDI (NDI Virtual Camera).\n\nNa primeira vez o macOS pode pedir para autorizar a extensão de câmara do NDI em Definições do Sistema › Geral › Itens de início e extensões.", "vcam_mac14_status": "Câmara virtual: saída NDI «{src}» ligada · escolhe-a no NDI Virtual Input", "vcam_mac14_get": "No macOS 14 ou mais recente o sistema já não carrega câmaras virtuais do tipo antigo (DAL), e uma câmara moderna exige uma app assinada pela Apple.\n\nA alternativa: este output já está a ser enviado por NDI como «{src}». Instala o NDI Tools (gratuito) e abre o «NDI Virtual Input»: escolhe lá «{src}» e ele aparece como câmara no Zoom / Teams / Meet.\n\nAbrir a página de download do NDI Tools?", "btn_ndi_opts": "⇉ Saída NDI…", "ndi_opts_tip": "Opções da saída NDI: nome da fonte, grupos, formato (High Bandwidth / HX3), cor e qualidade", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: envia também este output na rede em SMPTE ST 2110 (vídeo 4:2:2 10-bit não comprimido + áudio L24). Clique direito: opções ST 2110", "st_need_format": "Para enviar em 10 bits ST 2110, escolhe primeiro a Resolução e a Taxa de frames do output (não podem estar em «Original»): o ST 2110 envia um tamanho e um ritmo fixos.", "st_off_fmt": "{name}: ST 2110 desligado (a resolução ou a taxa de frames passou a «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Envia este output em SMPTE ST 2110: vídeo ST 2110-20 (YCbCr 4:2:2 10-bit, não comprimido, BT.709) e áudio ST 2110-30 (L24 48 kHz estéreo), por RTP multicast. Os recetores abrem o ficheiro SDP. Sem relógio PTP: os streams seguem o relógio deste computador.", "st_dlg_ip": "Destino (IP multicast)", "st_dlg_port": "Porta do vídeo", "st_dlg_aport": "Porta do áudio", "st_dlg_ttl": "TTL", "st_dlg_iface": "IP da placa de rede (vazio = automático)", "st_dlg_audio": "Enviar também o áudio (ST 2110-30)", "st_dlg_start": "Iniciar", "st_dlg_rate": "{w}x{h} a {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ mais do que uma rede de 1 Gbit/s aguenta: use 10 GbE ou uma resolução menor", "st_on": "{name}: a enviar ST 2110 para {ip}:{port}", "st_off": "{name}: ST 2110 desligado", "st_err": "{name}: o envio ST 2110 parou - {err}", "ndi_dlg_title": "Saída NDI - {name}", "ndi_dlg_on": "Enviar este output por NDI", "ndi_dlg_name": "Nome da fonte", "ndi_dlg_seen_as": "Visto na rede como: {full}", "ndi_dlg_groups": "Grupos NDI", "ndi_dlg_groups_hint": "Separados por vírgulas; vazio = público (todos os recetores veem a fonte)", "ndi_dlg_fmt": "Formato", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s em 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "O envio em HX3 só é possível com o NDI Advanced SDK (licença comercial da NDI). Com o runtime NDI normal a app envia em High Bandwidth; os recetores recebem HX3 de outras fontes sem problema.", "ndi_dlg_color": "Cor", "ndi_col_auto": "Automática: UYVY 4:2:2 quando possível (mais leve)", "ndi_col_bgra": "BGRA sempre (4:4:4, mais CPU)", "ndi_quality_hint": "(também para a janela e o monitor)", "ndi_dlg_off": "Desligada.", "ndi_dlg_now": "A enviar «{name}»: {w}x{h} a {fps} fps, {what} · origem {mode} · {lib}", "ndi_dlg_img": "imagem", "ndi_dlg_black": "preto (nada a reproduzir)",
         "tip_collapse": "Recolher / expandir", "tip_transform": "Output Transform: rodar, escalar, espelhar e cortar a imagem deste output", "tip_remove_out": "Remover output", "tip_big_mon": "Monitor grande", "rec_chk_tip": "Marcado: começa já a gravar (com as últimas definições, sem janela); desmarcado: pára a gravação", "tip_prev": "Anterior", "tip_play": "Play / pausa", "tip_stop": "Parar", "tip_next": "Seguinte", "tip_to_in": "Ir para o ponto IN", "tip_to_out": "Ir para o ponto OUT", "tip_frame_back": "Frame anterior", "tip_frame_fwd": "Frame seguinte", "tip_info": "Ajuda e atalhos", "tip_lang": "Idioma", "tip_status_on": "No ar", "ndi_quality": "Qualidade NDI", "btn_lock_kb": "🔒 Bloquear teclado", "btn_lock_kb_on": "🔓 Teclado bloqueado",
-        "quality_label": "Qualidade", "big_title": "Janela maior", "btn_multiview": "Multiview", "btn_composite": "Output Composto", "btn_sync": "Sync", "sy_title": "Sincronização Main / Backup", "sy_role": "Este computador é:", "sy_host": "IP do Main (só no Backup):", "sy_port": "Porta:", "sy_key": "Chave (igual nos dois):", "sy_fail": "Backup assume após (s):", "sy_start": "Iniciar", "sy_stop": "Parar", "sy_promote": "Promover a Main", "sy_hint": "Os dois computadores têm de estar na mesma rede e ter a mesma chave. Abre as portas TCP da porta escolhida e da seguinte na firewall do Main. A ligação não é cifrada (uso em rede local). No Backup, as ações feitas à mão na reprodução são desfeitas pelo Main; os ecrãs, os dispositivos de áudio e o Multiview/Composto ficam os do próprio Backup.", "sy_st_main": "Main ativo na porta {port}. Backups ligados: {n}", "sy_st_denied": "O Main recusou a ligação: chave errada", "sy_st_conn": "Ligado ao Main {host}", "sy_st_wait": "A ligar ao Main {host}… {err}", "sy_st_applied": "Último show recebido às {t} (vezes: {n})", "sy_st_files": "A copiar ficheiros do Main: {done} / {total} MB ({left} em falta)", "ndi_preview": "Pré-visualização", "ndi_preview_pick": "Clica numa fonte da lista para a ver aqui", "ndi_preview_wait": "A ligar à fonte NDI…", "ndi_preview_err": "Não foi possível receber esta fonte", "ndi_ctx_inputs": "NDI Inputs", "ndi_ctx_none": "(sem fontes NDI na rede)", "ndi_ctx_refresh": "Procurar de novo", "ndi_ctx_window": "Janela de importação…", "sy_st_off": "Sincronização desligada", "sy_st_bk_files": "O Backup está a copiar ficheiros: {done} / {total} MB", "sy_st_sent": "Show enviado (versão {n}, {f} ficheiros)", "sy_st_promoted": "Este computador assumiu como Main", "sy_err_listen": "Sync: não foi possível abrir a porta: {err}", "sy_err_host": "Sync: indica o IP do Main", "sy_promoted": "Backup promovido a Main", "sy_promoted_msg": "O Main deixou de responder. Este computador assumiu como Main e continua a reprodução do ponto em que estava.",  "ar_devices": "Dispositivos de áudio (por sistema)", "ar_pa_missing": "Routing PortAudio: dispositivo ou sounddevice/ffmpeg indisponível (o mpv toca normalmente)", "ar_pa_failed": "Routing PortAudio falhou: {err}", "ar_pa_live": "Motor PortAudio ativo: {n} canais a {r} Hz, latência do dispositivo ~{ms} ms", "ar_pa_idle": "Motor PortAudio: carrega em Aplicar para abrir o dispositivo", "ar_asio_nosd": "precisa de «pip install sounddevice»", "ar_asio_nodrv": "nenhum driver ASIO instalado", "ar_asio_reg": "drivers no Windows: {names} — o PortAudio não os lista (abre o programa do dispositivo, ex. Dante Virtual Soundcard, e carrega em Atualizar lista)",  "ar_src_ch": "Canais da fonte:", "ar_dst_ch": "Canais do dispositivo:", "ar_rate": "Frequência:", "ar_bits": "Bits:", "ar_auto": "Auto (dispositivo)", "ar_corner": "Dispositivo ↓  /  Fonte →", "ar_ch": "Canal", "ar_default_dev": "Dispositivo por defeito do sistema", "ar_current": "Dispositivo: {dev}", "ar_live": "A tocar: o dispositivo abriu com {n} canais a {r} Hz", "ar_idle": "(o output não está a tocar: o dispositivo ainda não foi aberto)", "ar_na": "indisponível neste libmpv", "ar_identity": "1:1", "ar_spread": "Repetir", "ar_mono_all": "Mono → todos", "ar_clear": "Limpar", "ar_refresh": "Atualizar lista", "ar_hint": "Clica numa célula para ligar um canal da fonte (coluna) a um canal do dispositivo (linha); vários canais no mesmo destino são misturados. A saída NDI não é afetada.",  "co_title": "Output Composto", "co_res": "Resolução", "co_apply": "Aplicar", "split_none": "Sem Split (output normal)", "split_of": "Split {n}", "split_suffix": "Split", "st_split_on": "{name}: Split de {src} ativo (indisponível para inputs)", "st_split_off": "{name}: Split desligado", "st_split_blocked": "{name} tem um Split ativo: está indisponível para inputs", "st_split_win_only": "Split Output só funciona no Windows", "btn_rtmp_out": "Live Stream", "rt_title": "Live Stream — {name}", "rt_server": "Servidor:", "rt_url": "URL do servidor:", "rt_key": "Chave da stream:", "rt_show_key": "Mostrar", "rt_res": "Resolução:", "rt_fps": "Frames/s:", "rt_vbr": "Bitrate vídeo (kbit/s):", "rt_gop": "Keyframe (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Perfil:", "rt_cbr": "Bitrate constante (CBR)", "rt_zerolat": "Baixa latência (zerolatency)", "rt_adev": "Fonte de áudio:", "rt_abr": "Bitrate áudio (kbit/s):", "rt_asr": "Taxa de amostragem (Hz):", "rt_silence": "(sem áudio: silêncio)", "btn_vcam": "MMP - Virtual Camera",
-        "btn_vcall": "Video-call (sala de espera)…", "vc_title": "Video-Call", "vc_link": "Link da sala:",
+        "quality_label": "Qualidade", "big_title": "Janela maior", "btn_multiview": "Multivista", "btn_composite": "Output Composto", "btn_sync": "Sincronizar", "sy_title": "Sincronização Main / Backup", "sy_role": "Este computador é:", "sy_host": "IP do Main (só no Backup):", "sy_port": "Porta:", "sy_key": "Chave (igual nos dois):", "sy_fail": "Backup assume após (s):", "sy_start": "Iniciar", "sy_stop": "Parar", "sy_promote": "Promover a Main", "sy_hint": "Os dois computadores têm de estar na mesma rede e ter a mesma chave. Abre as portas TCP da porta escolhida e da seguinte na firewall do Main. A ligação não é cifrada (uso em rede local). No Backup, as ações feitas à mão na reprodução são desfeitas pelo Main; os ecrãs, os dispositivos de áudio e o Multiview/Composto ficam os do próprio Backup.", "sy_st_main": "Main ativo na porta {port}. Backups ligados: {n}", "sy_st_denied": "O Main recusou a ligação: chave errada", "sy_st_conn": "Ligado ao Main {host}", "sy_st_wait": "A ligar ao Main {host}… {err}", "sy_st_applied": "Último show recebido às {t} (vezes: {n})", "sy_st_files": "A copiar ficheiros do Main: {done} / {total} MB ({left} em falta)", "ndi_preview": "Pré-visualização", "ndi_preview_pick": "Clica numa fonte da lista para a ver aqui", "ndi_preview_wait": "A ligar à fonte NDI…", "ndi_preview_err": "Não foi possível receber esta fonte", "ndi_ctx_inputs": "Entradas NDI", "ndi_ctx_none": "(sem fontes NDI na rede)", "ndi_ctx_refresh": "Procurar de novo", "ndi_ctx_window": "Janela de importação…", "sy_st_off": "Sincronização desligada", "sy_st_bk_files": "O Backup está a copiar ficheiros: {done} / {total} MB", "sy_st_sent": "Show enviado (versão {n}, {f} ficheiros)", "sy_st_promoted": "Este computador assumiu como Main", "sy_err_listen": "Sync: não foi possível abrir a porta: {err}", "sy_err_host": "Sync: indica o IP do Main", "sy_promoted": "Backup promovido a Main", "sy_promoted_msg": "O Main deixou de responder. Este computador assumiu como Main e continua a reprodução do ponto em que estava.",  "ar_devices": "Dispositivos de áudio (por sistema)", "ar_pa_missing": "Routing PortAudio: dispositivo ou sounddevice/ffmpeg indisponível (o mpv toca normalmente)", "ar_pa_failed": "Routing PortAudio falhou: {err}", "ar_pa_live": "Motor PortAudio ativo: {n} canais a {r} Hz, latência do dispositivo ~{ms} ms", "ar_pa_idle": "Motor PortAudio: carrega em Aplicar para abrir o dispositivo", "ar_asio_nosd": "precisa de «pip install sounddevice»", "ar_asio_nodrv": "nenhum driver ASIO instalado", "ar_asio_reg": "drivers no Windows: {names} — o PortAudio não os lista (abre o programa do dispositivo, ex. Dante Virtual Soundcard, e carrega em Atualizar lista)",  "ar_src_ch": "Canais da fonte:", "ar_dst_ch": "Canais do dispositivo:", "ar_rate": "Frequência:", "ar_bits": "Bits:", "ar_auto": "Auto (dispositivo)", "ar_corner": "Dispositivo ↓  /  Fonte →", "ar_ch": "Canal", "ar_default_dev": "Dispositivo por defeito do sistema", "ar_current": "Dispositivo: {dev}", "ar_live": "A tocar: o dispositivo abriu com {n} canais a {r} Hz", "ar_idle": "(o output não está a tocar: o dispositivo ainda não foi aberto)", "ar_na": "indisponível neste libmpv", "ar_identity": "1:1", "ar_spread": "Repetir", "ar_mono_all": "Mono → todos", "ar_clear": "Limpar", "ar_refresh": "Atualizar lista", "ar_hint": "Clica numa célula para ligar um canal da fonte (coluna) a um canal do dispositivo (linha); vários canais no mesmo destino são misturados. A saída NDI não é afetada.",  "co_title": "Output Composto", "co_res": "Resolução", "co_apply": "Aplicar", "split_none": "Sem Split (output normal)", "split_of": "Divisão {n}", "split_suffix": "Divisão", "st_split_on": "{name}: Split de {src} ativo (indisponível para inputs)", "st_split_off": "{name}: Split desligado", "st_split_blocked": "{name} tem um Split ativo: está indisponível para inputs", "st_split_win_only": "Split Output só funciona no Windows", "btn_rtmp_out": "Transmissão em direto", "rt_title": "Transmissão em direto — {name}", "rt_server": "Servidor:", "rt_url": "URL do servidor:", "rt_key": "Chave da stream:", "rt_show_key": "Mostrar", "rt_res": "Resolução:", "rt_fps": "Imagens/s:", "rt_vbr": "Bitrate vídeo (kbit/s):", "rt_gop": "Imagem-chave (s):", "rt_preset": "Predefinição (x264 / x265):", "rt_profile": "Perfil:", "rt_cbr": "Bitrate constante (CBR)", "rt_zerolat": "Baixa latência (zerolatency)", "rt_adev": "Fonte de áudio:", "rt_abr": "Bitrate áudio (kbit/s):", "rt_asr": "Taxa de amostragem (Hz):", "rt_silence": "(sem áudio: silêncio)", "btn_vcam": "MMP - Câmara virtual",
+        "btn_vcall": "Video-call (sala de espera)…", "vc_title": "Videochamada", "vc_link": "Link da sala:",
         "vc_link_wait": "(a preparar o endereço público…)", "vc_send_link": "Enviar link da sala…", "vc_link_title": "Link da sala",
         "vc_link_hint": "Envia este link aos participantes. Ao abri-lo no browser, escrevem o nome, escolhem a câmara e o microfone e entram na sala de espera, onde falam contigo. O endereço muda sempre que a app arranca.",
         "vc_copy": "Copiar link", "vc_mail": "Enviar por e-mail…", "vc_copied": "Link da sala copiado",
@@ -18617,7 +18644,7 @@ STR = {
         "vc_sending": "vídeo {v}, áudio {a}", "vc_send_ok": "a enviar", "vc_send_none": "nada", "vc_send_err": "erro ({err})",
         "vc_audio_gated": "(o áudio só segue com «Falar para todos» / «Falar para este participante»)",
         "vc_hub_wait": "a sala do operador ainda não está ligada",
-        "btn_vcall_bar": "Video-Call", "btn_vcall_opts": "VideoCall Options", "vc_empty": "À espera de participantes…\nEnvia o link da sala («Enviar link da sala…»).",
+        "btn_vcall_bar": "Videochamada", "btn_vcall_opts": "Opções da videochamada", "vc_empty": "À espera de participantes…\nEnvia o link da sala («Enviar link da sala…»).",
         "vc_no_video": "sem vídeo", "vc_t_talk": "Falar", "vc_t_mute": "Desligar micro", "vc_t_unmute": "Ligar micro",
         "vc_t_add": "＋ Lista de itens", "vc_t_remove": "－ Lista de itens", "vc_t_listed": "na lista", "vc_v_self": "vídeo desligado", "vc_back_list": "Voltar à lista", "vc_rename_t": "Mudar o nome", "vc_rename_op": "O nome do operador (os participantes veem-no):", "vc_rename_p": "O novo nome deste participante:", "vc_rename_m": "Mudar o nome…", "vc_back_off": "{name}: de volta à lista", "vc_back_on": "{name}: de volta à sala de espera", "vc_back_room": "Voltar à sala de espera", "vc_group_add": "Mosaico do grupo → lista", "vc_group_rm": "Tirar a chamada de grupo da lista", "vc_end_call": "Terminar chamada", "vc_end_ask": "Terminar a chamada com «{name}»?", "vc_names_air": "Nomes no ar", "vc_layout_btn": "Ecrã de grupo…", "vc_lay_title": "Ecrã de grupo — arrasta os participantes para o ecrã", "vc_lay_hint": "Arrasta um quadrado da direita para o ecrã. No ecrã: arrastar move, o canto inferior direito muda o tamanho, botão direito para mais opções. Sem nada no ecrã, a chamada de grupo usa a grelha automática.", "vc_lay_grid": "Grelha automática", "vc_lay_clear": "Limpar", "vc_lay_keep": "Manter 16:9", "vc_lay_front": "Trazer para a frente", "vc_lay_back": "Enviar para trás", "vc_lay_full": "Ecrã inteiro", "vc_lay_rm": "Tirar do ecrã", "vc_lay_need_group": "O ecrã de grupo é o que a chamada de grupo mostra: liga o modo «Chamada de grupo» para o veres no item e nos participantes.", "vc_cue": "{name}: no ar em 3 s (contagem regressiva no ecrã do participante)", "vc_group_item": "Chamada de grupo", "vc_in_list": "Participante na lista de reprodução", "vc_mode_group": "Chamada de grupo: todos veem e ouvem todos", "vc_mode_group_l": "Video-Chamada de Grupo", "vc_mode_simple": "Video-chamada simples", "vc_mode_simple_l": "Video-chamada Simples", "vc_operator": "Operador", "vc_prev_hint": "Pré-visualização do vídeo que os participantes recebem de ti (a fonte escolhida acima).", "vc_prev_none": "sem fonte de vídeo", "vc_prev_title": "O teu vídeo (o que os participantes recebem)", "vc_pw": "Palavra-passe de acesso", "vc_pw_off": "Sala sem palavra-passe", "vc_pw_set": "Palavra-passe da sala: {p}", "vc_t_vid_off": "Desligar vídeo", "vc_t_vid_on": "Ligar vídeo", "vc_room_title": "Título da sala:", "vc_op_mic_off": "Desligar micro", "vc_op_mic_on": "Ligar micro",
         "vc_op_cam_off": "Desligar câmara", "vc_op_cam_on": "Ligar câmara", "vc_op_to_all": "todos", "vc_op_to_none": "ninguém",
@@ -18628,18 +18655,18 @@ STR = {
         "vc_send_wait": "à espera da fonte",
         "vc_room_title_hint": "(os participantes veem-no; Enter para aplicar)", "vc_title_set": "Título da sala: {t}", "vc_qr_hint": "Os participantes podem apontar a câmara do telemóvel a este código.",
         "vc_src_to": "Para os participantes:", "vc_src_video": "Vídeo", "vc_src_audio": "Áudio", "vc_src_none": "(nada)",
-        "vc_src_cam": "Câmara", "vc_src_mic": "Microfone", "vc_src_default": "predefinido", "vc_src_out": "Output", "vc_src_item": "Item",
+        "vc_src_cam": "Câmara", "vc_src_mic": "Microfone", "vc_src_default": "predefinido", "vc_src_out": "Saída", "vc_src_item": "Item",
         "vcam_inst_title": "Câmara Virtual",
         "vcam_inst_ask_win": "Não foi encontrada nenhuma câmara virtual neste PC.\n\nA app descarrega agora uma câmara virtual gratuita (Unity Capture, licença MIT) e regista-a; o Windows vai pedir permissão de administrador e pode mostrar uma janela «DllRegisterServer foi bem-sucedido» (clica OK). Não precisa do OBS. Instalar?", "vcam_inst_ask": "A câmara virtual da app («MMP - Virtual Cam») ainda não está instalada neste Mac.\n\nA app constrói-a agora aqui mesmo (precisa das Command Line Tools da Apple; se faltarem, o macOS oferece-se para as instalar) e o macOS pede a password de administrador para a copiar para o sistema.\n\nDepois, reabre o Zoom / Teams / Chrome para a câmara aparecer. Instalar agora?",
         "st_vcam_installing": "A instalar a Câmara Virtual…", "vcam_one_mac": "A Câmara Virtual já está a ser usada por {o} (há uma só câmara: desliga-a lá primeiro)", "vcam_inst_ok": "Câmara Virtual instalada: reabre o programa de videochamada para a ver",
         "vcam_inst_fail": "A Câmara Virtual não foi instalada: {err}",
         "vcam_need": "Câmara Virtual precisa de «pip install {lib}»", "vcam_on": "Câmara Virtual de {name} ligada: {dev}",
-        "vcam_err": "Câmara Virtual ({name}) falhou: {err}", "pick_taken_co": "  — usado pelo Output Composto", "also_on": "Reproduzir também em…", "st_also_set": "{n} input(s): lista de outputs simultâneos atualizada (output {o})", "btn_spotify_imp": "Spotify (importar lista para YouTube)…", "ctx_spweb": "Spotify Browser", "cap_kind_spotify": "Spotify Browser",
+        "vcam_err": "Câmara Virtual ({name}) falhou: {err}", "pick_taken_co": "  — usado pelo Output Composto", "also_on": "Reproduzir também em…", "st_also_set": "{n} input(s): lista de outputs simultâneos atualizada (output {o})", "btn_spotify_imp": "Spotify (importar lista para YouTube)…", "ctx_spweb": "Spotify (browser)", "cap_kind_spotify": "Spotify (browser)",
         "spweb_opts": "Spotify Browser — áudio", "spweb_nologin": "Spotify Browser: inicia sessão nos Logins (ou na própria janela do browser)",
-        "spweb_help": "O som do Spotify Browser chega ao output através de um dispositivo de captura que ouça o browser (cabo virtual, p. ex. VB-Cable: põe a saída do browser no cabo em Definições do Windows > Som > Mistura de volume, e escolhe aqui a entrada do cabo; ou «Mistura estéreo»). Sem dispositivo, o output mostra só a imagem. Não minimizes a janela do browser.", "lg_consent": "Abrir browser e aceitar cookies…", "lg_consent_ok": "✓ cookies aceites (usados por todos os vídeos)", "co_out_name": "Composto", "co_make_out": "Output do canvas", "mv_front": "Move Front", "mv_back": "Move Back", "rt_aout": "Áudio do Output", "rt_hint": "A imagem é a do output (usa uma resolução fixa no output; com «Original» o stream pára se o tamanho mudar). «Áudio do Output» envia o som do que o output toca (ficheiros e YouTube; inputs em direto / slideshow ficam em silêncio); ou escolhe um dispositivo de captura.", "rt_start": "Iniciar stream", "rt_on": "Stream ativo (iniciar / parar)", "rt_tab_name": "Nome do separador:", "rt_tab_def": "RTMP {n}", "rec_chk": "⏺ Gravar (iniciar / parar)", "rec_running": "A gravar há {t}", "rt_stop": "Parar stream", "rt_idle": "Parado", "rt_connecting": "A ligar ao servidor…", "rt_live": "Em direto há {t} · {br} · velocidade {sp} · {fr} frames", "rt_need_url": "Live Stream ({name}): indica o endereço de destino", "ls_start_all": "Start All", "ls_stop_all": "Stop All", "ls_start_n": "▶ Start {n}", "ls_stop_n": "■ Stop {n}", "ls_not_set": "(por configurar…)", "ls_settings": "Definições…", "ls_in_all": "Incluir em «Start All»", "ls_codec": "Codec:", "ls_ts_codec": "MPEG-2 Video (áudio MPEG Layer II)", "ls_codec_auto": "Auto (placa gráfica se houver, senão x264)", "ls_srt_url": "Endereço SRT:", "ls_srt_mode": "Modo:", "ls_latency": "Latência (ms):", "ls_pass": "Passphrase:", "ls_streamid": "Stream ID:", "ls_ts_url": "Destino MPEG-TS:", "ls_ts_hint": "Ex.: udp://239.0.0.1:1234 (multicast), udp://192.168.1.50:5000 ou tcp://192.168.1.50:5000. Abre-se no VLC, vMix, OBS, descodificadores IP…", "ls_lan_port": "Porta:", "ls_lan_hint": "Outros dispositivos da rede abrem o endereço acima num browser (o player usa hls.js; iPhone / Safari reproduzem diretamente; no VLC abre-se …/index.m3u8). Latência de alguns segundos. O Windows pode pedir autorização na firewall.", "rt_err": "Live Stream ({name}) falhou: {err}", "rt_err_size": "o tamanho da imagem do output mudou (escolhe uma resolução fixa no output)", "st_split_err": "Split ({name}): {err}", "split_src_off": "{name}: o output de origem está desligado", "split_pick": "Split de {n}", "split_nopic": "Sem imagem do output de origem", "xfade_label": "Transição:", "xt_none": "Nenhuma", "xt_crossfade": "Crossfade", "xt_black": "Fade por preto", "xt_wipeleft": "Wipe para a esquerda", "xt_wiperight": "Wipe para a direita", "xt_wipeup": "Wipe para cima", "xt_wipedown": "Wipe para baixo", "xt_slideleft": "Deslizar para a esquerda", "xt_slideright": "Deslizar para a direita", "st_xfade_need_np": "Crossfade precisa de numpy (pip install numpy)", "audio_out_lbl": "Áudio Out", "co_mode_slices": "Slices", "co_mode_screens": "Screens", "co_screens": "Screens do canvas", "co_scr_rot": "Rotação do screen", "ctx_input_xf": "Input Transform…", "xf_open_win": "Rodar, escalar e cortar…", "xf_item_title": "Input Transform", "co_arr_h": "Horizontal", "co_arr_v": "Vertical", "co_arr_g": "Grelha", "co_hint": "Marca os screens que formam o canvas · arrasta outputs/inputs para o canvas · clica num screen ou num slice para o selecionar e arrastar (clicar outra vez no mesmo sítio seleciona o que está por baixo) · setas: 1 pixel (Shift: 10) · roda do rato: zoom, botão do meio / Shift + arrastar: mover a vista · cantos redimensionam, Ctrl + canto = corner pin · botão direito: rotação do screen / remover slice", "co_snap": "Íman", "co_snap_tip": "Ao arrastar, os screens e as sources encostam às arestas uns dos outros (e do canvas)", "co_crop": "Recorte %", "co_rot": "Rotação", "co_flip_h": "Espelho horizontal", "co_flip_v": "Espelho vertical", "co_keep_ar": "Keep aspect ratio", "co_reset_size": "Reset size", "co_lock_ar": "Lock aspect ratio", "co_zoom_fit": "Ajustar", "co_zoom_tip": "Zoom: roda do rato sobre o canvas (ou − / +). Mover a vista: botão do meio do rato ou Shift + arrastar. Ajustar = ver tudo", "co_reset_size_tip": "Screen: volta ao tamanho real (1 pixel do canvas = 1 pixel do ecrã). Source: o seu tamanho em pixels (ou o maior possível no canvas)", "co_keep_ar_tip": "Ajusta a altura à proporção da imagem da source (num screen: à proporção do ecrã), mantendo a largura", "co_lock_ar_tip": "Ao redimensionar pelos cantos, a proporção atual mantém-se", "co_fit": "Ajuste da imagem", "co_fit_fit": "Encaixar", "co_fit_stretch": "Esticar", "co_fit_fill": "Preencher", "co_blend": "Edge blend %", "co_l": "Esq", "co_t": "Topo", "co_r": "Dir", "co_b": "Base", "co_pin_reset": "Repor corner pin", "co_remove": "Remover slice", "co_none_sel": "(nenhum slice selecionado)", "st_co_on": "Output Composto ligado", "st_co_no_screen": "Output Composto: escolhe primeiro um ecrã", "co_unite_none": "Não há outputs para unir", "mv_title": "Multiview Output", "mv_screen": "Ecrã", "mv_clear": "Limpar tiles", "yt_press_play_short": "Carrega em ▶ no preview para abrir o vídeo antes de marcar IN/OUT", "yt_press_play": "Carrega em ▶ para abrir o vídeo (barra de tempo e marcadores)", "ytl_title": "Live do YouTube", "ytl_waiting": "A ligar à live…", "mv_quality": "Qualidade dos tiles", "mv_mac_limit": "Sem vídeo (no Mac só os primeiros {n} tiles têm imagem ao vivo)", "mv_q_auto": "Auto", "mv_play_dbl": "Play on double click", "mv_hint": "Arrasta outputs/inputs para o ecrã · arrasta num espaço vazio para selecionar tiles (Shift/Ctrl somam) · canto laranja redimensiona · Delete / botão direito remove", "mv_outputs": "Outputs", "mv_inputs": "Inputs (lista)", "mv_remove": "Remover tile", "st_mv_taken": "Aviso: este ecrã está a ser usado por {o}", "st_mv_no_screen": "Multiview: escolhe primeiro um ecrã", "st_mv_on": "Multiview ligado",
+        "spweb_help": "O som do Spotify Browser chega ao output através de um dispositivo de captura que ouça o browser (cabo virtual, p. ex. VB-Cable: põe a saída do browser no cabo em Definições do Windows > Som > Mistura de volume, e escolhe aqui a entrada do cabo; ou «Mistura estéreo»). Sem dispositivo, o output mostra só a imagem. Não minimizes a janela do browser.", "lg_consent": "Abrir browser e aceitar cookies…", "lg_consent_ok": "✓ cookies aceites (usados por todos os vídeos)", "co_out_name": "Composto", "co_make_out": "Output do canvas", "mv_front": "Para a frente", "mv_back": "Para trás", "rt_aout": "Áudio do Output", "rt_hint": "A imagem é a do output (usa uma resolução fixa no output; com «Original» o stream pára se o tamanho mudar). «Áudio do Output» envia o som do que o output toca (ficheiros e YouTube; inputs em direto / slideshow ficam em silêncio); ou escolhe um dispositivo de captura.", "rt_start": "Iniciar stream", "rt_on": "Stream ativo (iniciar / parar)", "rt_tab_name": "Nome do separador:", "rt_tab_def": "RTMP {n}", "rec_chk": "⏺ Gravar (iniciar / parar)", "rec_running": "A gravar há {t}", "rt_stop": "Parar stream", "rt_idle": "Parado", "rt_connecting": "A ligar ao servidor…", "rt_live": "Em direto há {t} · {br} · velocidade {sp} · {fr} frames", "rt_need_url": "Live Stream ({name}): indica o endereço de destino", "ls_start_all": "Iniciar todas", "ls_stop_all": "Parar todas", "ls_start_n": "▶ Iniciar {n}", "ls_stop_n": "■ Parar {n}", "ls_not_set": "(por configurar…)", "ls_settings": "Definições…", "ls_in_all": "Incluir em «Start All»", "ls_codec": "Codec:", "ls_ts_codec": "MPEG-2 Video (áudio MPEG Layer II)", "ls_codec_auto": "Auto (placa gráfica se houver, senão x264)", "ls_srt_url": "Endereço SRT:", "ls_srt_mode": "Modo:", "ls_latency": "Latência (ms):", "ls_pass": "Frase-passe:", "ls_streamid": "ID da transmissão:", "ls_ts_url": "Destino MPEG-TS:", "ls_ts_hint": "Ex.: udp://239.0.0.1:1234 (multicast), udp://192.168.1.50:5000 ou tcp://192.168.1.50:5000. Abre-se no VLC, vMix, OBS, descodificadores IP…", "ls_lan_port": "Porta:", "ls_lan_hint": "Outros dispositivos da rede abrem o endereço acima num browser (o player usa hls.js; iPhone / Safari reproduzem diretamente; no VLC abre-se …/index.m3u8). Latência de alguns segundos. O Windows pode pedir autorização na firewall.", "rt_err": "Live Stream ({name}) falhou: {err}", "rt_err_size": "o tamanho da imagem do output mudou (escolhe uma resolução fixa no output)", "st_split_err": "Divisão ({name}): {err}", "split_src_off": "{name}: o output de origem está desligado", "split_pick": "Split de {n}", "split_nopic": "Sem imagem do output de origem", "xfade_label": "Transição:", "xt_none": "Nenhuma", "xt_crossfade": "Transição cruzada", "xt_black": "Fade por preto", "xt_wipeleft": "Wipe para a esquerda", "xt_wiperight": "Wipe para a direita", "xt_wipeup": "Wipe para cima", "xt_wipedown": "Wipe para baixo", "xt_slideleft": "Deslizar para a esquerda", "xt_slideright": "Deslizar para a direita", "st_xfade_need_np": "Crossfade precisa de numpy (pip install numpy)", "audio_out_lbl": "Áudio Out", "co_mode_slices": "Fatias", "co_mode_screens": "Ecrãs", "co_screens": "Screens do canvas", "co_scr_rot": "Rotação do screen", "ctx_input_xf": "Transformação da entrada…", "xf_open_win": "Rodar, escalar e cortar…", "xf_item_title": "Transformação da entrada", "co_arr_h": "Horizontal", "co_arr_v": "Vertical", "co_arr_g": "Grelha", "co_hint": "Marca os screens que formam o canvas · arrasta outputs/inputs para o canvas · clica num screen ou num slice para o selecionar e arrastar (clicar outra vez no mesmo sítio seleciona o que está por baixo) · setas: 1 pixel (Shift: 10) · roda do rato: zoom, botão do meio / Shift + arrastar: mover a vista · cantos redimensionam, Ctrl + canto = corner pin · botão direito: rotação do screen / remover slice", "co_snap": "Íman", "co_snap_tip": "Ao arrastar, os screens e as sources encostam às arestas uns dos outros (e do canvas)", "co_crop": "Recorte %", "co_rot": "Rotação", "co_flip_h": "Espelho horizontal", "co_flip_v": "Espelho vertical", "co_keep_ar": "Manter proporção", "co_reset_size": "Repor tamanho", "co_lock_ar": "Bloquear proporção", "co_zoom_fit": "Ajustar", "co_zoom_tip": "Zoom: roda do rato sobre o canvas (ou − / +). Mover a vista: botão do meio do rato ou Shift + arrastar. Ajustar = ver tudo", "co_reset_size_tip": "Screen: volta ao tamanho real (1 pixel do canvas = 1 pixel do ecrã). Source: o seu tamanho em pixels (ou o maior possível no canvas)", "co_keep_ar_tip": "Ajusta a altura à proporção da imagem da source (num screen: à proporção do ecrã), mantendo a largura", "co_lock_ar_tip": "Ao redimensionar pelos cantos, a proporção atual mantém-se", "co_fit": "Ajuste da imagem", "co_fit_fit": "Encaixar", "co_fit_stretch": "Esticar", "co_fit_fill": "Preencher", "co_blend": "Fusão das margens %", "co_l": "Esq", "co_t": "Topo", "co_r": "Dir", "co_b": "Base", "co_pin_reset": "Repor corner pin", "co_remove": "Remover slice", "co_none_sel": "(nenhum slice selecionado)", "st_co_on": "Output Composto ligado", "st_co_no_screen": "Output Composto: escolhe primeiro um ecrã", "co_unite_none": "Não há outputs para unir", "mv_title": "Saída Multivista", "mv_screen": "Ecrã", "mv_clear": "Limpar tiles", "yt_press_play_short": "Carrega em ▶ no preview para abrir o vídeo antes de marcar IN/OUT", "yt_press_play": "Carrega em ▶ para abrir o vídeo (barra de tempo e marcadores)", "ytl_title": "Live do YouTube", "ytl_waiting": "A ligar à live…", "mv_quality": "Qualidade dos tiles", "mv_mac_limit": "Sem vídeo (no Mac só os primeiros {n} tiles têm imagem ao vivo)", "mv_q_auto": "Automática", "mv_play_dbl": "Reproduzir com duplo clique", "mv_hint": "Arrasta outputs/inputs para o ecrã · arrasta num espaço vazio para selecionar tiles (Shift/Ctrl somam) · canto laranja redimensiona · Delete / botão direito remove", "mv_outputs": "Saídas", "mv_inputs": "Inputs (lista)", "mv_remove": "Remover tile", "st_mv_taken": "Aviso: este ecrã está a ser usado por {o}", "st_mv_no_screen": "Multiview: escolhe primeiro um ecrã", "st_mv_on": "Multiview ligado",
         "ss_autostart": "Iniciar o slideshow automaticamente ao Play", "ss_apply_close": "Aplicar e fechar", "ctx_ss_start": "Iniciar slideshow", "st_mv_same": "Aviso: este é o ecrã da interface; o Multiview fica por trás da app (duplo clique ou Esc no Multiview desliga-o)",
         "mv_rotate": "Rodar", "mv_rot_cw": "90° para a direita", "mv_rot_ccw": "90° para a esquerda", "mv_fit_aspect": "Ajustar ao aspeto da fonte", "mv_copy_size": "Copiar tamanho", "mv_paste_size": "Colar tamanho", "mv_copy_pos": "Copiar posição", "mv_paste_pos": "Colar posição",
-        "btn_capture": "Captura", "xf_btn": "Transformar", "xf_title": "Output Transform", "xf_rot": "Rotação", "xf_sx": "Escala horizontal %", "xf_sy": "Escala vertical %", "xf_link": "Ligar horizontal e vertical", "xf_crop": "Cortar (% da imagem; a imagem fica mais pequena)", "xf_reset": "Repor", "xf_hint": "Muda a própria imagem (aspeto incluído): tudo o que vem a seguir (formato do output, NDI, Multiview, Composite) recebe a imagem já esticada, encolhida, rodada ou cortada. O Input Transform aplica-se à fonte onde quer que ela toque; o Output Transform a tudo o que esse output mostra. Escala abaixo de 100 % = imagem mais pequena com preto à volta; acima = maior, cortada nas bordas; o corte deixa as bordas a preto. O monitor do output mostra o resultado.",  "cap_kind_video": "Dispositivo de vídeo", "cap_kind_audio": "Dispositivo de áudio", "cap_kind_screen": "Captura de ecrã", "cap_kind_window": "Captura de janela", "cap_kind_lavfi": "Fonte de teste", "cap_mi_video": "Dispositivo de vídeo (câmara / placa)…", "cap_mi_audio": "Dispositivo de áudio…", "cap_mi_screen": "Captura de ecrã…", "cap_mi_window": "Captura de janela…", "cap_title": "CAPTURA", "cap_waiting": "A iniciar a captura…", "cap_loading": "A procurar dispositivos…", "cap_none": "Nenhum dispositivo encontrado (a lista usa o ffmpeg e o DirectShow do Windows).", "cap_device": "Dispositivo", "cap_mode": "Modo", "cap_auto": "Automático", "cap_add": "Adicionar", "cap_refresh": "Atualizar", "cap_col_dev": "Dispositivo", "cap_col_ch": "Canais", "cap_col_bits": "Bits", "cap_col_rate": "Frequência", "cap_hint_audio": "Para capturar o som do sistema escolhe «Stereo Mix» ou «virtual-audio-capturer», se existir (Windows → Som → Gravação → mostrar dispositivos desativados).", "cap_screen_all": "Todos os ecrãs", "cap_windows_only": "A captura de ecrã e de janela só funciona no Windows.", "st_cap_added": "Captura «{name}» adicionada",
+        "btn_capture": "Captura", "xf_btn": "Transformar", "xf_title": "Transformação da saída", "xf_rot": "Rotação", "xf_sx": "Escala horizontal %", "xf_sy": "Escala vertical %", "xf_link": "Ligar horizontal e vertical", "xf_crop": "Cortar (% da imagem; a imagem fica mais pequena)", "xf_reset": "Repor", "xf_hint": "Muda a própria imagem (aspeto incluído): tudo o que vem a seguir (formato do output, NDI, Multiview, Composite) recebe a imagem já esticada, encolhida, rodada ou cortada. O Input Transform aplica-se à fonte onde quer que ela toque; o Output Transform a tudo o que esse output mostra. Escala abaixo de 100 % = imagem mais pequena com preto à volta; acima = maior, cortada nas bordas; o corte deixa as bordas a preto. O monitor do output mostra o resultado.",  "cap_kind_video": "Dispositivo de vídeo", "cap_kind_audio": "Dispositivo de áudio", "cap_kind_screen": "Captura de ecrã", "cap_kind_window": "Captura de janela", "cap_kind_lavfi": "Fonte de teste", "cap_mi_video": "Dispositivo de vídeo (câmara / placa)…", "cap_mi_audio": "Dispositivo de áudio…", "cap_mi_screen": "Captura de ecrã…", "cap_mi_window": "Captura de janela…", "cap_title": "CAPTURA", "cap_waiting": "A iniciar a captura…", "cap_loading": "A procurar dispositivos…", "cap_none": "Nenhum dispositivo encontrado (a lista usa o ffmpeg e o DirectShow do Windows).", "cap_device": "Dispositivo", "cap_mode": "Modo", "cap_auto": "Automático", "cap_add": "Adicionar", "cap_refresh": "Atualizar", "cap_col_dev": "Dispositivo", "cap_col_ch": "Canais", "cap_col_bits": "Bits", "cap_col_rate": "Frequência", "cap_hint_audio": "Para capturar o som do sistema escolhe «Stereo Mix» ou «virtual-audio-capturer», se existir (Windows → Som → Gravação → mostrar dispositivos desativados).", "cap_screen_all": "Todos os ecrãs", "cap_windows_only": "A captura de ecrã e de janela só funciona no Windows.", "st_cap_added": "Captura «{name}» adicionada",
         "cap_apply": "Aplicar", "cap_fps_range": "Este modo só aceita entre {lo} e {hi} fps.", "cap_mouse": "Mostrar o rato", "cap_dev_opts": "Opções do dispositivo…", "cap_preview": "Pré-visualização",
         "cap_prev_wait": "A iniciar a pré-visualização…", "cap_prev_live": "Fonte ativa.", "cap_prev_err": "Erro: {err}", "cap_prev_nolib": "Pré-visualização indisponível (libmpv).",
         "cap_fps_bad": "FPS inválido (use um número entre 1 e 240, ex.: 25 ou 29.97).", "cap_dev_opts_busy": "A abrir as opções do dispositivo…",
@@ -18650,7 +18677,7 @@ STR = {
         "ndi_low_bw": "Baixa largura de banda",
         "ndi_refresh": "Atualizar lista",
         "ndi_none": "(nenhuma fonte NDI encontrada)",
-        "ndi_title": "NDI INPUT",
+        "ndi_title": "ENTRADA NDI",
         "ndi_source": "Fonte",
         "ndi_waiting": "A aguardar sinal NDI…",
         "ndi_missing_lib": "NDI indisponível. Instale: pip install ndi-python numpy",
@@ -18682,7 +18709,7 @@ STR = {
         "yt_opt_video": "Importar só este vídeo",
         "yt_opt_playlist": "Importar a playlist completa",
         "yt_pl_loading": "A obter a playlist…",
-        "yt_pl_title": "Playlist: {title}",
+        "yt_pl_title": "Lista: {title}",
         "yt_pl_count": "{n} vídeos serão importados como itens separados.",
         "yt_pl_err": "Não foi possível ler a playlist: {err}",
         "yt_pl_empty": "a playlist está vazia ou é privada",
@@ -18695,9 +18722,9 @@ STR = {
         "dlg_save_pl": "Guardar playlist",
         "ft_media": "Multimédia",
         "ft_all": "Todos",
-        "ft_playlist": "Show (*.mmp)",
+        "ft_playlist": "Espetáculo (*.mmp)",
         "ft_playlist_old": "Playlist antiga (*.json)",
-        "ft_playlist_any": "Show (*.mmp, *.json)",
+        "ft_playlist_any": "Espetáculo (*.mmp, *.json)",
         "ask_replace": "Substituir a lista atual pela playlist selecionada?",
         "st_pl_saved": "Playlist guardada: {name}",
         "st_pl_opened": "Playlist aberta: {name} ({n} itens).",
@@ -18718,7 +18745,7 @@ STR = {
         "shuf_all": "Shuffle em tudo",
         "shuf_sel": "Shuffle nos selecionados",
         "shuf_out": "Shuffle por Output",
-        "shuf_output_lbl": "Output:", "shuf_m_own": "Todos os itens deste output", "shuf_m_sel": "Só os itens selecionados deste output",
+        "shuf_output_lbl": "Saída:", "shuf_m_own": "Todos os itens deste output", "shuf_m_sel": "Só os itens selecionados deste output",
         "btn_apply": "Aplicar",
         "btn_close": "Fechar",
         "ask_new_name": "Novo nome:",
@@ -18755,11 +18782,11 @@ STR = {
         "ask_clear_all": "Remover todos os {n} itens da lista?",
         "st_selected": "{n} item(ns) selecionado(s).",
         "st_hdr_applied": "Aplicado a {n} item(ns).",
-        "btn_slideshow": "Slideshow",
+        "btn_slideshow": "Apresentação de imagens",
         "btn_countdown": "Contagem decrescente",
         "btn_teleprompter": "Teleponto",
         "tp_title": "Teleponto — {name}",
-        "tp_output": "Output:",
+        "tp_output": "Saída:",
         "tp_font": "Tipo de letra:",
         "tp_size": "Tamanho:",
         "tp_color": "Cor da letra:",
@@ -18771,8 +18798,8 @@ STR = {
         "tp_auto": "Rolagem automática (desligada = manual)",
         "tp_wheel_hint": "Roda do rato: automático → muda a velocidade (negativa = sentido inverso) · manual → rola o texto (também ↑ ↓ PgUp PgDn).",
         "ctx_tp_panel": "Painel do teleponto…",
-        "tp_play": "Play",
-        "tp_stop": "Stop",
+        "tp_play": "Reproduzir",
+        "tp_stop": "Parar",
         "tp_info": "Teleponto «{name}» — {state}",
         "tp_state_run": "a correr",
         "tp_state_stop": "parado",
@@ -18781,7 +18808,7 @@ STR = {
         "ft_images": "Imagens",
         "ft_videos": "Vídeos",
         "ft_audio_files": "Áudio",
-        "ss_win_title": "Slideshow — {name}",
+        "ss_win_title": "Apresentação de imagens — {name}",
         "ss_sec_media": "Imagens e vídeos",
         "ss_sec_audio": "Áudio",
         "ss_sec_opts": "Opções",
@@ -18793,7 +18820,7 @@ STR = {
         "ssfx_reset": "Repor efeitos", "ssfx_ask": "Valor em % (rotação: 100 % = volta completa · tamanho: 100 % = original)",
         "ssfx_asp_center": "Centrar (tamanho original)",
         "ss_clear": "Limpar",
-        "ss_shuffle": "Shuffle",
+        "ss_shuffle": "Aleatório",
         "ss_img_dur": "Duração da imagem (s)",
         "ss_trans_time": "Tempo de transição (s)",
         "ss_trans_type": "Tipo de transição",
@@ -18823,7 +18850,7 @@ STR = {
         "cd_mode_down": "Decrescente",
         "cd_mode_up": "Crescente",
         "cd_warn": "Aviso nos últimos (s)",
-        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_neon": "Néon", "cd_th_pink_neon": "Néon rosa", "cd_th_split_flap": "Painel de aeroporto (split-flap)", "cd_th_liquid_metal": "Metal líquido", "cd_th_particles": "Partículas", "cd_th_minimal": "Minimalista", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "Painel LED", "cd_th_gold_gala": "Gala dourada", "cd_th_party": "Festa", "cd_th_christmas": "Natal", "cd_th_candy_cane": "Bengala de Natal", "cd_th_snowy_night": "Noite de neve", "cd_th_new_year": "Passagem de ano", "cd_th_champagne": "Champanhe", "cd_th_disco": "Disco", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Anel de progresso", "cd_th_tech_launch": "Lançamento tech", "cd_th_gradient_flow": "Gradiente", "cd_th_clean_light": "Luz clara", "cd_th_geometric": "Geométrico", "cd_end_year": "FELIZ {ano}!", "upd_now": "Atualizar app", "rec_need_format": "Para gravar, escolhe a Resolução e a Taxa de frames do output (estão as duas em «Original»): a gravação precisa de um tamanho e de um ritmo fixos.", "about_logs": "Pasta dos logs", "upd_auto": "Procurar atualizações (Search Updates)", "upd_check": "Procurar atualizações", "upd_pre": "Receber Pré-Releases para testes", "upd_checking": "A procurar uma versão nova no GitHub…", "upd_latest": "A app está atualizada (build {build}).", "upd_avail": "Nova versão disponível: {name} (build {build}). «Atualizar app» transfere-a, instala-a e reabre a app.", "upd_err": "Não foi possível procurar atualizações: {err}", "upd_confirm": "A app vai transferir {name} (build {build}), fechar, instalar a versão nova e abrir de novo.\n\nGuarda o show antes, se for preciso. Continuar?", "upd_dl": "A transferir… {done} / {total} MB", "upd_prep": "A preparar a instalação… a app fecha e abre de novo sozinha.", "upd_fail": "A atualização falhou: {err}", "cd_scene_fail": "Countdown: as cenas não podem ser desenhadas neste PC (precisa de OpenGL 3.3) - desenho clássico.", "cd_end_welcome": "BEM-VINDOS", "cd_scene_hint": "Cena do plugin Countdown Arena: fundo, cores, anel / barra e efeitos do zero vêm da cena (as fontes escolhidas abaixo têm prioridade). {ano} no texto = o ano.", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
+        "cd_theme": "Tema:", "cd_th_custom": "Personalizado", "cd_th_classic": "Clássico", "cd_th_neon": "Néon", "cd_th_pink_neon": "Néon rosa", "cd_th_split_flap": "Painel de aeroporto (split-flap)", "cd_th_liquid_metal": "Metal líquido", "cd_th_particles": "Partículas", "cd_th_minimal": "Minimalista", "cd_th_synthwave": "Synthwave", "cd_th_cinema": "Cinema", "cd_th_aurora": "Aurora", "cd_th_led_board": "Painel LED", "cd_th_gold_gala": "Gala dourada", "cd_th_party": "Festa", "cd_th_christmas": "Natal", "cd_th_candy_cane": "Bengala de Natal", "cd_th_snowy_night": "Noite de neve", "cd_th_new_year": "Passagem de ano", "cd_th_champagne": "Champanhe", "cd_th_disco": "Discoteca", "cd_th_keynote": "Keynote", "cd_th_progress_ring": "Anel de progresso", "cd_th_tech_launch": "Lançamento tech", "cd_th_gradient_flow": "Gradiente", "cd_th_clean_light": "Luz clara", "cd_th_geometric": "Geométrico", "cd_end_year": "FELIZ {ano}!", "upd_now": "Atualizar app", "rec_need_format": "Para gravar, escolhe a Resolução e a Taxa de frames do output (estão as duas em «Original»): a gravação precisa de um tamanho e de um ritmo fixos.", "about_logs": "Pasta dos logs", "upd_auto": "Procurar atualizações (Search Updates)", "upd_check": "Procurar atualizações", "upd_pre": "Receber Pré-Releases para testes", "upd_checking": "A procurar uma versão nova no GitHub…", "upd_latest": "A app está atualizada (build {build}).", "upd_avail": "Nova versão disponível: {name} (build {build}). «Atualizar app» transfere-a, instala-a e reabre a app.", "upd_err": "Não foi possível procurar atualizações: {err}", "upd_confirm": "A app vai transferir {name} (build {build}), fechar, instalar a versão nova e abrir de novo.\n\nGuarda o show antes, se for preciso. Continuar?", "upd_dl": "A transferir… {done} / {total} MB", "upd_prep": "A preparar a instalação… a app fecha e abre de novo sozinha.", "upd_fail": "A atualização falhou: {err}", "cd_scene_fail": "Countdown: as cenas não podem ser desenhadas neste PC (precisa de OpenGL 3.3) - desenho clássico.", "cd_end_welcome": "BEM-VINDOS", "cd_scene_hint": "Cena do plugin Countdown Arena: fundo, cores, anel / barra e efeitos do zero vêm da cena (as fontes escolhidas abaixo têm prioridade). {ano} no texto = o ano.", "cd_end_newyear": "FELIZ ANO NOVO!", "cd_end_xmas": "FELIZ NATAL!", "cd_tension": "Tensão aos N segundos:", "cd_sec_end": "No fim", "cd_end_logo": "Logo no fim", "cd_end_video": "Vídeo no fim", "cd_end_hint": "Ao chegar a zero: o vídeo toca uma vez (com som) em vez do countdown; sem vídeo, o logo aparece com o texto do fim. X / Y = posição do centro (% da imagem); Tamanho = % do tamanho do texto / do próprio logo / da imagem inteira (vídeo).", "cd_sec_msgs": "Mensagens de texto", "cd_px": "X %", "cd_py": "Y %", "cd_psize": "Tamanho %", "cd_msg_at": "Aos", "cd_msg_min": "min:", "cd_msg_hint": "A mensagem aparece (no sítio de X / Y, com o seu tamanho) a partir dos N minutos que faltam e fica até à seguinte (ou até ao fim). 0 = desligada.", "cd_end_text": "Texto no fim",
         "cd_ring": "Mostrar o anel",
         "cd_info": "{name}\nContagem · {total}\n{state}",
         "cd_state_running": "a correr",
@@ -18831,6 +18858,10 @@ STR = {
         "cd_state_done": "terminada",
         "cd_negative": "Permitir contagem negativa",
         "cd_auto_start": "Iniciar a contagem ao dar Play",
+        "res_cpu": "CPU", "res_gpu": "GPU", "res_ram": "RAM", "res_net": "Rede", "res_disk": "Disco",
+        "res_tip": "Utilização do computador inteiro (não só desta app), atualizada a cada segundo. Rede: a placa mais ocupada face à sua velocidade. Disco: o disco mais ocupado (tempo ativo). GPU: NVIDIA através do driver; outras placas pelos contadores do Windows",
+        "tp_default_name": "Teleponto", "btn_testpat": "▦ Padrão de teste", "sync_broadcast": "Difundir",
+        "sync_role_main": "Principal", "sync_role_backup": "Reserva",
         "cd_on_play": "Ao Reproduzir", "cd_on_play_restart": "Reiniciar", "cd_on_play_resume": "Retomar",
         "cd_on_play_tip": "Reiniciar: cada Play começa a contagem do início · Retomar: o Play continua de onde ficou (Stop e Pausa do output também pausam a contagem)",
         "cd_sec_bg": "Fundo",
@@ -18851,7 +18882,7 @@ STR = {
         "cd_center": "Centrar",
 
         "ss_loop": "Repetir a lista em ciclo",
-        "ss_title": "SLIDESHOW",
+        "ss_title": "APRESENTAÇÃO DE IMAGENS",
         "ss_state_prep": "a preparar…",
         "ss_state_live": "a reproduzir",
         "ss_state_idle": "parado — começa quando é reproduzido",
@@ -18889,7 +18920,7 @@ STR = {
         "cd_full_date": "{dow}, {d} de {month} de {y}",
         "ss_res": "Resolução",
         "ss_conv": "Converter e importar como MP4",
-        "ss_conv_auto": "Auto (CRF)",
+        "ss_conv_auto": "Automático (CRF)",
         "ss_conv_vbr": "Bitrate de vídeo (kbit/s)",
         "ss_conv_fps": "Taxa de frames (vídeo)",
         "ss_conv_abr": "Bitrate de áudio (kbit/s)",
@@ -18943,7 +18974,7 @@ STR = {
         "yt_q_audio": "Qualidade do áudio:",
         "yt_q_best": "Automática",
         "yt_q_abr": "até {n} kbps",
-        "yt_hw": "Hardware Decoder",
+        "yt_hw": "Descodificação por hardware",
         "yt_hw_hint": "Desligado = descodificação por software (mais estável, usa mais CPU).",
     },
     "en": {
@@ -19370,6 +19401,10 @@ STR = {
         "cd_state_done": "finished",
         "cd_negative": "Allow negative counting",
         "cd_auto_start": "Start counting on Play",
+        "res_cpu": "CPU", "res_gpu": "GPU", "res_ram": "RAM", "res_net": "Network", "res_disk": "Disk",
+        "res_tip": "Use of the whole computer (not only this app), updated every second. Network: the busiest card against its speed. Disk: the busiest disk (active time). GPU: NVIDIA through its driver; other cards through Windows' counters",
+        "tp_default_name": "Teleprompter", "btn_testpat": "▦ Test pattern", "sync_broadcast": "Broadcast",
+        "sync_role_main": "Main", "sync_role_backup": "Backup",
         "cd_on_play": "On Play", "cd_on_play_restart": "Restart", "cd_on_play_resume": "Resume",
         "cd_on_play_tip": "Restart: every Play starts the count from the beginning · Resume: Play carries on from where it was (the output's Stop and Pause also pause the count)",
         "cd_sec_bg": "Background",
@@ -24282,6 +24317,163 @@ def rec_settings_clean(raw):
 
 
 HW = {"vendor": "", "gpus": [], "enc": {}, "ready": False}     # this computer's graphics vendor and the hardware encoders that work
+
+
+class ResourceMonitor:
+    """Whole-computer use, sampled once a second on a thread of its own (nothing on the Tk thread): CPU, GPU, RAM, network and
+    disk in %, None where it cannot be measured here. GPU: NVIDIA through NVML (comes with the driver), other cards on Windows
+    through the «GPU Engine» performance counters; macOS: not measured."""
+
+    def __init__(self):
+        self.values = {"cpu": None, "gpu": None, "ram": None, "net": None, "disk": None}
+        self._stop = threading.Event()
+        self._nvml = self._nv_devs = None
+        self._pdh = None
+        threading.Thread(target=self._run, daemon=True, name="res-monitor").start()
+
+    def stop(self):
+        self._stop.set()
+
+    # -- GPU ------------------------------------------------------------------------------------------------------------------
+    def _nvml_init(self):
+        names = (["nvml.dll", os.path.join(os.environ.get("ProgramW6432", r"C:\Program Files"), "NVIDIA Corporation", "NVSMI", "nvml.dll")]
+                 if IS_WIN else ["libnvidia-ml.so.1", "libnvidia-ml.so"])
+        for n in names:
+            try:
+                lib = ctypes.CDLL(n)
+                if lib.nvmlInit_v2() != 0:
+                    continue
+                cnt = ctypes.c_uint(0)
+                lib.nvmlDeviceGetCount_v2(ctypes.byref(cnt))
+                devs = []
+                for i in range(cnt.value):
+                    h = ctypes.c_void_p()
+                    if lib.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(h)) == 0:
+                        devs.append(h)
+                if devs:
+                    self._nvml, self._nv_devs = lib, devs
+                    return True
+            except (OSError, AttributeError):
+                pass
+        return False
+
+    def _gpu_nvml(self):
+        class Util(ctypes.Structure):
+            _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+        best = None
+        for h in self._nv_devs:
+            u = Util()
+            if self._nvml.nvmlDeviceGetUtilizationRates(h, ctypes.byref(u)) == 0:
+                best = max(best or 0, int(u.gpu))
+        return best
+
+    def _pdh_init(self):
+        try:
+            from ctypes import wintypes as wt
+            pdh = ctypes.WinDLL("pdh")
+            q, c = wt.HANDLE(), wt.HANDLE()
+            if pdh.PdhOpenQueryW(None, None, ctypes.byref(q)) != 0:
+                return False
+            if pdh.PdhAddEnglishCounterW(q, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", None, ctypes.byref(c)) != 0:
+                pdh.PdhCloseQuery(q)
+                return False
+            pdh.PdhCollectQueryData(q)
+            self._pdh = (pdh, q, c)
+            return True
+        except (OSError, AttributeError):
+            return False
+
+    def _gpu_pdh(self):
+        from ctypes import wintypes as wt
+        pdh, q, c = self._pdh
+
+        class FMT(ctypes.Structure):
+            _fields_ = [("CStatus", wt.DWORD), ("pad", wt.DWORD), ("doubleValue", ctypes.c_double)]
+
+        class ITEM(ctypes.Structure):
+            _fields_ = [("szName", wt.LPWSTR), ("FmtValue", FMT)]
+        if pdh.PdhCollectQueryData(q) != 0:
+            return None
+        size, count = wt.DWORD(0), wt.DWORD(0)
+        pdh.PdhGetFormattedCounterArrayW(c, 0x00000200, ctypes.byref(size), ctypes.byref(count), None)    # PDH_FMT_DOUBLE
+        if not size.value:
+            return 0
+        buf = ctypes.create_string_buffer(size.value)
+        if pdh.PdhGetFormattedCounterArrayW(c, 0x00000200, ctypes.byref(size), ctypes.byref(count), buf) != 0:
+            return None
+        items = ctypes.cast(buf, ctypes.POINTER(ITEM))
+        per_gpu = {}
+        for i in range(count.value):                                 # one counter per engine of each process: summed per adapter
+            name = items[i].szName or ""
+            m = re.search(r"luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)", name)
+            key = m.group(1) if m else ""
+            per_gpu[key] = per_gpu.get(key, 0.0) + max(0.0, items[i].FmtValue.doubleValue)
+        return int(min(100.0, max(per_gpu.values() or [0.0])))
+
+    # -- loop -----------------------------------------------------------------------------------------------------------------
+    def _run(self):
+        try:
+            import psutil
+        except Exception:
+            psutil = None
+        gpu_mode = "nvml" if self._nvml_init() else ("pdh" if IS_WIN and self._pdh_init() else "")
+        prev_net = prev_disk = None
+        t_prev = time.monotonic()
+        if psutil is not None:
+            try:
+                psutil.cpu_percent(None)
+            except Exception:
+                pass
+        while not self._stop.wait(1.0):
+            now = time.monotonic()
+            dt = max(0.2, now - t_prev)
+            t_prev = now
+            v = dict(self.values)
+            if psutil is not None:
+                try:
+                    v["cpu"] = int(round(psutil.cpu_percent(None)))
+                    v["ram"] = int(round(psutil.virtual_memory().percent))
+                except Exception:
+                    pass
+                try:                                             # network: the busiest card, against its link speed
+                    nic = psutil.net_io_counters(pernic=True)
+                    st = psutil.net_if_stats()
+                    if prev_net is not None:
+                        best = 0.0
+                        for n, c in nic.items():
+                            sp = getattr(st.get(n), "speed", 0) or 0
+                            if n in prev_net and sp > 0 and getattr(st.get(n), "isup", False):
+                                bits = ((c.bytes_sent - prev_net[n].bytes_sent) + (c.bytes_recv - prev_net[n].bytes_recv)) * 8
+                                best = max(best, 100.0 * bits / dt / (sp * 1e6))
+                        v["net"] = int(round(min(100.0, best)))
+                    prev_net = nic
+                except Exception:
+                    pass
+                try:                                             # disk: the busiest disk's active time
+                    dk = psutil.disk_io_counters(perdisk=True)
+                    if prev_disk is not None:
+                        best = 0.0
+                        for n, c in dk.items():
+                            if n in prev_disk:
+                                p = prev_disk[n]
+                                busy = getattr(c, "busy_time", None)
+                                if busy is not None and getattr(p, "busy_time", None) is not None:
+                                    ms = busy - p.busy_time
+                                else:
+                                    ms = (c.read_time - p.read_time) + (c.write_time - p.write_time)
+                                best = max(best, 100.0 * ms / (dt * 1000.0))
+                        v["disk"] = int(round(min(100.0, best)))
+                    prev_disk = dk
+                except Exception:
+                    pass
+            try:
+                if gpu_mode == "nvml":
+                    v["gpu"] = self._gpu_nvml()
+                elif gpu_mode == "pdh":
+                    v["gpu"] = self._gpu_pdh()
+            except Exception:
+                v["gpu"] = None
+            self.values = v
 
 
 def hw_vendor(names):
@@ -31760,7 +31952,7 @@ class App:
             ip = next((r for r in ifs if r[1] == v_if.get()), None)
             v_dest.set(dmx_broadcast(ip[0], ip[2]) if ip else "255.255.255.255")
             gen_changed()
-        ttk.Button(gen, text="Broadcast", takefocus=False, command=bcast).grid(row=2, column=2, sticky="w", padx=(4, 0))
+        ttk.Button(gen, text=self.t("sync_broadcast"), takefocus=False, command=bcast).grid(row=2, column=2, sticky="w", padx=(4, 0))
         v_port = tk.StringVar(master=w, value=str(cfg["port"]))
         v_fps = tk.StringVar(master=w, value=str(cfg["fps"]))
         v_master = tk.IntVar(master=w, value=cfg["master"])
@@ -34461,8 +34653,8 @@ class App:
         ttk.Label(pad, text=self.t("sy_role")).grid(row=0, column=0, sticky="w")
         rf = ttk.Frame(pad)
         rf.grid(row=0, column=1, sticky="w", pady=2)
-        ttk.Radiobutton(rf, text="Main", value="main", variable=role_v, takefocus=False).pack(side="left", padx=(0, 14))
-        ttk.Radiobutton(rf, text="Backup", value="backup", variable=role_v, takefocus=False).pack(side="left")
+        ttk.Radiobutton(rf, text=self.t("sync_role_main"), value="main", variable=role_v, takefocus=False).pack(side="left", padx=(0, 14))
+        ttk.Radiobutton(rf, text=self.t("sync_role_backup"), value="backup", variable=role_v, takefocus=False).pack(side="left")
         rows = (("sy_host", host_v, 22), ("sy_port", port_v, 8), ("sy_key", key_v, 16), ("sy_fail", fail_v, 5))
         for n, (lab, var, wd) in enumerate(rows, start=1):
             ttk.Label(pad, text=self.t(lab)).grid(row=n, column=0, sticky="w", pady=2)
@@ -34659,7 +34851,7 @@ class App:
         self.co_btn.pack(side="left", padx=(0, 12))
         co["mode"] = "slice"                                     # (no modes any more: a click picks the screen or the slice under it)
         ttk.Button(top, text=self.t("mv_clear"), command=self._co_clear, takefocus=False).pack(side="left", padx=(8, 0))
-        self.co_tp_btn = ttk.Button(top, text="▦ Test pattern", takefocus=False, command=lambda: self._tp_menu(self.co_tp_btn, "co"))
+        self.co_tp_btn = ttk.Button(top, text=self.t("btn_testpat"), takefocus=False, command=lambda: self._tp_menu(self.co_tp_btn, "co"))
         self.co_tp_btn.pack(side="left", padx=(8, 0))
         self._tip(self.co_tp_btn, "tp_tip")
         self._tp_btn_style("co", None)
@@ -42481,7 +42673,10 @@ class App:
                 ttk.Label(body, text=self.t("isf_no_inputs"), style="Hint.TLabel").grid(row=0, column=0, sticky="w")
             for r, d in enumerate(meta["INPUTS"]):
                 name, ty = d["NAME"], d["TYPE"]
-                ttk.Label(body, text=str(d.get("LABEL") or name)[:40]).grid(row=r, column=0, sticky="w", padx=(0, 10), pady=4)
+                lab = str(d.get("LABEL") or name)
+                if self.lang != "pt":                        # (the built-in effects carry Portuguese labels)
+                    lab = ISF_LABEL_EN.get(lab, lab)
+                ttk.Label(body, text=lab[:40]).grid(row=r, column=0, sticky="w", padx=(0, 10), pady=4)
                 cell = ttk.Frame(body)
                 cell.grid(row=r, column=1, sticky="we", pady=4)
                 v = cur_val(d)
@@ -44447,7 +44642,7 @@ class App:
         it = self._new_item("countdown://pending")
         cd = cd_default()
         cd.update(auto_start=False, tp=tp_default())
-        name = self._next_name(self.t("btn_teleprompter") or "Teleprompter")   # (in the app's language, not always «Teleponto»)
+        name = self._next_name(self.t("tp_default_name"))   # (in the app's language; the button's text carries an icon: «☰ Teleprompter 1» in V0.27)
         if doc:
             text, err = tp_read_document(doc)
             if err or not text.strip():
@@ -45990,7 +46185,7 @@ class App:
         if live and jitter:
             values = (("demuxer_lavf_format", ""), ("cache", "yes"), ("cache_secs", 6.0), ("demuxer_readahead_secs", 3.0),
                       ("demuxer_lavf_analyzeduration", 1.0), ("demuxer_lavf_probesize", 2000000),
-                      ("vd_lavc_threads", 0), ("video_latency_hacks", False), ("audio_buffer", 0.2), ("cache_pause", True),
+                      ("vd_lavc_threads", DEC_THREADS), ("video_latency_hacks", False), ("audio_buffer", 0.2), ("cache_pause", True),
                       ("cache_pause_initial", True), ("cache_pause_wait", 2.0))
         elif live and vc:
             # a video-call participant (already paced evenly by VCParticipantSource): nothing held back (a buffer only lets
@@ -45999,7 +46194,7 @@ class App:
             if IS_MAC:
                 values = (("demuxer_lavf_format", ""), ("cache", "no"), ("demuxer_readahead_secs", 0.1),
                           ("demuxer_lavf_analyzeduration", 0.5), ("demuxer_lavf_probesize", 1000000),
-                          ("vd_lavc_threads", 0), ("video_latency_hacks", False), ("audio_buffer", 0.1), ("cache_pause", False))
+                          ("vd_lavc_threads", DEC_THREADS), ("video_latency_hacks", False), ("audio_buffer", 0.1), ("cache_pause", False))
             else:
                 # Windows: mpv's own «low-latency» profile. One decoding thread (with N threads the decoder holds N pictures back:
                 # 8-16 here), the hardware decoder not waiting for a queue, 30 ms of sound buffer (was 100), the stream's own
@@ -46021,11 +46216,11 @@ class App:
         elif live:
             values = (("demuxer_lavf_format", ""), ("cache", "no"), ("demuxer_readahead_secs", 0.1),
                       ("demuxer_lavf_analyzeduration", 0.5), ("demuxer_lavf_probesize", 1000000),
-                      ("vd_lavc_threads", 1 if lowlat else 0), ("video_latency_hacks", bool(lowlat)),
+                      ("vd_lavc_threads", 1 if lowlat else DEC_THREADS), ("video_latency_hacks", bool(lowlat)),
                       ("audio_buffer", 0.0 if lowlat else 0.2), ("cache_pause", False))
         else:
             values = (("demuxer_lavf_format", ""), ("cache", "auto"), ("cache_secs", 1000.0), ("demuxer_readahead_secs", 1.0),
-                      ("demuxer_lavf_analyzeduration", 0), ("demuxer_lavf_probesize", 5000000), ("vd_lavc_threads", 0),
+                      ("demuxer_lavf_analyzeduration", 0), ("demuxer_lavf_probesize", 5000000), ("vd_lavc_threads", DEC_THREADS),
                       ("video_latency_hacks", False), ("audio_buffer", 0.2), ("cache_pause", True), ("cache_pause_initial", False),
                       ("cache_pause_wait", 1.0))
         if not (live and vc) and getattr(player, "_vc_rebase", False):
@@ -56902,7 +57097,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.227", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.228", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -58439,7 +58634,7 @@ class App:
         b = self.__dict__.get("co_tp_btn") if kind == "co" else getattr(out, "tp_btn", None)
         try:
             if b is not None and b.winfo_exists():
-                b.configure(text="▦ Test pattern" + (" •" if on else ""))
+                b.configure(text=self.t("btn_testpat") + (" •" if on else ""))
         except tk.TclError:
             pass
 
@@ -61467,7 +61662,7 @@ class App:
         out.dmx_btn.pack(side="left", padx=(4, 0))
         if dmx_clean(getattr(out, "dmx", None)).get("on"):           # (a show with Art-Net on: the button is lit)
             out.dmx_btn.configure(text="◈ DMX •", style="IconOn.TButton")
-        out.tp_btn = self._icon(tools_in, "▦ Test pattern", None, "tp_tip", width=0)
+        out.tp_btn = self._icon(tools_in, self.t("btn_testpat"), None, "tp_tip", width=0)
         out.tp_btn.configure(command=lambda o=out: self._tp_menu(o.tp_btn, "out", o))
         out.tp_btn.pack(side="left", padx=(4, 0))
         out.btn = ttk.Button(sel, style="Accent.TButton", takefocus=False, width=8,
@@ -62164,6 +62359,17 @@ class App:
         hb.append(eng_cb)
         self._flow(head, hb)                            # a narrow area puts the buttons on two lines instead of hiding the last ones
         
+        # status bar under «Play» / «Stop»: the whole computer's use (CPU · GPU · RAM · network · disk), once a second
+        resbar = ttk.Frame(self.out_panel, style="Panel.TFrame")
+        resbar.pack(side="bottom", anchor="center", pady=(4, 2))
+        self._res_lbls = {}
+        for k in ("cpu", "gpu", "ram", "net", "disk"):
+            lb = ttk.Label(resbar, text="", style="Hint.TLabel")
+            lb.pack(side="left", padx=6)
+            self._res_lbls[k] = lb
+        self._tip(resbar, "res_tip")
+        self._res_mon = ResourceMonitor()
+        self.root.after(1200, self._res_update)
         foot = ttk.Frame(self.out_panel, style="Panel.TFrame")
         foot.pack(side="bottom", anchor="center", pady=(8, 0))
         self._btn(foot, "btn_play", self.play_all, style="Green.TButton").pack(side="left", padx=(0, 6))
@@ -62192,6 +62398,23 @@ class App:
         self.outs_empty_lbl.grid(row=0, column=0, columnspan=2, pady=40, padx=10)
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.root.bind_all(seq, self._on_outs_wheel, add="+")
+
+    def _res_update(self):
+        """The resource bar: values from the ResourceMonitor thread; green / amber / red by load."""
+        if self._closing:
+            return
+        try:
+            v = self._res_mon.values
+            theme = THEMES[self.theme_name]
+            for k, lb in self._res_lbls.items():
+                x = v.get(k)
+                txt = f"{self.t('res_' + k)} {x}%" if x is not None else f"{self.t('res_' + k)} —"
+                col = theme["MUTED"] if x is None else ("#2fbf71" if x < 60 else ("#e6a700" if x < 85 else "#ef5350"))
+                if lb.cget("text") != txt:
+                    lb.configure(text=txt, foreground=col)
+        except (tk.TclError, AttributeError, KeyError):
+            pass
+        self.root.after(1000, self._res_update)
 
     def _on_outs_configure(self, _e=None):
         """The outputs area has the width the user gives it (its pane); narrower than the outputs -> horizontal scroll bar."""
@@ -62385,7 +62608,10 @@ class App:
             return
         self._tp_close(self._tp_key("out", out))
         theme = THEMES[self.theme_name]
-        if ask and out.m is not None and not messagebox.askyesno(
+        busy = out.m is not None and ((not out._headless and not getattr(out, "_hidden", False)) or out.index >= 0
+                                      or getattr(out, "_rec", None) is not None or getattr(out, "ndi_sender", None) is not None)
+        if ask and busy and not messagebox.askyesno(                # (only when it shows / plays / sends something: an output
+                                                                     #  with no screen and nothing on it was «on» too)
                 self.t("dlg_remove_out"), self.t("ask_remove_out", name=out.name)):
             return
         if not self._rec_ask_stop(out):                     # a recording of this output must be stopped (and saved) first

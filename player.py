@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.226)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.227)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3386,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.226":
+            if fh.read().strip() == "v5.38.227":
                 return
     except OSError:
         pass
@@ -3395,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.226")
+                fh.write("v5.38.227")
         except OSError:
             pass
         try:
@@ -3543,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.226")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.227")}
     except OSError:
         skipped = set()
 
@@ -3587,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.226\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.227\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3670,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.226\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.227\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4031,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.226 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.227 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -6666,7 +6666,10 @@ class NdiSender:
         vw = (comp.tap_want.get("vcam") or (None, None))[:2]
         if vw[0]:
             w, h = vw                                        # the same picture as the Virtual Camera: ONE composition + read-back
-        comp.tap(w & ~1, h & ~1, min(60.0, self._fps()), fmt="rgb", key=self._tap_key())     # (the chosen rate, up to 60)
+        # BGRA straight from the GPU (the NDI picture's own layout): no per-picture RGB -> BGRX rearranging on the processor.
+        # With the Virtual Camera on at the same size, RGB is kept: ONE read-back serves both.
+        fmt = "rgb" if vw[0] else "bgra"
+        comp.tap(w & ~1, h & ~1, min(60.0, self._fps()), fmt=fmt, key=self._tap_key())     # (the chosen rate, up to 60)
         if self._ff is not None and self._ff.running():
             self._ff.stop()
         self.mode = "compositor"
@@ -6676,12 +6679,15 @@ class NdiSender:
         self._tap_seq = fr[3]
         fw, fh, raw = fr[0], fr[1], fr[2]
         try:
-            rgb = np.frombuffer(raw, dtype=np.uint8).reshape(fh, fw, 3)[::-1]          # (read back bottom-up)
-            frame = np.empty((fh, fw, 4), dtype=np.uint8)
-            frame[:, :, 0] = rgb[:, :, 2]
-            frame[:, :, 1] = rgb[:, :, 1]
-            frame[:, :, 2] = rgb[:, :, 0]
-            frame[:, :, 3] = 255
+            if len(raw) == fw * fh * 4:                                                # BGRA: only turned right side up
+                frame = np.ascontiguousarray(np.frombuffer(raw, dtype=np.uint8).reshape(fh, fw, 4)[::-1])
+            else:
+                rgb = np.frombuffer(raw, dtype=np.uint8).reshape(fh, fw, 3)[::-1]      # (read back bottom-up)
+                frame = np.empty((fh, fw, 4), dtype=np.uint8)
+                frame[:, :, 0] = rgb[:, :, 2]
+                frame[:, :, 1] = rgb[:, :, 1]
+                frame[:, :, 2] = rgb[:, :, 0]
+                frame[:, :, 3] = 255
         except Exception:
             return True
         with self._lock:
@@ -18136,8 +18142,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.226"
-APP_VERSION = "Beta V0.28"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.227"
+APP_VERSION = "Beta V0.29"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18145,7 +18151,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.226» / «...-build-v5.38.226-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.227» / «...-build-v5.38.227-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18825,6 +18831,8 @@ STR = {
         "cd_state_done": "terminada",
         "cd_negative": "Permitir contagem negativa",
         "cd_auto_start": "Iniciar a contagem ao dar Play",
+        "cd_on_play": "Ao Reproduzir", "cd_on_play_restart": "Reiniciar", "cd_on_play_resume": "Retomar",
+        "cd_on_play_tip": "Reiniciar: cada Play começa a contagem do início · Retomar: o Play continua de onde ficou (Stop e Pausa do output também pausam a contagem)",
         "cd_sec_bg": "Fundo",
         "cd_bg_color": "Cor…",
         "cd_bg_image": "Imagem / vídeo…",
@@ -19362,6 +19370,8 @@ STR = {
         "cd_state_done": "finished",
         "cd_negative": "Allow negative counting",
         "cd_auto_start": "Start counting on Play",
+        "cd_on_play": "On Play", "cd_on_play_restart": "Restart", "cd_on_play_resume": "Resume",
+        "cd_on_play_tip": "Restart: every Play starts the count from the beginning · Resume: Play carries on from where it was (the output's Stop and Pause also pause the count)",
         "cd_sec_bg": "Background",
         "cd_bg_color": "Color…",
         "cd_bg_image": "Image / video…",
@@ -24311,15 +24321,63 @@ def nvenc_legacy_path():
     return os.path.join(app_data_dir(), "tools", "ffmpeg_nvenc", "ffmpeg.exe")
 
 
+_HW_ENC_CACHE = {"lock": threading.Lock(), "data": None}
+
+
+def _hw_enc_cache_key(ff, name, vendor):
+    """What decides whether an encoder works: this ffmpeg (path, size, date) and the graphics driver's encoder libraries (their
+    size and date change with every driver update). None = unknown (not cached)."""
+    try:
+        st = os.stat(ff)
+        parts = [os.path.abspath(ff).lower(), str(st.st_size), str(int(st.st_mtime)), name, vendor]
+        if IS_WIN:
+            sysd = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+            for dll in ("nvEncodeAPI64.dll", "nvcuda.dll", "amfrt64.dll", "libmfx64-gen.dll", "libvpl.dll", "libmfxhw64.dll"):
+                try:
+                    d = os.stat(os.path.join(sysd, dll))
+                    parts.append(f"{dll}:{d.st_size}:{int(d.st_mtime)}")
+                except OSError:
+                    pass
+        return "|".join(parts)
+    except OSError:
+        return None
+
+
 def hw_enc_test(ff, name, vendor=""):
-    """(ok, stderr) of a short encode with `name` by the ffmpeg `ff`."""
+    """(ok, stderr) of a short encode with `name` by the ffmpeg `ff`. The answer is remembered (player_logs/hw_enc_cache.json)
+    for the same ffmpeg and graphics driver: each start-up ran 2-4 test encodes again (~1-3 s) and got the same answer."""
+    key = _hw_enc_cache_key(ff, name, vendor)
+    path = os.path.join(app_data_dir(), "player_logs", "hw_enc_cache.json")
+    c = _HW_ENC_CACHE
+    with c["lock"]:
+        if c["data"] is None:
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    c["data"] = json.load(fh)
+                if not isinstance(c["data"], dict):
+                    c["data"] = {}
+            except (OSError, ValueError):
+                c["data"] = {}
+        hit = c["data"].get(key) if key else None
+    if isinstance(hit, list) and len(hit) == 3 and time.time() - float(hit[2] or 0) < 14 * 86400:
+        return bool(hit[0]), str(hit[1])
     try:
         r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=25",
                             "-frames:v", "8", "-pix_fmt", "nv12" if vendor == "intel" else "yuv420p", "-c:v", name,
                             "-b:v", "4M", "-f", "null", "-"], capture_output=True, timeout=25, creationflags=_NOWIN)
-        return r.returncode == 0, (r.stderr or b"").decode("utf-8", "replace")
+        res = (r.returncode == 0, (r.stderr or b"").decode("utf-8", "replace"))
     except (OSError, subprocess.SubprocessError) as exc:
-        return False, str(exc)
+        return False, str(exc)                                     # (not remembered: may be a passing problem)
+    if key and (res[0] or re.search(r"driver|api version|not supported|no capable devices|unknown encoder", res[1], re.I)):
+        with c["lock"]:
+            c["data"][key] = [res[0], res[1][-1500:], time.time()]
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(c["data"], fh)
+            except OSError:
+                pass
+    return res
 
 
 def nvenc_legacy_setup(progress=lambda _t: None):
@@ -27279,7 +27337,7 @@ CD_DAYS_EN = "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday"
 
 def cd_default():
     return {"total": 300.0, "mode": "down", "running": False, "acc": 0.0, "t0": 0.0, "warn": 30.0,
-            "end_text": "", "ring": True, "negative": False, "auto_start": True, "bg_color": "#000000",
+            "end_text": "", "ring": True, "negative": False, "auto_start": True, "on_play": "restart", "bg_color": "#000000",
             "bg_image": "", "scale": 100.0, "dx": 0.0, "dy": 0.0, "audio": "",
             "show_name": True, "show_hour": False, "hour12": False, "show_date": False, "show_dow": False,
             "bar": "none", "transparent": False, "counter_font": "", "text_font": "", "main": "counter", "date_fmt": "ymd", "counter_size": 150.0, "text_size": 34.0,
@@ -27335,6 +27393,8 @@ def cd_clean(raw):
         cd["end_text"] = raw["end_text"][:80]
     if raw.get("bar") in CD_BARS:
         cd["bar"] = raw["bar"]
+    if raw.get("on_play") in ("restart", "resume"):
+        cd["on_play"] = raw["on_play"]
     for key in ("ring", "negative", "auto_start", "show_name", "show_hour", "hour12", "show_date", "show_dow", "transparent", "zero_red",
                 "ring_auto"):
         if isinstance(raw.get(key), bool):
@@ -28115,6 +28175,12 @@ class App:
         self._style_lock_btn()
         self._lock_box_size()
         self._lang_btn_update()
+        try:                                             # (these two kept the old language: «Light theme», «View: Thumbnails»)
+            self.theme_btn.configure(text=("☀ " + self.t("theme_light")) if self.theme_name == "dark" else ("☾ " + self.t("theme_dark")))
+            vm = getattr(self, "view_mode", "details")
+            self.view_btn.configure(text=self.t("btn_view") + ": " + self.t("view_" + vm) + " ▾")
+        except (AttributeError, tk.TclError):
+            pass
         self._update_pickers()
         self._update_title()
         self._refresh_info()
@@ -28269,6 +28335,11 @@ class App:
             self.out_panel.configure(style="Panel.TFrame")
         if hasattr(self, "out_canvas") and self.out_canvas:
             self.out_canvas.configure(bg=THEMES[self.theme_name]["PANEL"])
+        if getattr(self, "outs_empty_lbl", None) is not None:      # («No outputs» kept the old theme's background: a dark box)
+            try:
+                self.outs_empty_lbl.configure(background=THEMES[self.theme_name]["PANEL"])
+            except tk.TclError:
+                pass
         self._destroy_fade_widgets()
         self._refresh_all()
         self.status_t("st_ready_short")
@@ -40105,8 +40176,9 @@ class App:
             if item.get("is_countdown") and item["cd"].get("tp") is not None:
                 self._tp_start(item)
             elif item.get("is_countdown") and item["cd"].get("auto_start"):
-                self._cd_control(item, "reset")
-                self._cd_control(item, "start")
+                if item["cd"].get("on_play") != "resume":       # «Ao Reproduzir: Reiniciar»: from the start every time
+                    self._cd_control(item, "reset")
+                self._cd_control(item, "start")                 # «Retomar»: from where it was (a finished count starts again)
             self._rehide(out)
             if item.get("mute") or getattr(out, "out_mute", tk.BooleanVar()).get():
                 try:
@@ -40167,6 +40239,13 @@ class App:
                 return k
         return next((k for k, it in enumerate(self.items) if it["output"] == out.num), None)
 
+    def _cd_follow_output(self, out, running):
+        """«Ao Reproduzir: Retomar»: the countdown on this output pauses with the output's Stop / Pause and goes on with its Play."""
+        it = self._cur_item(out)
+        cd = (it or {}).get("cd") if (it or {}).get("is_countdown") else None
+        if cd and cd.get("tp") is None and cd.get("auto_start") and cd.get("on_play") == "resume" and cd["running"] != running:
+            self._cd_control(it, "start" if running else "pause")
+
     def toggle_pause(self, out):
         try:
             if not out.m or out.index < 0:
@@ -40177,6 +40256,7 @@ class App:
                 self.play_index(out.index)
             else:
                 out.m.pause = not out.m.pause
+                self._cd_follow_output(out, not out.m.pause)
         except SHUTDOWN:
             self._output_lost(out)
 
@@ -40205,6 +40285,7 @@ class App:
                         pass
 
     def stop(self, out):
+        self._cd_follow_output(out, False)
         self._xf_clear(out)
         self._xf_disarm(out)
         if getattr(out, "comp", None) is not None:
@@ -45162,8 +45243,26 @@ class App:
         v_neg = tk.BooleanVar(value=cd["negative"])
         v_auto = tk.BooleanVar(value=cd["auto_start"])
         v_ring = tk.BooleanVar(value=cd["ring"])
-        for var, key in ((v_neg, "cd_negative"), (v_auto, "cd_auto_start")):
-            ttk.Checkbutton(body, text=self.t(key), variable=var, takefocus=False).pack(anchor="w", pady=1)
+        ttk.Checkbutton(body, text=self.t("cd_negative"), variable=v_neg, takefocus=False).pack(anchor="w", pady=1)
+        v_onplay = tk.StringVar(value=cd.get("on_play", "restart"))
+        opf = ttk.LabelFrame(body, text=self.t("cd_on_play"), padding=6)        # «Ao Reproduzir»: restart / resume
+        opf.pack(fill="x", pady=(6, 2))
+        ttk.Checkbutton(opf, text=self.t("cd_auto_start"), variable=v_auto, takefocus=False).pack(anchor="w", pady=1)
+        oprow = ttk.Frame(opf)
+        oprow.pack(fill="x", pady=(2, 0))
+        op_rbs = [ttk.Radiobutton(oprow, text=self.t(k), variable=v_onplay, value=v, takefocus=False)
+                  for v, k in (("restart", "cd_on_play_restart"), ("resume", "cd_on_play_resume"))]
+        for rb in op_rbs:
+            rb.pack(side="left", padx=(18 if rb is op_rbs[0] else 0, 14))
+        self._tip(opf, "cd_on_play_tip")
+
+        def op_state(*_):
+            for rb in op_rbs:
+                try:
+                    rb.state(["!disabled"] if v_auto.get() else ["disabled"])
+                except tk.TclError:
+                    pass
+        op_state()
         v_name = tk.BooleanVar(value=cd["show_name"])
         v_hour = tk.BooleanVar(value=cd["show_hour"])
         v_h12 = tk.StringVar(value="12" if cd["hour12"] else "24")
@@ -45624,6 +45723,8 @@ class App:
         def sync_opts(*_):
             cd["mode"] = mode.get()
             cd["negative"], cd["auto_start"], cd["ring"] = v_neg.get(), v_auto.get(), v_ring.get()
+            cd["on_play"] = v_onplay.get() if v_onplay.get() in ("restart", "resume") else "restart"
+            op_state()
             cd["ring_dir"], cd["ring_fill"], cd["ring_auto"] = v_rdir.get(), v_rfill.get(), v_rauto.get()
             for key, var, lim in (("ring_size", v_rsize, (30.0, 200.0)), ("ring_width", v_rwidth, (2.0, 150.0))):
                 try:
@@ -45679,7 +45780,7 @@ class App:
             changed()
         for var in (v_rsize, v_rwidth, v_rdir, v_rfill, v_rauto):
             var.trace_add("write", lambda *_a: sync_opts())
-        for var in (mode, v_neg, v_auto, v_ring, v_warn, v_end, v_scale, v_x, v_y, v_name, v_hour, v_h12, v_date, v_dow, v_bar, v_transp, v_cfont, v_tfont, v_main, v_dfmt, v_csize, v_tsize, v_zero, v_opac):
+        for var in (mode, v_neg, v_auto, v_onplay, v_ring, v_warn, v_end, v_scale, v_x, v_y, v_name, v_hour, v_h12, v_date, v_dow, v_bar, v_transp, v_cfont, v_tfont, v_main, v_dfmt, v_csize, v_tsize, v_zero, v_opac):
             var.trace_add("write", sync_opts)
         for var in [v_tens, v_tens_s] + [v_ for pair in msg_vars for v_ in pair] + [e_[2] for e_ in pos_vars.values()]:
             var.trace_add("write", sync_opts)
@@ -56801,7 +56902,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.226", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.227", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -57179,7 +57280,18 @@ class App:
                         err = self._rec_start(o, rec_settings_clean(self.cfg.get("rec")))
                         if err:
                             diag_log(f"control API: record {o.name} failed ({err})")
-        self._uiq.put(run)
+        def run_and_report():
+            # /api/state was rebuilt only every 8th tick (~240 ms): Companion's buttons showed a command's result up to a quarter
+            # of a second late. Now at once after the command, and again a moment later (an item that takes a while to open)
+            try:
+                run()
+            finally:
+                self._api_snapshot()
+                try:
+                    self.root.after(150, self._api_snapshot)
+                except tk.TclError:
+                    pass
+        self._uiq.put(run_and_report)
         return True, ""
 
     def _select_index(self, k):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.224)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.225)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3386,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.224":
+            if fh.read().strip() == "v5.38.225":
                 return
     except OSError:
         pass
@@ -3395,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.224")
+                fh.write("v5.38.225")
         except OSError:
             pass
         try:
@@ -3543,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.224")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.225")}
     except OSError:
         skipped = set()
 
@@ -3587,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.224\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.225\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3670,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.224\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.225\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4031,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.224 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.225 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -4041,7 +4041,9 @@ def setup_diagnostics(base_dir=None):
         if os.path.exists(state):
             with open(state, encoding="utf-8") as fh:
                 prev = fh.read().strip()
-            if prev.startswith("running"):
+            if prev.startswith("running") and _LOG.get("other_instance"):
+                diag_log(f"another instance of the app is already running ({prev}) - this is a second one")
+            elif prev.startswith("running"):
                 diag_log(f"the previous run did NOT end cleanly (crash or killed): {prev}")
     except Exception:
         pass
@@ -8952,6 +8954,16 @@ class _ApiHandler(http.server.BaseHTTPRequestHandler):
         if srv.key and q.get("key") != srv.key and self.headers.get("X-Api-Key") != srv.key:
             srv.seen[(self.client_address[0], who)] = (time.time(), False)
             self._send(403, {"ok": False, "error": "key"})
+            return
+        # a web page of ANOTHER site open in a browser (on this PC or on the network) could send commands here (a hidden
+        # <img src=…/api/stop>): browsers mark those requests (Sec-Fetch-Site / Origin) -> refused unless the right key comes
+        # with them. Companion, curl and scripts send neither header and are not affected.
+        site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        origin = (self.headers.get("Origin") or "").lower()
+        host = (self.headers.get("Host") or "").lower()
+        foreign = site in ("cross-site", "same-site") or (origin not in ("", "null") and urllib.parse.urlparse(origin).netloc != host)
+        if foreign and not (srv.key and (q.get("key") == srv.key or self.headers.get("X-Api-Key") == srv.key)):
+            self._send(403, {"ok": False, "error": "requests from web pages of other sites need the api_key"})
             return
         srv.seen[(self.client_address[0], who)] = (time.time(), True)
         if not u.path.endswith("/state"):
@@ -18121,8 +18133,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.224"
-APP_VERSION = "Beta V0.26"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.225"
+APP_VERSION = "Beta V0.27"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18130,7 +18142,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.224» / «...-build-v5.38.224-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.225» / «...-build-v5.38.225-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -44347,7 +44359,7 @@ class App:
         it = self._new_item("countdown://pending")
         cd = cd_default()
         cd.update(auto_start=False, tp=tp_default())
-        name = self._next_name("Teleponto")
+        name = self._next_name(self.t("btn_teleprompter") or "Teleprompter")   # (in the app's language, not always «Teleponto»)
         if doc:
             text, err = tp_read_document(doc)
             if err or not text.strip():
@@ -56141,7 +56153,7 @@ class App:
                 cfg_if(out.time_lbl, text=f"{fmt(rel_pos)} / {fmt(playable)}")
             else:
                 cfg_if(out.time_lbl, text=f"{fmt(pos)} / {fmt(dur)}")
-            cfg_if(out.play_btn, text="▶" if paused else "⏸")
+            cfg_if(out.play_btn, text="▶" if (paused or item is None) else "⏸")   # (stopped: ▶, not ⏸)
             end_t = (out.cur_out if item is not None and out.cur_out else dur) or 0
             if end_t > 0:
                 rem = max(0.0, end_t - pos)
@@ -56748,6 +56760,11 @@ class App:
                     rem = max(0.0, end - pos)
                 else:
                     rem = 0.0
+                cdv = self._api_cd(item) if item is not None and item.get("is_countdown") else None
+                if cdv is not None:                            # a countdown: its own clock as the output's times (Companion)
+                    tot = float(cdv["total"] or 0)
+                    left = max(0.0, float(cdv["secs"]))
+                    pos, dur, rem = (max(0.0, tot - left) if cdv["mode"] == "down" else left), tot, (left if cdv["mode"] == "down" else max(0.0, tot - left))
                 r = getattr(o, "_rec", None)
                 outs.append({
                     "num": o.num, "name": o.name,
@@ -56773,7 +56790,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.224", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.225", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -56802,6 +56819,8 @@ class App:
             return "group_call"
         if v.startswith("p:"):
             return "participant"
+        if it.get("is_countdown") and (it.get("cd") or {}).get("tp") is not None:
+            return "teleprompter"                              # (a countdown-type item, but not a countdown)
         for k, name in (("is_countdown", "countdown"), ("is_slideshow", "slideshow"), ("is_youtube", "youtube"),
                         ("is_ndi", "ndi"), ("is_capture", "capture"), ("is_rtmp", "stream")):
             if it.get(k):
@@ -56926,10 +56945,29 @@ class App:
                     return pid
             return next((pid for pid, p in lst if str(p.get("name", "")).lower().startswith(v.lower())), None)
 
+        # requests that can never do anything are refused with a reason (before: {"ok": true} and nothing happened)
+        if q.get("output") not in (None, "") and not (cmd == "mute" and q.get("output") in ("0", "all")) \
+                and cmd not in ("blackout", "select", "select_next", "select_prev", "action", "countdown") and not cmd.startswith("vc_"):
+            if num("output") is None or not any(o.num == num("output") for o in self.outs):
+                return False, f"no output {q.get('output')} (outputs: {', '.join(str(o.num) for o in self.outs) or 'none'})"
+        if cmd in ("play", "select", "countdown", "loop") and (q.get("item") not in (None, "") or q.get("name")):
+            if self._api_item(q) is None:
+                return False, "no such item (item = number in the list, name = its name or the start of it)"
+        if cmd == "volume" and (num("value") is None and num("delta") is None):
+            return False, "volume needs value (0-100) or delta (+/-)"
+        if cmd == "seek" and all(q.get(k) in (None, "") for k in ("value", "delta", "pct")):
+            return False, "seek needs value (s), delta (+/- s) or pct (0-100)"
+
         def run():
             if cmd in ("play", "select"):
                 k = self._api_item(q)
                 if k is None:
+                    if cmd == "play" and q.get("item") in (None, "") and not q.get("name"):
+                        # «play» with no item: resumes the output if it is paused (it did nothing before; «pause» is a toggle),
+                        # or starts its next item when it is stopped
+                        o = out_of()
+                        if o is not None and (o.m is None or o.index < 0 or bool(self._prop(o, "pause", False))):
+                            self.toggle_pause(o)
                     return
                 if cmd == "select":
                     self._select_index(k)
@@ -61052,8 +61090,34 @@ class App:
                 w.geometry(f"+{x}+{y}")
                 w.deiconify()
                 w.lift()
+                self.root.after(400, watch)
             except tk.TclError:
                 pass
+
+        def watch():
+            """The tip goes when the pointer is no longer over its button. (A button rebuilt or hidden under the pointer never
+            got its <Leave>: «Pick an audio device.» stayed on the screen for good.)"""
+            w = getattr(self, "_tipw", None)
+            try:
+                if w is None or not w.winfo_exists() or w.state() == "withdrawn":
+                    return
+                if getattr(self, "_tipl", None) is not None and self._tipl.cget("text") != (
+                        self.t(getattr(widget, "_tip_key", key)) if getattr(widget, "_tip_key", key) in STR["pt"] else getattr(widget, "_tip_key", key)):
+                    return                                     # (another button's tip now: that one watches it)
+                over = False
+                if widget.winfo_exists() and widget.winfo_ismapped():
+                    px, py = widget.winfo_pointerxy()
+                    wx, wy = widget.winfo_rootx(), widget.winfo_rooty()
+                    over = wx <= px < wx + widget.winfo_width() and wy <= py < wy + widget.winfo_height()
+                if over and app_is_active():
+                    self.root.after(400, watch)
+                else:
+                    w.withdraw()
+            except tk.TclError:
+                try:
+                    w.withdraw()
+                except Exception:
+                    pass
 
         def enter(_e=None):
             leave()
@@ -63796,7 +63860,38 @@ class HwSplash:
         SPLASH_OPEN[0] = False
 
 
+def _dup_start_guard():
+    """Windows: one named mutex per installation, held for the app's life. A second copy started at the same moment right after
+    an update (seen with Beta V0.26: two windows, and a false «did NOT end cleanly») leaves quietly; another copy started by hand
+    still opens, and its log says that it is a second instance (not that the first one crashed)."""
+    if not IS_WIN or (len(sys.argv) > 1 and str(sys.argv[1]).startswith("--mmp-")):
+        return
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        tag = "%08x" % (zlib_crc(os.path.dirname(os.path.abspath(sys.executable)).lower()) & 0xffffffff)
+        h = k32.CreateMutexW(None, False, "Local\\MultiMonitorPlayer-" + tag)
+        if not h:
+            return
+        _LOG["instance_mutex"] = h
+        if ctypes.get_last_error() != 183:                         # ERROR_ALREADY_EXISTS: another copy of this installation runs
+            return
+        _LOG["other_instance"] = True
+        ulog = os.path.join(app_data_dir(), "player_logs", "update.log")
+        if os.path.isfile(ulog) and time.time() - os.path.getmtime(ulog) < 120:
+            os._exit(0)                                            # (the double start after an update: this copy is not needed)
+    except Exception:
+        pass
+
+
+def zlib_crc(text):
+    import zlib
+    return zlib.crc32(text.encode("utf-8", "replace"))
+
+
 if __name__ == "__main__":
+    _dup_start_guard()
     setup_diagnostics()
     root = tk.Tk()
     _o_popup = tk.Menu.tk_popup

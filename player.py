@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.223)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.224)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3386,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.223":
+            if fh.read().strip() == "v5.38.224":
                 return
     except OSError:
         pass
@@ -3395,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.223")
+                fh.write("v5.38.224")
         except OSError:
             pass
         try:
@@ -3543,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.223")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.224")}
     except OSError:
         skipped = set()
 
@@ -3587,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.223\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.224\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3670,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.223\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.224\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4031,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.223 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.224 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18121,8 +18121,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.223"
-APP_VERSION = "Beta V0.25"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.224"
+APP_VERSION = "Beta V0.26"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18130,7 +18130,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.223» / «...-build-v5.38.223-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.224» / «...-build-v5.38.224-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -20041,7 +20041,7 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
-    "view_layers": "Layers", "ly_hint": "Arrasta os inputs (à esquerda) para os espaços · clique num clip: toca nessa camada (Main = imagem principal, PiP 1-4 = camadas por cima) · ▶ no topo de uma coluna: toca a coluna inteira · ■ pára a camada · arrastar um clip: move (Ctrl: copia) · botão direito: menu", "ly_off": "desligado", "ly_stop_all": "Parar tudo", "ly_col": "Coluna", "ly_clear_cell": "Tirar deste espaço", "ly_out_off": "{name} está desligado: liga-o primeiro", "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta com o botão esquerdo: substitui · com o direito: entra como PiP · canto = redimensionar (Shift: mantém a forma) · clique no nome: mudar o nome · ✓: entra nas presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» no Preview", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "Um output não pode ir para dentro de si próprio", "ps_src_empty": "{name} não tem nada no ecrã", "ps_out_name_q": "Nome do output:", "ps_save_list": "Guardar lista…", "ps_load_list": "Importar lista…", "ps_none": "Não há presets para guardar", "ps_exported": "{n} presets guardados em {f}", "ps_bad_file": "Este ficheiro não tem uma lista de presets", "ps_merge_q": "Juntar os {n} presets importados aos que já existem? (Não = substituir)", "ps_imported": "{n} presets importados", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
+    "view_layers": "Layers", "ly_hint": "Arrasta os inputs (à esquerda) para os espaços · clique num clip: toca nessa camada (Main = imagem principal, PiP 1-4 = camadas por cima) · ▶ no topo de uma coluna: toca a coluna inteira · ■ pára a camada · arrastar um clip: move (Ctrl: copia) · botão direito: menu", "ly_off": "desligado", "ly_stop_all": "Parar tudo", "ly_col": "Coluna", "ly_clear_cell": "Tirar deste espaço", "ly_out_off": "{name} está desligado: liga-o primeiro", "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta com o botão esquerdo: num output vazio fica como imagem; se já tem uma, entra como PiP 1, PiP 2… · com o direito, por cima de um item: substitui-o (mesma posição e tamanho) · arrasta um PiP para o mover · canto = redimensionar (Shift: mantém a forma) · clique no nome: mudar o nome · ✓: entra nas presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» no Preview", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "Um output não pode ir para dentro de si próprio", "ps_src_empty": "{name} não tem nada no ecrã", "ps_out_name_q": "Nome do output:", "ps_save_list": "Guardar lista…", "ps_load_list": "Importar lista…", "ps_none": "Não há presets para guardar", "ps_exported": "{n} presets guardados em {f}", "ps_bad_file": "Este ficheiro não tem uma lista de presets", "ps_merge_q": "Juntar os {n} presets importados aos que já existem? (Não = substituir)", "ps_imported": "{n} presets importados", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
     "yt_sub_none": "(o vídeo não tem)", "yt_sub_auto": "Traduzidas automaticamente", "st_yt_sub_fail": "YouTube: não foi possível abrir as legendas", "st_yt_sub_get": "YouTube: a obter as legendas…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Abre o YouTube numa janela: escolhe um vídeo e carrega em «Importar vídeo».",
     "yt_browse_need": "O «Browse YouTube» precisa da biblioteca pywebview. Instalar agora?",
@@ -20068,7 +20068,7 @@ STR["en"].update({
     "stm_start_q": "Starts at (seconds):", "stm_dur_q": "Duration (seconds):", "stm_mute": "Mute / hide",
     "stm_color": "Colour", "stm_up": "Move up", "stm_down": "Move down", "stm_dup": "Duplicate", "stm_remove": "Remove",
     "stm_size": "Mix resolution",
-    "view_layers": "Layers", "ly_hint": "Drag the inputs (left) onto the slots · click a clip: plays on that layer (Main = main picture, PiP 1-4 = layers on top) · ▶ on top of a column: plays the whole column · ■ stops the layer · drag a clip: moves it (Ctrl: copies) · right click: menu", "ly_off": "off", "ly_stop_all": "Stop all", "ly_col": "Column", "ly_clear_cell": "Remove from this slot", "ly_out_off": "{name} is off: turn it on first", "big_ontop": "Always on top", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Drag with the left button: replaces · with the right one: goes in as a PiP · corner = resize (Shift: keeps the shape) · click the name: rename · ✓: goes into the presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (on air)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copy from Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Rename", "ps_delete": "Delete", "ps_name_q": "Preset name:", "ps_default": "Preset {n}", "ps_over_q": "Replace the preset «{name}»?", "ps_del_q": "Delete the preset «{name}»?", "ps_saved": "Preset «{name}» saved", "ps_pick": "Pick a preset from the list first", "ps_recalled_prev": "Preset «{name}» on Preview", "ps_recalled_prog": "Preset «{name}» on air", "ps_full": "Full screen", "ps_half_l": "Left half", "ps_half_r": "Right half", "ps_q_tl": "Top-left quarter", "ps_q_tr": "Top-right quarter", "ps_q_bl": "Bottom-left quarter", "ps_q_br": "Bottom-right quarter", "ps_to_main": "Make it the background (main picture)", "ps_remove": "Remove", "ps_drop_here": "Drag an input here", "ps_full_err": "At most {n} layers per output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "An output cannot go into itself", "ps_src_empty": "{name} has nothing on screen", "ps_out_name_q": "Output name:", "ps_save_list": "Save list…", "ps_load_list": "Import list…", "ps_none": "There are no presets to save", "ps_exported": "{n} presets saved in {f}", "ps_bad_file": "This file has no presets list", "ps_merge_q": "Add the {n} imported presets to the existing ones? (No = replace)", "ps_imported": "{n} presets imported", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
+    "view_layers": "Layers", "ly_hint": "Drag the inputs (left) onto the slots · click a clip: plays on that layer (Main = main picture, PiP 1-4 = layers on top) · ▶ on top of a column: plays the whole column · ■ stops the layer · drag a clip: moves it (Ctrl: copies) · right click: menu", "ly_off": "off", "ly_stop_all": "Stop all", "ly_col": "Column", "ly_clear_cell": "Remove from this slot", "ly_out_off": "{name} is off: turn it on first", "big_ontop": "Always on top", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Drag with the left button: onto an empty output it becomes its picture; if it already has one it goes in as PiP 1, PiP 2… · with the right button onto an item: replaces it (same place and size) · drag a PiP to move it · corner = resize (Shift: keeps the shape) · click the name: rename · ✓: goes into the presets", "ps_inputs": "Inputs", "ps_presets": "Presets", "ps_program": "PROGRAM (on air)", "ps_preview": "PREVIEW", "ps_take": "TAKE  ▲", "ps_copy_prog": "Copy from Program", "ps_new_prog": "Create New Preset From Program", "ps_new_prev": "Create New Preset From Preview", "ps_over_prog": "Overwrite Preset From Program", "ps_over_prev": "Overwrite Preset From Preview", "ps_to_prev": "→ Preview", "ps_to_prog": "→ Program", "ps_rename": "Rename", "ps_delete": "Delete", "ps_name_q": "Preset name:", "ps_default": "Preset {n}", "ps_over_q": "Replace the preset «{name}»?", "ps_del_q": "Delete the preset «{name}»?", "ps_saved": "Preset «{name}» saved", "ps_pick": "Pick a preset from the list first", "ps_recalled_prev": "Preset «{name}» on Preview", "ps_recalled_prog": "Preset «{name}» on air", "ps_full": "Full screen", "ps_half_l": "Left half", "ps_half_r": "Right half", "ps_q_tl": "Top-left quarter", "ps_q_tr": "Top-right quarter", "ps_q_bl": "Bottom-left quarter", "ps_q_br": "Bottom-right quarter", "ps_to_main": "Make it the background (main picture)", "ps_remove": "Remove", "ps_drop_here": "Drag an input here", "ps_full_err": "At most {n} layers per output", "ps_outputs": "Outputs", "ps_view_all": "View All", "ps_self": "An output cannot go into itself", "ps_src_empty": "{name} has nothing on screen", "ps_out_name_q": "Output name:", "ps_save_list": "Save list…", "ps_load_list": "Import list…", "ps_none": "There are no presets to save", "ps_exported": "{n} presets saved in {f}", "ps_bad_file": "This file has no presets list", "ps_merge_q": "Add the {n} imported presets to the existing ones? (No = replace)", "ps_imported": "{n} presets imported", "yt_subs": "Subtitles", "yt_sub_off": "Off", "yt_sub_orig": "Original subtitles",
     "yt_sub_none": "(the video has none)", "yt_sub_auto": "Auto-translated", "st_yt_sub_fail": "YouTube: the subtitles could not be opened", "st_yt_sub_get": "YouTube: fetching the subtitles…", "yt_browse": "Browse YouTube",
     "yt_browse_hint": "Opens YouTube in a window: pick a video and press «Import video».",
     "yt_browse_need": "«Browse YouTube» needs the pywebview library. Install it now?",
@@ -36873,8 +36873,10 @@ class App:
             cv.configure(yscrollcommand=sb_.set)
             cv.pack(side="left", fill="both", expand=True)
             sb_.pack(side="left", fill="y")
-            for b in (1, 3):                                         # left button: replace · right button: as a PiP layer
-                cv.bind(f"<ButtonPress-{b}>", lambda e, k=kind, b=b: self._ps_src_press(k, e, b))
+            # left button: adds (picture / next PiP) · right button: replaces the item under the mouse
+            # (macOS: Tk gets the right button as button 2, and Ctrl+click as a right click)
+            for b, role in ((1, 1), (3, 3)) + (((2, 3),) if IS_MAC else ()):
+                cv.bind(f"<ButtonPress-{b}>", lambda e, k=kind, r=role: self._ps_src_press(k, e, r))
                 cv.bind(f"<B{b}-Motion>", lambda e, k=kind: self._ps_src_motion(k, e))
                 cv.bind(f"<ButtonRelease-{b}>", lambda e, k=kind: self._ps_src_release(k, e))
             cv.bind("<MouseWheel>", lambda e, c=cv: c.yview_scroll(-1 if e.delta > 0 else 1, "units"))
@@ -36908,7 +36910,8 @@ class App:
             cv.bind("<ButtonPress-1>", lambda e, a=area: self._ps_press(a, e))
             cv.bind("<B1-Motion>", lambda e, a=area: self._ps_motion(a, e))
             cv.bind("<ButtonRelease-1>", lambda e, a=area: self._ps_release(a, e))
-            cv.bind("<Button-3>", lambda e, a=area: self._ps_menu(a, e))
+            for seq in ("<Button-3>",) + (("<Button-2>", "<Control-Button-1>") if IS_MAC else ()):
+                cv.bind(seq, lambda e, a=area: self._ps_menu(a, e))
             cv.bind("<Delete>", lambda e, a=area: self._ps_del_sel(a))
             self.ps_areas[area] = {"cv": cv, "screens": [], "sel": None}
         # right pane: presets (its own) - the «Outputs» tab swaps it for the outputs' panels
@@ -37097,7 +37100,7 @@ class App:
             self._ps_loop = False
             return
         sig = (tuple((o.num, o.name, json.dumps(self._ps_prog_state(o), sort_keys=True)) for o in self.outs),
-               len(self.items))
+               tuple((it["id"], it.get("name")) for it in self.items))   # (a title that arrives later: shown at once)
         if sig != self.__dict__.get("_ps_sig") and not self.__dict__.get("_ps_drag"):
             self._ps_sig = sig
             self._ps_view_bar()
@@ -37222,7 +37225,7 @@ class App:
                 it = self._ps_item(iid)
                 rx, ry, rw, rh = x0 + r[0] * sw, y0 + r[1] * sh, max(4, r[2] * sw), max(4, r[3] * sh)
                 if it is not None and not moving:
-                    ph = self._thumb_photo(it, max(8, int(rw)), max(8, int(rh)))
+                    ph = self._thumb_photo(it, max(8, int(rw)), max(8, int(rh)), cover=True)
                     if ph is not None:
                         keep.append(ph)
                         cv.create_image(rx, ry, image=ph, anchor="nw")
@@ -37405,7 +37408,7 @@ class App:
             return
         d["moved"] = True
         try:
-            self.root.configure(cursor="plus" if d["button"] == 3 else "hand2")
+            self.root.configure(cursor="exchange" if d["button"] == 3 else "plus")
         except tk.TclError:
             pass
         hov = None
@@ -37440,9 +37443,10 @@ class App:
                 return
 
     def _ps_drop(self, area, d, x, y):
-        """Dropped on a screen. An INPUT: left button = replaces what is under the mouse (a layer keeps its place and size; else
-        the screen's main picture); right button = a new PiP layer there. An OUTPUT: what that output shows (its PROGRAM / its
-        PREVIEW in the same area): left = replaces the whole screen, right = its main picture as a PiP layer. Never onto itself."""
+        """Dropped on a screen (an input, or an output = what that output shows in the same area).
+        LEFT button: an empty screen gets it as its picture; a screen that already has something gets it as the next PiP layer
+        (PiP 1, PiP 2 … - then moved / resized by hand).
+        RIGHT button on something already there: replaces it, keeping its place and size (on an empty screen: its picture)."""
         h = self._ps_hit(area, x, y)
         if h is None:
             return
@@ -37463,7 +37467,33 @@ class App:
         else:
             iid = d["key"]
         st = self._ps_state(area, o)
-        if d["button"] == 3:                                        # a PiP layer at the mouse
+        empty = not st.get("main") and not (st.get("layers") or [])
+        if empty:                                                    # nothing there yet: the screen's picture (either button)
+            if src_state is not None:
+                if area == "prev":
+                    self.__dict__.setdefault("ps_prev", {})[o.num] = src_state
+                else:
+                    self._ps_take(o, src_state)
+            elif area == "prev":
+                self._ps_prev_state(o)["main"] = iid
+            else:
+                self._ps_prog_main(o, iid)
+        elif d["button"] == 3:                                       # RIGHT: replaces what is under the mouse, same place / size
+            if i is not None and i >= 0:
+                if area == "prev":
+                    self._ps_prev_state(o)["layers"][i]["item"] = iid
+                else:
+                    lay = self._ps_prog_state(o)["layers"]
+                    if 0 <= i < len(lay):
+                        it = self._ps_item(iid)
+                        if it is not None:
+                            self._ps_cfg_rect(o, lay[i]["n"], lay[i]["rect"])
+                            self._pip_play(o, it, lay[i]["n"])
+            elif area == "prev":                                    # the main picture (or a screen with only layers)
+                self._ps_prev_state(o)["main"] = iid
+            else:
+                self._ps_prog_main(o, iid)
+        else:                                                        # LEFT on a screen in use: the next PiP layer
             if len(st.get("layers") or []) >= self.PS_MAX_LAYERS:
                 self.status_t("ps_full_err", THEMES[self.theme_name]["RED"], n=self.PS_MAX_LAYERS)
                 return
@@ -37474,26 +37504,6 @@ class App:
                 self._ps_prev_state(o)["layers"].append({"item": iid, "rect": rect})
             else:
                 self._ps_prog_layer_add(o, iid, rect)
-        elif src_state is not None:                                 # an output onto another: the whole screen as that one
-            if area == "prev":
-                self.__dict__.setdefault("ps_prev", {})[o.num] = src_state
-            else:
-                self._ps_take(o, src_state)
-        elif i is not None and i >= 0:                              # onto a layer: that layer's input changes, same place / size
-            if area == "prev":
-                self._ps_prev_state(o)["layers"][i]["item"] = iid
-            else:
-                lay = self._ps_prog_state(o)["layers"]
-                if 0 <= i < len(lay):
-                    it = self._ps_item(iid)
-                    if it is not None:
-                        self._ps_cfg_rect(o, lay[i]["n"], lay[i]["rect"])
-                        self._pip_play(o, it, lay[i]["n"])
-        else:                                                       # the main picture
-            if area == "prev":
-                self._ps_prev_state(o)["main"] = iid
-            else:
-                self._ps_prog_main(o, iid)
         self.root.after(250 if area == "prog" else 0, lambda: self._ps_draw(area))
 
     # -- presets list to / from a file
@@ -53659,15 +53669,25 @@ class App:
             self._iv_draw_soon()
         elif mode == "pp":
             self._pp_draw_soon()                        # (a YouTube thumbnail arrived: shown at once, not at the next click)
+        elif mode == "presets" and not self.__dict__.get("_ps_thumb_soon"):
+            self._ps_thumb_soon = True                  # (the inputs on the left and the screens: at once, not at the next tab change)
 
-    def _thumb_photo(self, it, w, h):
-        from PIL import Image, ImageTk
+            def redraw():
+                self._ps_thumb_soon = False
+                if self.__dict__.get("view_mode") == "presets" and not self.__dict__.get("_ps_drag"):
+                    self._ps_draw_src()
+                    self._ps_draw_all()
+            self.root.after(120, redraw)
+
+    def _thumb_photo(self, it, w, h, cover=False):
+        """The item's picture at w x h: fitted (black bars), or cover=True: filling the whole box (cropped)."""
+        from PIL import Image, ImageTk, ImageOps
         theme = THEMES[self.theme_name]
         key = self._thumb_key(it)
         src = self._thumb_src(it) if key is not None else None
         xf = it.get("xf")
         ck = (key, w, h, None if xf_is_default(xf) else json.dumps(xf, sort_keys=True), self.theme_name,
-              src is None and self._src_icon_kind(it))
+              src is None and self._src_icon_kind(it), bool(cover))
         ph = self.__dict__.setdefault("_thumb_ph", {})
         if ck in ph:
             return ph[ck]
@@ -53675,9 +53695,12 @@ class App:
             if src:
                 im = Image.open(src).convert("RGB")
                 im = xf_pil(im, xf)
-                im.thumbnail((w, h), Image.LANCZOS)
-                bg = Image.new("RGB", (w, h), (0, 0, 0))
-                bg.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+                if cover:
+                    bg = ImageOps.fit(im, (w, h), Image.LANCZOS)
+                else:
+                    im.thumbnail((w, h), Image.LANCZOS)
+                    bg = Image.new("RGB", (w, h), (0, 0, 0))
+                    bg.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
             else:                                       # no picture (sound, live input, countdown…): the kind's icon on a tile
                 rgb = tuple(v // 257 for v in self.root.winfo_rgb(theme["PANEL"]))
                 bg = Image.new("RGB", (w, h), rgb)
@@ -56750,7 +56773,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.223", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.224", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -61695,6 +61718,8 @@ class App:
     def _fit_out_area(self):
         """The outputs area grows (once laid out) when an output does not fit in it - e.g. Windows text at 125 % / 150 %, or a
         width saved at another text size - leaving the list at least 420 px."""
+        if self.__dict__.get("view_mode") == "presets":
+            return                                        # (Presets view: the right pane is the user's - never moved by itself)
         try:
             self.root.update_idletasks()
             W = self.hpane.winfo_width()

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.222)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.223)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3386,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.222":
+            if fh.read().strip() == "v5.38.223":
                 return
     except OSError:
         pass
@@ -3395,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.222")
+                fh.write("v5.38.223")
         except OSError:
             pass
         try:
@@ -3543,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.222")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.223")}
     except OSError:
         skipped = set()
 
@@ -3587,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.222\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.223\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3670,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.222\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.223\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4031,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.222 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.223 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -9793,6 +9793,7 @@ def yt_suggested_ids(url, cookies=None):
 
 
 MF_STATE = {"ok": None}
+MF_FFMPEG = [""]               # (macOS: the ffmpeg that reads cameras as raw pictures - set by the app at start)
 MF_LIVE = {}                   # camera name (lower case) -> its running MFCaptureSource: ONE reader per camera for the whole app
 MF_LOCK = threading.Lock()
 
@@ -9810,14 +9811,14 @@ def mf_acquire(cap, on_change, index_fallback=None, owner=True):
                 src.cap = dict(cap)
                 src._reopen = True
             return src
-        src = MFCaptureSource(cap, on_change, index_fallback)
+        src = (AvfRawSource if IS_MAC else MFCaptureSource)(cap, on_change, index_fallback)
         MF_LIVE[key] = src
         return src
 
 
 def mf_available():
     """Windows: OpenCV with its Media Foundation backend (MSMF) is installed."""
-    if MF_STATE["ok"] is None:
+    if MF_STATE["ok"] is None or (IS_MAC and not MF_STATE["ok"]):     # (macOS: true once the app has found its ffmpeg)
         ok = False
         if IS_WIN:
             try:
@@ -9825,6 +9826,8 @@ def mf_available():
                 ok = hasattr(cv2, "CAP_MSMF")
             except Exception:
                 ok = False
+        elif IS_MAC:                                            # macOS: ffmpeg reads the camera as raw pictures (AvfRawSource)
+            ok = bool(MF_FFMPEG[0]) and np is not None
         MF_STATE["ok"] = ok
     return MF_STATE["ok"]
 
@@ -9832,7 +9835,8 @@ def mf_available():
 def cap_mf(item):
     """A video capture device read through Media Foundation (Windows, OpenCV installed) - whatever its «Direct» setting."""
     cap = (item or {}).get("cap") or {}
-    return bool(IS_WIN and (item or {}).get("is_capture") and cap.get("kind") == "video" and cap.get("device") and mf_available())
+    return bool((IS_WIN or IS_MAC) and (item or {}).get("is_capture") and cap.get("kind") == "video" and cap.get("device")
+                and mf_available())
 
 
 def mf_camera(name):
@@ -9894,6 +9898,9 @@ class MFCaptureSource:
 
     def _set(self, state, error=""):
         if (state, error) != (self.state, self.error):
+            if state == "error":                                # (MF camera / macOS camera / ISF: the reason goes to the log)
+                diag_log(f"{type(self).__name__} «{self.cap.get('device') or self.cap.get('lib') or self.cap.get('kind')}»: "
+                         f"error: {error}")
             if state == "live" and self.state != "live":
                 self.gen += 1
             self.state, self.error = state, error
@@ -10054,6 +10061,161 @@ class MFCaptureSource:
             try:
                 srv.close()
             except OSError:
+                pass
+
+
+def i420_small(full, w, h, size, cv2=None):
+    """A small I420 copy of an I420 picture (Multiview / mini-window slots): each plane resized (OpenCV) or sampled (numpy)."""
+    sw, sh = size
+    a = np.frombuffer(full, dtype=np.uint8)
+    y = a[:w * h].reshape(h, w)
+    u = a[w * h:w * h + (w // 2) * (h // 2)].reshape(h // 2, w // 2)
+    v = a[w * h + (w // 2) * (h // 2):].reshape(h // 2, w // 2)
+    out = []
+    for pl, (tw, th) in ((y, (sw, sh)), (u, (sw // 2, sh // 2)), (v, (sw // 2, sh // 2))):
+        if cv2 is not None:
+            out.append(cv2.resize(pl, (tw, th), interpolation=cv2.INTER_AREA).tobytes())
+        else:
+            ys = (np.arange(th) * pl.shape[0] // th)[:, None]
+            xs = (np.arange(tw) * pl.shape[1] // tw)[None, :]
+            out.append(np.ascontiguousarray(pl[ys, xs]).tobytes())
+    return b"".join(out)
+
+
+class AvfRawSource(MFCaptureSource):
+    """macOS: a camera (FaceTime HD …) read ONCE by ffmpeg (AVFoundation) as RAW pictures and shared with every window exactly
+    like a Media Foundation camera on Windows (I420 over local TCP). Before: H.264 encoded and sent over local UDP - lost
+    packets showed as broken blocks in the picture."""
+
+    def _pick(self, modes):
+        want = str(self.cap.get("size") or "").lower()
+        fps = float(self.cap.get("fps") or 30) or 30.0
+        m_ = next((m for m in modes if m["size"] == want), None) or next((m for m in modes if m["size"] == "1280x720"), None) \
+            or (modes[0] if modes else None)
+        if m_ is None:
+            return (want or "1280x720"), fps
+        f_ = fps if m_["fmin"] - 1e-3 <= fps <= m_["fmax"] + 1e-3 else m_["fmax"]
+        return m_["size"], f_
+
+    def _run(self):
+        try:
+            import cv2                                          # (optional here: only for the small copy's quality)
+        except Exception:
+            cv2 = None
+        ff, dev = MF_FFMPEG[0], self.cap["device"]
+        servers = []
+        for _k in range(2):
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(8)
+            servers.append(srv)
+            self._socks.append(srv)
+        self.full_port, self.small_port = servers[0].getsockname()[1], servers[1].getsockname()[1]
+        self.udp_ports = [self.small_port if 4 <= k <= 7 else self.full_port for k in range(UDP_PORTS)]
+        threading.Thread(target=self._serve, args=(servers[0], False), daemon=True, name="avf-srv").start()
+        threading.Thread(target=self._serve, args=(servers[1], True), daemon=True, name="avf-srv-small").start()
+        try:
+            modes = avf_parse_modes(dshow_options(ff, "video", dev))
+        except Exception:
+            modes = []
+        fails = 0
+        while not self._stop.is_set():
+            size, fps = self._pick(modes)
+            w_, h_ = (int(x) for x in size.split("x"))
+            w_, h_ = w_ & ~1, h_ & ~1
+            args = [ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "avfoundation"]
+            if fails % 3 != 2:                                  # (every 3rd try: the camera's own default mode)
+                args += ["-framerate", f"{fps:.6g}", "-video_size", size]
+            if fails % 3 == 1:
+                args += ["-pixel_format", "uyvy422"]
+            args += ["-i", f"{dev}:none", "-vf", f"scale={w_}:{h_}", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]
+            n_bytes = w_ * h_ * 3 // 2
+            try:
+                proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        bufsize=0)
+            except OSError as exc:
+                self._set("error", f"ffmpeg: {exc}"[:160])
+                self._stop.wait(5)
+                continue
+            self._proc = proc
+            errs = collections.deque(maxlen=6)
+            threading.Thread(target=lambda p=proc: [errs.append(ln.decode("utf-8", "replace").strip())
+                                                    for ln in iter(p.stderr.readline, b"") if ln.strip()],
+                             daemon=True, name="avf-err").start()
+            self.fps = float(fps)
+            diag_log(f"capture «{dev}»: AVFoundation {w_}x{h_} @ {fps:g} (try {fails}) · raw I420 to every window")
+            n, t0, seq, got = 0, time.monotonic(), self._frame[0], 0
+            self._reopen = False
+            buf = bytearray(n_bytes)
+            mv = memoryview(buf)
+            started = time.monotonic()
+            while not self._stop.is_set() and not self._reopen:
+                k = 0
+                while k < n_bytes:
+                    r = proc.stdout.readinto(mv[k:])
+                    if not r:
+                        break
+                    k += r
+                if k < n_bytes:
+                    break
+                full = bytes(buf)
+                bgr, sm = None, b""
+                if self._small_wanted > 0:
+                    sm = i420_small(full, w_, h_, self.SMALL, cv2)
+                seq += 1
+                got += 1
+                with self._cv:
+                    self._frame = (seq, full, sm)
+                    self.bgr = bgr
+                    self._cv.notify_all()
+                if (w_, h_) != (self.w, self.h):
+                    self.w, self.h = w_, h_
+                    if self.state == "live":
+                        self.state = "waiting"
+                self._set("live")
+                n += 1
+                el = time.monotonic() - t0
+                if el >= 2.0:
+                    self.progress = f"AVF {self.w}x{self.h} {n / el:.1f} fps (raw)"
+                    n, t0 = 0, time.monotonic()
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=3)
+            except Exception:
+                pass
+            if self._stop.is_set():
+                break
+            if self._reopen:
+                fails = 0
+                continue
+            ran = time.monotonic() - started
+            fails = fails + 1 if (got < 30 or ran < 8) else 0
+            msg = " | ".join(errs) or f"ffmpeg ended (exit {proc.returncode})"
+            diag_log(f"capture «{dev}»: stopped after {ran:.1f} s, {got} pictures (try {fails}): {msg[:400]}")
+            if fails >= 2:
+                if re.search(r"ould not|annot use|not authori|denied|ermission", msg, re.I):
+                    msg = ("macOS: sem permissão para a câmara - Definições do Sistema › Privacidade e Segurança › Câmara: ligar o "
+                           "Multi-Monitor Player | " + msg)
+                self._set("error", msg[:200])
+            else:
+                self._set("waiting")
+            self._stop.wait(min(8.0, 1.0 + fails))
+        for srv in servers:
+            try:
+                srv.close()
+            except OSError:
+                pass
+
+    def stop(self):
+        super().stop()
+        p = getattr(self, "_proc", None)
+        if p is not None:
+            try:
+                p.kill()
+            except Exception:
                 pass
 
 
@@ -17959,8 +18121,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.222"
-APP_VERSION = "Beta V0.24"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.223"
+APP_VERSION = "Beta V0.25"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -17968,7 +18130,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.222» / «...-build-v5.38.222-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.223» / «...-build-v5.38.223-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18408,7 +18570,7 @@ STR = {
         "st_rtmp_added": "RTMP Input criado — endereço: {addr}  ·  chave: {rk}",
         "st_rtmp_locked": "A chave não pode ser alterada enquanto o input está a receber sinal.",
         "btn_ndi": "NDI Input",
-        "btn_ndi_out": "Saída NDI", "btn_ndi_opts": "⇉ Saída NDI…", "ndi_opts_tip": "Opções da saída NDI: nome da fonte, grupos, formato (High Bandwidth / HX3), cor e qualidade", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: envia também este output na rede em SMPTE ST 2110 (vídeo 4:2:2 10-bit não comprimido + áudio L24). Clique direito: opções ST 2110", "st_need_format": "Para enviar em 10 bits ST 2110, escolhe primeiro a Resolução e a Taxa de frames do output (não podem estar em «Original»): o ST 2110 envia um tamanho e um ritmo fixos.", "st_off_fmt": "{name}: ST 2110 desligado (a resolução ou a taxa de frames passou a «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Envia este output em SMPTE ST 2110: vídeo ST 2110-20 (YCbCr 4:2:2 10-bit, não comprimido, BT.709) e áudio ST 2110-30 (L24 48 kHz estéreo), por RTP multicast. Os recetores abrem o ficheiro SDP. Sem relógio PTP: os streams seguem o relógio deste computador.", "st_dlg_ip": "Destino (IP multicast)", "st_dlg_port": "Porta do vídeo", "st_dlg_aport": "Porta do áudio", "st_dlg_ttl": "TTL", "st_dlg_iface": "IP da placa de rede (vazio = automático)", "st_dlg_audio": "Enviar também o áudio (ST 2110-30)", "st_dlg_start": "Iniciar", "st_dlg_rate": "{w}x{h} a {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ mais do que uma rede de 1 Gbit/s aguenta: use 10 GbE ou uma resolução menor", "st_on": "{name}: a enviar ST 2110 para {ip}:{port}", "st_off": "{name}: ST 2110 desligado", "st_err": "{name}: o envio ST 2110 parou - {err}", "ndi_dlg_title": "Saída NDI - {name}", "ndi_dlg_on": "Enviar este output por NDI", "ndi_dlg_name": "Nome da fonte", "ndi_dlg_seen_as": "Visto na rede como: {full}", "ndi_dlg_groups": "Grupos NDI", "ndi_dlg_groups_hint": "Separados por vírgulas; vazio = público (todos os recetores veem a fonte)", "ndi_dlg_fmt": "Formato", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s em 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "O envio em HX3 só é possível com o NDI Advanced SDK (licença comercial da NDI). Com o runtime NDI normal a app envia em High Bandwidth; os recetores recebem HX3 de outras fontes sem problema.", "ndi_dlg_color": "Cor", "ndi_col_auto": "Automática: UYVY 4:2:2 quando possível (mais leve)", "ndi_col_bgra": "BGRA sempre (4:4:4, mais CPU)", "ndi_quality_hint": "(também para a janela e o monitor)", "ndi_dlg_off": "Desligada.", "ndi_dlg_now": "A enviar «{name}»: {w}x{h} a {fps} fps, {what} · origem {mode} · {lib}", "ndi_dlg_img": "imagem", "ndi_dlg_black": "preto (nada a reproduzir)",
+        "btn_ndi_out": "Saída NDI", "vcam_mac14_no_ndi": "No macOS 14 ou mais recente o sistema já não carrega câmaras virtuais do tipo antigo (DAL). Aqui a câmara virtual usa a saída NDI deste output + o «NDI Virtual Input» (NDI Tools, gratuito). Para isso a app precisa do NDI: instala o NDI Tools (https://ndi.video/tools/) e reinicia a app.", "vcam_mac14_ok": "Câmara virtual (macOS 14+): este output está a ser enviado por NDI como «{src}» e o NDI Virtual Input foi aberto.\n\n1. No ícone do NDI Virtual Input na barra de menus, escolhe a fonte «{src}».\n2. No Zoom / Teams / Meet / FaceTime escolhe a câmara do NDI (NDI Virtual Camera).\n\nNa primeira vez o macOS pode pedir para autorizar a extensão de câmara do NDI em Definições do Sistema › Geral › Itens de início e extensões.", "vcam_mac14_status": "Câmara virtual: saída NDI «{src}» ligada · escolhe-a no NDI Virtual Input", "vcam_mac14_get": "No macOS 14 ou mais recente o sistema já não carrega câmaras virtuais do tipo antigo (DAL), e uma câmara moderna exige uma app assinada pela Apple.\n\nA alternativa: este output já está a ser enviado por NDI como «{src}». Instala o NDI Tools (gratuito) e abre o «NDI Virtual Input»: escolhe lá «{src}» e ele aparece como câmara no Zoom / Teams / Meet.\n\nAbrir a página de download do NDI Tools?", "btn_ndi_opts": "⇉ Saída NDI…", "ndi_opts_tip": "Opções da saída NDI: nome da fonte, grupos, formato (High Bandwidth / HX3), cor e qualidade", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: envia também este output na rede em SMPTE ST 2110 (vídeo 4:2:2 10-bit não comprimido + áudio L24). Clique direito: opções ST 2110", "st_need_format": "Para enviar em 10 bits ST 2110, escolhe primeiro a Resolução e a Taxa de frames do output (não podem estar em «Original»): o ST 2110 envia um tamanho e um ritmo fixos.", "st_off_fmt": "{name}: ST 2110 desligado (a resolução ou a taxa de frames passou a «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Envia este output em SMPTE ST 2110: vídeo ST 2110-20 (YCbCr 4:2:2 10-bit, não comprimido, BT.709) e áudio ST 2110-30 (L24 48 kHz estéreo), por RTP multicast. Os recetores abrem o ficheiro SDP. Sem relógio PTP: os streams seguem o relógio deste computador.", "st_dlg_ip": "Destino (IP multicast)", "st_dlg_port": "Porta do vídeo", "st_dlg_aport": "Porta do áudio", "st_dlg_ttl": "TTL", "st_dlg_iface": "IP da placa de rede (vazio = automático)", "st_dlg_audio": "Enviar também o áudio (ST 2110-30)", "st_dlg_start": "Iniciar", "st_dlg_rate": "{w}x{h} a {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ mais do que uma rede de 1 Gbit/s aguenta: use 10 GbE ou uma resolução menor", "st_on": "{name}: a enviar ST 2110 para {ip}:{port}", "st_off": "{name}: ST 2110 desligado", "st_err": "{name}: o envio ST 2110 parou - {err}", "ndi_dlg_title": "Saída NDI - {name}", "ndi_dlg_on": "Enviar este output por NDI", "ndi_dlg_name": "Nome da fonte", "ndi_dlg_seen_as": "Visto na rede como: {full}", "ndi_dlg_groups": "Grupos NDI", "ndi_dlg_groups_hint": "Separados por vírgulas; vazio = público (todos os recetores veem a fonte)", "ndi_dlg_fmt": "Formato", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s em 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "O envio em HX3 só é possível com o NDI Advanced SDK (licença comercial da NDI). Com o runtime NDI normal a app envia em High Bandwidth; os recetores recebem HX3 de outras fontes sem problema.", "ndi_dlg_color": "Cor", "ndi_col_auto": "Automática: UYVY 4:2:2 quando possível (mais leve)", "ndi_col_bgra": "BGRA sempre (4:4:4, mais CPU)", "ndi_quality_hint": "(também para a janela e o monitor)", "ndi_dlg_off": "Desligada.", "ndi_dlg_now": "A enviar «{name}»: {w}x{h} a {fps} fps, {what} · origem {mode} · {lib}", "ndi_dlg_img": "imagem", "ndi_dlg_black": "preto (nada a reproduzir)",
         "tip_collapse": "Recolher / expandir", "tip_transform": "Output Transform: rodar, escalar, espelhar e cortar a imagem deste output", "tip_remove_out": "Remover output", "tip_big_mon": "Monitor grande", "rec_chk_tip": "Marcado: começa já a gravar (com as últimas definições, sem janela); desmarcado: pára a gravação", "tip_prev": "Anterior", "tip_play": "Play / pausa", "tip_stop": "Parar", "tip_next": "Seguinte", "tip_to_in": "Ir para o ponto IN", "tip_to_out": "Ir para o ponto OUT", "tip_frame_back": "Frame anterior", "tip_frame_fwd": "Frame seguinte", "tip_info": "Ajuda e atalhos", "tip_lang": "Idioma", "tip_status_on": "No ar", "ndi_quality": "Qualidade NDI", "btn_lock_kb": "🔒 Bloquear teclado", "btn_lock_kb_on": "🔓 Teclado bloqueado",
         "quality_label": "Qualidade", "big_title": "Janela maior", "btn_multiview": "Multiview", "btn_composite": "Output Composto", "btn_sync": "Sync", "sy_title": "Sincronização Main / Backup", "sy_role": "Este computador é:", "sy_host": "IP do Main (só no Backup):", "sy_port": "Porta:", "sy_key": "Chave (igual nos dois):", "sy_fail": "Backup assume após (s):", "sy_start": "Iniciar", "sy_stop": "Parar", "sy_promote": "Promover a Main", "sy_hint": "Os dois computadores têm de estar na mesma rede e ter a mesma chave. Abre as portas TCP da porta escolhida e da seguinte na firewall do Main. A ligação não é cifrada (uso em rede local). No Backup, as ações feitas à mão na reprodução são desfeitas pelo Main; os ecrãs, os dispositivos de áudio e o Multiview/Composto ficam os do próprio Backup.", "sy_st_main": "Main ativo na porta {port}. Backups ligados: {n}", "sy_st_denied": "O Main recusou a ligação: chave errada", "sy_st_conn": "Ligado ao Main {host}", "sy_st_wait": "A ligar ao Main {host}… {err}", "sy_st_applied": "Último show recebido às {t} (vezes: {n})", "sy_st_files": "A copiar ficheiros do Main: {done} / {total} MB ({left} em falta)", "ndi_preview": "Pré-visualização", "ndi_preview_pick": "Clica numa fonte da lista para a ver aqui", "ndi_preview_wait": "A ligar à fonte NDI…", "ndi_preview_err": "Não foi possível receber esta fonte", "ndi_ctx_inputs": "NDI Inputs", "ndi_ctx_none": "(sem fontes NDI na rede)", "ndi_ctx_refresh": "Procurar de novo", "ndi_ctx_window": "Janela de importação…", "sy_st_off": "Sincronização desligada", "sy_st_bk_files": "O Backup está a copiar ficheiros: {done} / {total} MB", "sy_st_sent": "Show enviado (versão {n}, {f} ficheiros)", "sy_st_promoted": "Este computador assumiu como Main", "sy_err_listen": "Sync: não foi possível abrir a porta: {err}", "sy_err_host": "Sync: indica o IP do Main", "sy_promoted": "Backup promovido a Main", "sy_promoted_msg": "O Main deixou de responder. Este computador assumiu como Main e continua a reprodução do ponto em que estava.",  "ar_devices": "Dispositivos de áudio (por sistema)", "ar_pa_missing": "Routing PortAudio: dispositivo ou sounddevice/ffmpeg indisponível (o mpv toca normalmente)", "ar_pa_failed": "Routing PortAudio falhou: {err}", "ar_pa_live": "Motor PortAudio ativo: {n} canais a {r} Hz, latência do dispositivo ~{ms} ms", "ar_pa_idle": "Motor PortAudio: carrega em Aplicar para abrir o dispositivo", "ar_asio_nosd": "precisa de «pip install sounddevice»", "ar_asio_nodrv": "nenhum driver ASIO instalado", "ar_asio_reg": "drivers no Windows: {names} — o PortAudio não os lista (abre o programa do dispositivo, ex. Dante Virtual Soundcard, e carrega em Atualizar lista)",  "ar_src_ch": "Canais da fonte:", "ar_dst_ch": "Canais do dispositivo:", "ar_rate": "Frequência:", "ar_bits": "Bits:", "ar_auto": "Auto (dispositivo)", "ar_corner": "Dispositivo ↓  /  Fonte →", "ar_ch": "Canal", "ar_default_dev": "Dispositivo por defeito do sistema", "ar_current": "Dispositivo: {dev}", "ar_live": "A tocar: o dispositivo abriu com {n} canais a {r} Hz", "ar_idle": "(o output não está a tocar: o dispositivo ainda não foi aberto)", "ar_na": "indisponível neste libmpv", "ar_identity": "1:1", "ar_spread": "Repetir", "ar_mono_all": "Mono → todos", "ar_clear": "Limpar", "ar_refresh": "Atualizar lista", "ar_hint": "Clica numa célula para ligar um canal da fonte (coluna) a um canal do dispositivo (linha); vários canais no mesmo destino são misturados. A saída NDI não é afetada.",  "co_title": "Output Composto", "co_res": "Resolução", "co_apply": "Aplicar", "split_none": "Sem Split (output normal)", "split_of": "Split {n}", "split_suffix": "Split", "st_split_on": "{name}: Split de {src} ativo (indisponível para inputs)", "st_split_off": "{name}: Split desligado", "st_split_blocked": "{name} tem um Split ativo: está indisponível para inputs", "st_split_win_only": "Split Output só funciona no Windows", "btn_rtmp_out": "Live Stream", "rt_title": "Live Stream — {name}", "rt_server": "Servidor:", "rt_url": "URL do servidor:", "rt_key": "Chave da stream:", "rt_show_key": "Mostrar", "rt_res": "Resolução:", "rt_fps": "Frames/s:", "rt_vbr": "Bitrate vídeo (kbit/s):", "rt_gop": "Keyframe (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Perfil:", "rt_cbr": "Bitrate constante (CBR)", "rt_zerolat": "Baixa latência (zerolatency)", "rt_adev": "Fonte de áudio:", "rt_abr": "Bitrate áudio (kbit/s):", "rt_asr": "Taxa de amostragem (Hz):", "rt_silence": "(sem áudio: silêncio)", "btn_vcam": "MMP - Virtual Camera",
         "btn_vcall": "Video-call (sala de espera)…", "vc_title": "Video-Call", "vc_link": "Link da sala:",
@@ -18945,7 +19107,7 @@ STR = {
         "st_rtmp_added": "RTMP Input created — address: {addr}  ·  key: {rk}",
         "st_rtmp_locked": "The key cannot be changed while the input is receiving signal.",
         "btn_ndi": "NDI Input",
-        "btn_ndi_out": "NDI output", "btn_ndi_opts": "⇉ NDI output…", "ndi_opts_tip": "NDI output options: source name, groups, format (High Bandwidth / HX3), colour and quality", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: also sends this output on the network as SMPTE ST 2110 (uncompressed 4:2:2 10-bit video + L24 audio). Right-click: ST 2110 options", "st_need_format": "To send 10 bits ST 2110, first choose the output's Resolution and Frame rate (they can't be «Original»): ST 2110 sends a fixed size and rate.", "st_off_fmt": "{name}: ST 2110 switched off (resolution or frame rate became «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Sends this output as SMPTE ST 2110: ST 2110-20 video (YCbCr 4:2:2 10-bit, uncompressed, BT.709) and ST 2110-30 audio (L24 48 kHz stereo), over RTP multicast. Receivers open the SDP file. No PTP clock: the streams follow this computer's clock.", "st_dlg_ip": "Destination (multicast IP)", "st_dlg_port": "Video port", "st_dlg_aport": "Audio port", "st_dlg_ttl": "TTL", "st_dlg_iface": "Network card IP (empty = automatic)", "st_dlg_audio": "Also send the audio (ST 2110-30)", "st_dlg_start": "Start", "st_dlg_rate": "{w}x{h} at {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ more than a 1 Gbit/s network carries: use 10 GbE or a smaller resolution", "st_on": "{name}: sending ST 2110 to {ip}:{port}", "st_off": "{name}: ST 2110 off", "st_err": "{name}: ST 2110 sending stopped - {err}", "ndi_dlg_title": "NDI output - {name}", "ndi_dlg_on": "Send this output over NDI", "ndi_dlg_name": "Source name", "ndi_dlg_seen_as": "Seen on the network as: {full}", "ndi_dlg_groups": "NDI groups", "ndi_dlg_groups_hint": "Comma separated; empty = public (every receiver sees the source)", "ndi_dlg_fmt": "Format", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s at 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "Sending HX3 needs the NDI Advanced SDK (a commercial NDI licence). With the normal NDI runtime the app sends High Bandwidth; receiving HX3 from other sources works fine.", "ndi_dlg_color": "Colour", "ndi_col_auto": "Automatic: UYVY 4:2:2 when possible (lighter)", "ndi_col_bgra": "Always BGRA (4:4:4, more CPU)", "ndi_quality_hint": "(also for the window and the monitor)", "ndi_dlg_off": "Off.", "ndi_dlg_now": "Sending «{name}»: {w}x{h} at {fps} fps, {what} · source {mode} · {lib}", "ndi_dlg_img": "picture", "ndi_dlg_black": "black (nothing playing)",
+        "btn_ndi_out": "NDI output", "vcam_mac14_no_ndi": "macOS 14 and later no longer load old-style (DAL) virtual cameras. Here the virtual camera uses this output's NDI output + «NDI Virtual Input» (NDI Tools, free). The app needs NDI for that: install NDI Tools (https://ndi.video/tools/) and restart the app.", "vcam_mac14_ok": "Virtual camera (macOS 14+): this output is being sent over NDI as «{src}» and NDI Virtual Input was opened.\n\n1. In NDI Virtual Input's menu bar icon, choose the source «{src}».\n2. In Zoom / Teams / Meet / FaceTime choose NDI's camera (NDI Virtual Camera).\n\nThe first time, macOS may ask you to allow NDI's camera extension in System Settings › General › Login Items & Extensions.", "vcam_mac14_status": "Virtual camera: NDI output «{src}» on · choose it in NDI Virtual Input", "vcam_mac14_get": "macOS 14 and later no longer load old-style (DAL) virtual cameras, and a modern camera needs an app signed through Apple.\n\nThe alternative: this output is already being sent over NDI as «{src}». Install NDI Tools (free) and open «NDI Virtual Input»: choose «{src}» there and it shows up as a camera in Zoom / Teams / Meet.\n\nOpen the NDI Tools download page?", "btn_ndi_opts": "⇉ NDI output…", "ndi_opts_tip": "NDI output options: source name, groups, format (High Bandwidth / HX3), colour and quality", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: also sends this output on the network as SMPTE ST 2110 (uncompressed 4:2:2 10-bit video + L24 audio). Right-click: ST 2110 options", "st_need_format": "To send 10 bits ST 2110, first choose the output's Resolution and Frame rate (they can't be «Original»): ST 2110 sends a fixed size and rate.", "st_off_fmt": "{name}: ST 2110 switched off (resolution or frame rate became «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Sends this output as SMPTE ST 2110: ST 2110-20 video (YCbCr 4:2:2 10-bit, uncompressed, BT.709) and ST 2110-30 audio (L24 48 kHz stereo), over RTP multicast. Receivers open the SDP file. No PTP clock: the streams follow this computer's clock.", "st_dlg_ip": "Destination (multicast IP)", "st_dlg_port": "Video port", "st_dlg_aport": "Audio port", "st_dlg_ttl": "TTL", "st_dlg_iface": "Network card IP (empty = automatic)", "st_dlg_audio": "Also send the audio (ST 2110-30)", "st_dlg_start": "Start", "st_dlg_rate": "{w}x{h} at {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ more than a 1 Gbit/s network carries: use 10 GbE or a smaller resolution", "st_on": "{name}: sending ST 2110 to {ip}:{port}", "st_off": "{name}: ST 2110 off", "st_err": "{name}: ST 2110 sending stopped - {err}", "ndi_dlg_title": "NDI output - {name}", "ndi_dlg_on": "Send this output over NDI", "ndi_dlg_name": "Source name", "ndi_dlg_seen_as": "Seen on the network as: {full}", "ndi_dlg_groups": "NDI groups", "ndi_dlg_groups_hint": "Comma separated; empty = public (every receiver sees the source)", "ndi_dlg_fmt": "Format", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s at 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "Sending HX3 needs the NDI Advanced SDK (a commercial NDI licence). With the normal NDI runtime the app sends High Bandwidth; receiving HX3 from other sources works fine.", "ndi_dlg_color": "Colour", "ndi_col_auto": "Automatic: UYVY 4:2:2 when possible (lighter)", "ndi_col_bgra": "Always BGRA (4:4:4, more CPU)", "ndi_quality_hint": "(also for the window and the monitor)", "ndi_dlg_off": "Off.", "ndi_dlg_now": "Sending «{name}»: {w}x{h} at {fps} fps, {what} · source {mode} · {lib}", "ndi_dlg_img": "picture", "ndi_dlg_black": "black (nothing playing)",
         "tip_collapse": "Collapse / expand", "tip_transform": "Output Transform: rotate, scale, mirror and cut this output's picture", "tip_remove_out": "Remove output", "tip_big_mon": "Big monitor", "rec_chk_tip": "Ticked: starts recording at once (with the last settings, no dialog); unticked: stops the recording", "tip_prev": "Previous", "tip_play": "Play / pause", "tip_stop": "Stop", "tip_next": "Next", "tip_to_in": "Go to the IN point", "tip_to_out": "Go to the OUT point", "tip_frame_back": "Previous frame", "tip_frame_fwd": "Next frame", "tip_info": "Help and shortcuts", "tip_lang": "Language", "tip_status_on": "On air", "ndi_quality": "NDI quality", "btn_lock_kb": "🔒 Lock keyboard", "btn_lock_kb_on": "🔓 Keyboard locked",
         "quality_label": "Quality", "big_title": "Bigger window", "btn_multiview": "Multiview", "btn_composite": "Composite Output", "btn_sync": "Sync", "sy_title": "Main / Backup synchronisation", "sy_role": "This computer is:", "sy_host": "Main IP (Backup only):", "sy_port": "Port:", "sy_key": "Key (same on both):", "sy_fail": "Backup takes over after (s):", "sy_start": "Start", "sy_stop": "Stop", "sy_promote": "Promote to Main", "sy_hint": "Both computers must be on the same network and use the same key. Allow the chosen TCP port and the next one in the Main's firewall. The link is not encrypted (local network use). On the Backup, playback actions made by hand are undone by the Main; its screens, audio devices and Multiview / Composite stay the Backup's own.", "sy_st_main": "Main active on port {port}. Backups connected: {n}", "sy_st_denied": "The Main refused the connection: wrong key", "sy_st_conn": "Connected to Main {host}", "sy_st_wait": "Connecting to Main {host}… {err}", "sy_st_applied": "Last show received at {t} (times: {n})", "sy_st_files": "Copying files from the Main: {done} / {total} MB ({left} left)", "ndi_preview": "Preview", "ndi_preview_pick": "Click a source in the list to see it here", "ndi_preview_wait": "Connecting to the NDI source…", "ndi_preview_err": "This source could not be received", "ndi_ctx_inputs": "NDI Inputs", "ndi_ctx_none": "(no NDI sources on the network)", "ndi_ctx_refresh": "Search again", "ndi_ctx_window": "Import window…", "sy_st_off": "Synchronisation is off", "sy_st_bk_files": "The Backup is copying files: {done} / {total} MB", "sy_st_sent": "Show sent (version {n}, {f} files)", "sy_st_promoted": "This computer took over as Main", "sy_err_listen": "Sync: could not open the port: {err}", "sy_err_host": "Sync: enter the Main's IP", "sy_promoted": "Backup promoted to Main", "sy_promoted_msg": "The Main stopped answering. This computer took over as Main and keeps playing from where it was.",  "ar_devices": "Audio devices (by system)", "ar_pa_missing": "PortAudio routing: device or sounddevice/ffmpeg unavailable (mpv plays normally)", "ar_pa_failed": "PortAudio routing failed: {err}", "ar_pa_live": "PortAudio engine on: {n} channels at {r} Hz, device latency ~{ms} ms", "ar_pa_idle": "PortAudio engine: press Apply to open the device", "ar_asio_nosd": "needs «pip install sounddevice»", "ar_asio_nodrv": "no ASIO driver installed", "ar_asio_reg": "drivers in Windows: {names} — PortAudio does not list them (start the device program, e.g. Dante Virtual Soundcard, then press Refresh list)",  "ar_src_ch": "Source channels:", "ar_dst_ch": "Device channels:", "ar_rate": "Sample rate:", "ar_bits": "Bit depth:", "ar_auto": "Auto (device)", "ar_corner": "Device ↓  /  Source →", "ar_ch": "Channel", "ar_default_dev": "System default device", "ar_current": "Device: {dev}", "ar_live": "Playing: the device opened with {n} channels at {r} Hz", "ar_idle": "(the output is not playing: the device has not been opened yet)", "ar_na": "not available in this libmpv", "ar_identity": "1:1", "ar_spread": "Repeat", "ar_mono_all": "Mono → all", "ar_clear": "Clear", "ar_refresh": "Refresh list", "ar_hint": "Click a cell to connect a source channel (column) to a device channel (row); several channels into one destination are mixed. NDI output is not affected.",  "co_title": "Composite Output", "co_res": "Resolution", "co_apply": "Apply", "split_none": "No Split (normal output)", "split_of": "Split {n}", "split_suffix": "Split", "st_split_on": "{name}: Split of {src} on (unavailable for inputs)", "st_split_off": "{name}: Split off", "st_split_blocked": "{name} has an active Split: unavailable for inputs", "st_split_win_only": "Split Output only works on Windows", "btn_rtmp_out": "Live Stream", "rt_title": "Live Stream — {name}", "rt_server": "Server:", "rt_url": "Server URL:", "rt_key": "Stream key:", "rt_show_key": "Show", "rt_res": "Resolution:", "rt_fps": "Frames/s:", "rt_vbr": "Video bitrate (kbit/s):", "rt_gop": "Keyframe (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Profile:", "rt_cbr": "Constant bitrate (CBR)", "rt_zerolat": "Low latency (zerolatency)", "rt_adev": "Audio source:", "rt_abr": "Audio bitrate (kbit/s):", "rt_asr": "Sample rate (Hz):", "rt_silence": "(no audio: silence)", "btn_vcam": "MMP - Virtual Camera",
         "btn_vcall": "Video-call (waiting room)…", "vc_title": "Video-Call", "vc_link": "Room link:",
@@ -28881,6 +29043,18 @@ class App:
                             self._uiq.put(lambda: self._on_video_event(o))
                         except Exception:
                             pass
+
+                @d.player.event_callback("end-file")
+                def _end(event, o=out, dk=d):
+                    # (only a file / stream that ENDED WITH AN ERROR goes to the log: what failed and why)
+                    try:
+                        ev = getattr(event, "data", None) or getattr(event, "event", None)
+                        why = str(getattr(ev, "reason", "") or "")
+                        err = getattr(ev, "error", None)
+                        if "error" in why.lower() or (err not in (None, 0) and str(err) not in ("0", "success")):
+                            diag_log(f"{o.name}: deck {dk.label} stream ended with an error: reason={why} error={err}")
+                    except Exception:
+                        pass
             except Exception:
                 pass
         comp.set_active(decks[0])
@@ -41692,6 +41866,7 @@ class App:
             if IS_MAC:
                 cands += [os.path.join(d, "ffmpeg") for d in MAC_TOOL_DIRS]
             self._ffmpeg = next((c for c in cands if os.path.isfile(c)), "") or (shutil.which("ffmpeg") or "")
+            MF_FFMPEG[0] = self._ffmpeg
         return self._ffmpeg
 
     def _lan_ip(self):
@@ -47917,12 +48092,56 @@ class App:
         refresh()
 
     def _toggle_vcam(self, out):
+        if IS_MAC and _mac_major() >= 14:
+            self._vcam_mac_ndi(out)
+            return
         want = bool(out.vcam_var.get()) if out.vcam_var is not None else out.vcam is None
         self._vcam_stop(out)
         if want:
             self._vcam_start(out)
         if out.vcam_var is not None:
             out.vcam_var.set(out.vcam is not None)
+
+    def _vcam_mac_ndi(self, out):
+        """macOS 14 and later load no DAL camera plug-in (the app's own «MMP - Virtual Cam»), and a modern camera extension needs an
+        app signed by an Apple developer account. So there the Virtual Camera is this output's NDI output, turned into a webcam by
+        NDI's own free «NDI Virtual Input» (NDI Tools, a signed camera extension)."""
+        want = bool(out.vcam_var.get()) if out.vcam_var is not None else True
+        if not want:
+            if getattr(out, "_vcam_ndi", False):
+                out._vcam_ndi = False
+                if out.ndi_sender is not None:
+                    self._ndi_out_stop(out, silent=False)
+            return
+        if not NDI.available:
+            if out.vcam_var is not None:
+                out.vcam_var.set(False)
+            messagebox.showinfo(self.t("btn_vcam"), self.t("vcam_mac14_no_ndi"), parent=self.root)
+            return
+        if out.ndi_sender is None:
+            out._vcam_ndi = True
+            self._ndi_out_start(out)
+        apps = [p_ for p_ in ("/Applications/NDI Virtual Input.app", "/Applications/NDI Tools/NDI Virtual Input.app",
+                              os.path.expanduser("~/Applications/NDI Virtual Input.app")) if os.path.isdir(p_)]
+        host = socket.gethostname().split(".")[0].upper()
+        src_name = f"{host} ({self._ndi_cfg(out)['name'] or out.name})"
+        diag_log(f"{out.name}: virtual camera on macOS {_mac_major()} -> NDI output «{src_name}»"
+                 + (f" + {apps[0]}" if apps else " (NDI Virtual Input not installed)"))
+        if apps:
+            try:
+                subprocess.Popen(["open", apps[0]])
+            except Exception:
+                pass
+            if not self.cfg.get("vcam_mac14_told"):
+                self.cfg["vcam_mac14_told"] = True
+                messagebox.showinfo(self.t("btn_vcam"), self.t("vcam_mac14_ok", src=src_name), parent=self.root)
+            else:
+                self.status_t("vcam_mac14_status", src=src_name)
+        else:
+            if messagebox.askyesno(self.t("btn_vcam"), self.t("vcam_mac14_get", src=src_name), parent=self.root):
+                __import__("webbrowser").open("https://ndi.video/tools/")
+        if out.vcam_var is not None:
+            out.vcam_var.set(out.ndi_sender is not None)
 
     def _vcam_start(self, out, silent=False):
         if not IS_MAC:                                   # macOS: the app's own camera device (no Python library needed)
@@ -56531,7 +56750,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.222", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.223", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -63171,6 +63390,8 @@ def deps_missing():
             if not ok:
                 out.append(("pip", imp, pipname, why))
     for imp, name, _req, why in _TOOLS:
+        if imp == "@vcam" and IS_MAC and _mac_major() >= 14:
+            continue                                        # (macOS 14+: no DAL camera - the Virtual Camera goes through NDI)
         try:
             if not _tool_present(imp[1:]):
                 out.append(("tool", imp, name, why))

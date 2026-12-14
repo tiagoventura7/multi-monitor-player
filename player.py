@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.225)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.226)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3386,7 +3386,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.225":
+            if fh.read().strip() == "v5.38.226":
                 return
     except OSError:
         pass
@@ -3395,7 +3395,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.225")
+                fh.write("v5.38.226")
         except OSError:
             pass
         try:
@@ -3543,7 +3543,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.225")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.226")}
     except OSError:
         skipped = set()
 
@@ -3587,7 +3587,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.225\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.226\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3670,7 +3670,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.225\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.226\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4031,7 +4031,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.225 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.226 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -6650,6 +6650,9 @@ class NdiSender:
         """2-deck engine with PiPs on: the NDI picture is the compositor's whole picture (main input + PiPs), read back at the
         output's size. True = handled (nothing to grab from mpv / ffmpeg)."""
         comp = self.comp
+        if comp is not None and getattr(self, "ff_first", False) and not any(pp.get("on") for pp in list((comp.pips or {}).values())) \
+                and (self.spec or {}).get("ffmpeg") and (self.spec or {}).get("path") not in self.ff_bad:
+            comp = None                                      # (NDI, a local file, no PiPs: its own ffmpeg decoding, as before)
         if comp is not self._tap_comp:
             if self._tap_comp is not None:
                 try:
@@ -18133,8 +18136,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.225"
-APP_VERSION = "Beta V0.27"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.226"
+APP_VERSION = "Beta V0.28"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18142,7 +18145,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.225» / «...-build-v5.38.225-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.226» / «...-build-v5.38.226-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -29038,6 +29041,7 @@ class App:
     def _dual_start(self, out, idx, opts):
         comp = Compositor(out.name)
         comp.want_windowed = getattr(out, "win_mode", "full") == "window"
+        comp.dim = 0.0 if (self.__dict__.get("blackout") is not None and self.blackout.get()) else 1.0          # (an output started during «Black screen» starts black)
         g = geo(self.monitors[idx]) if idx is not None else None
         comp.create(g)
         out.comp = comp
@@ -40453,6 +40457,9 @@ class App:
 
     def toggle_blackout(self):
         for o in self.outs:
+            comp = getattr(o, "comp", None)
+            if comp is not None:                       # 2-deck engine: the WHOLE picture goes black (mpv's «brightness» only darkened
+                comp.dim = 0.0 if self.blackout.get() else 1.0   # the video: a countdown, a teleprompter, subtitles stayed visible)
             for pl in self._out_players(o):
                 try:
                     pl.brightness = -100 if self.blackout.get() else 0
@@ -47732,7 +47739,11 @@ class App:
                                    lambda o=out: self._ndi_out_fps(o))
         out.ndi_sender.hold_fn = lambda o=out: time.time() < getattr(o, "_ndi_hold_until", 0.0)
         out.ndi_sender.spec_fn = lambda o=out: self._ndi_ff_spec(o)
-        out.ndi_sender.pip_fn = lambda o=out: self._ndi_pips(o)
+        # 2-deck engine: the compositor's picture (read back by the GPU, asynchronously) also without PiPs. Before, a countdown /
+        # image / live input without PiPs was captured from mpv frame by frame: ~50-90 ms a picture on a GTX 1060 -> 9-14 new
+        # pictures a second on NDI. (A local video file without PiPs keeps its own ffmpeg decoding: ff_first.)
+        out.ndi_sender.pip_fn = lambda o=out: self._rec_pips(o)
+        out.ndi_sender.ff_first = True
         nc = self._ndi_cfg(out)
         out.ndi_sender.src_name, out.ndi_sender.groups = nc["name"], nc["groups"]
         out.ndi_sender.force_bgr = nc["color"] == "bgra"
@@ -56790,7 +56801,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.225", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.226", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.234)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.235)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.234":
+            if fh.read().strip() == "v5.38.235":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.234")
+                fh.write("v5.38.235")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.234")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.235")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.234\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.235\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.234\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.235\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.234 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.235 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18191,8 +18191,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.234"
-APP_VERSION = "Beta V0.36"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.235"
+APP_VERSION = "Beta V0.37"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18200,7 +18200,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.234» / «...-build-v5.38.234-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.235» / «...-build-v5.38.235-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18554,7 +18554,7 @@ STR = {
         "asp_a169": "Forçar 16:9",
         "asp_a43": "Forçar 4:3",
         "aspect_line": "Aspecto: {mode}",
-        "hint": "Vermelho = em reprodução · Azul = selecionado. Clique com Ctrl/Shift ou use Ctrl+A para selecionar vários itens. Arraste as linhas para reordenar e os limites dos cabeçalhos para redimensionar as colunas. Botão direito nos cabeçalhos Fade/Congelar/Próximo aplica a todos ou aos selecionados.",
+        "hint": "Linha com a cor de um output = a tocar nesse output · Azul = selecionado. Clique com Ctrl/Shift ou use Ctrl+A para selecionar vários itens. Arraste as linhas para reordenar e os limites dos cabeçalhos para redimensionar as colunas. Botão direito nos cabeçalhos Fade/Congelar/Próximo aplica a todos ou aos selecionados.",
         "opt_shuffle": "Aleatório",
         "opt_blackout": "Ecrã preto (B)",
         "opt_mute": "Silenciar (M)",
@@ -19110,7 +19110,7 @@ STR = {
         "asp_a169": "Force 16:9",
         "asp_a43": "Force 4:3",
         "aspect_line": "Aspect: {mode}",
-        "hint": "Red = playing · Blue = selected. Ctrl/Shift+click or Ctrl+A selects several items. Drag rows to reorder and header borders to resize columns. Right-click the Fade/Freeze/Next headers to apply to all or to the selected items.",
+        "hint": "Row in an output's colour = playing on that output · Blue = selected. Ctrl/Shift+click or Ctrl+A selects several items. Drag rows to reorder and header borders to resize columns. Right-click the Fade/Freeze/Next headers to apply to all or to the selected items.",
         "opt_shuffle": "Shuffle",
         "opt_blackout": "Black screen (B)",
         "opt_mute": "Mute (M)",
@@ -37211,14 +37211,23 @@ class App:
                                            outline=theme["ACCENT"] if hov else theme["LINE"], width=2 if hov else 1)
                         g.create_text(x0 + CW / 2, y + CH / 2, text="+", fill=theme["MUTED"], font=(UI_FONT, 14))
                     else:
-                        th = CH - 16
+                        # the name's line is measured (at 125-150 % Windows scaling the old fixed 16 px cut the letters'
+                        # tails off under the border, 4 px wide while the clip plays)
+                        lf = self.__dict__.get("_ly_name_font")
+                        if lf is None:
+                            lf = self._ly_name_font = tkfont.Font(family=UI_FONT, size=8)
+                        lh = lf.metrics("linespace")
+                        th = max(20, CH - lh - 8)
                         ph = self._thumb_photo(it, CW - 4, th)
                         g.create_rectangle(x0, y, x0 + CW, y + CH, fill="#000000", outline="")
                         if ph is not None:
                             keep.append(ph)
                             g.create_image(x0 + 2, y + 2, image=ph, anchor="nw")
                         nm = it.get("name") or os.path.basename(str(it.get("path") or ""))
-                        g.create_text(x0 + 4, y + CH - 7, text=str(nm)[:22], anchor="w", fill="white", font=(UI_FONT, 8))
+                        nm = str(nm)
+                        while len(nm) > 3 and lf.measure(nm) > CW - 10:              # (cut to the cell, with «…»)
+                            nm = nm[:-2] + "…" if not nm.endswith("…") else nm[:-2] + "…"
+                        g.create_text(x0 + 5, y + CH - 4, text=nm, anchor="sw", fill="white", font=lf)
                         g.create_rectangle(x0, y, x0 + CW, y + CH, outline=col if on else (theme["ACCENT"] if hov else theme["LINE"]),
                                            width=4 if on else (2 if hov else 1))
                         if on:
@@ -38498,6 +38507,11 @@ class App:
                     vid = tk.Frame(box, bg="black", height=90, cursor="hand2")
                     vid.pack(fill="x")
                     vid.bind("<Double-Button-1>", lambda _e, n=o.num: self._pp_set_program(n))
+                    if not self.__dict__.get("_pp_dbl_bound"):
+                        # the monitor's picture is a child widget over the whole frame: a double click on it never reached the
+                        # frame's binding (only on a black border, if any) - now any widget inside the frame counts
+                        self.root.bind_all("<Double-Button-1>", self._pp_small_dbl, add="+")
+                        self._pp_dbl_bound = True
                     self._tip(lbl, "pp_small_name_tip")
                     self._tip(vid, "pp_small_tip")
                     f = self.pp_small[o.num] = {"box": box, "vid": vid, "lbl": lbl, "hdr": hdr, "x": xb}
@@ -38509,6 +38523,21 @@ class App:
                 o.pp_frame = want
                 self.root.after(60, lambda o_=o: self._restart_monitor(o_))
         self._pp_outs_layout()
+
+    def _pp_small_dbl(self, e):
+        w = e.widget
+        if not isinstance(w, tk.Misc):
+            return
+        for n, f in list(self.__dict__.get("pp_small", {}).items()):
+            v = f.get("vid")
+            if v is None or w is v:
+                continue                                    # (the frame itself: its own binding)
+            p = w
+            while p is not None:
+                if p is v:
+                    self._pp_set_program(n)
+                    return
+                p = getattr(p, "master", None)
 
     def _pp_opts_scroll(self):
         cv = self.__dict__.get("pp_opts_cv")
@@ -57390,7 +57419,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.234", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.235", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -58702,7 +58731,14 @@ class App:
             cfg_if(out.tc_btn, text=txt)
             info = getattr(out, "tc_info", None)
             if info is not None:
-                cfg_if(info, text=self._tc_info_text(out))
+                # no LTC device chosen and LTC off: the box («Pick an audio device.») is hidden - on every output it looked
+                # like a tooltip left behind, under a feature that was not in use (empty text: the Preview/Program copy too)
+                want = g is not None or bool((getattr(out, "tc_cfg", None) or {}).get("dev"))
+                cfg_if(info, text=self._tc_info_text(out) if want else "")
+                if want and not info.winfo_manager() and getattr(out, "_tc_row", None) is not None:
+                    info.pack(side="top", anchor="w", pady=(1, 0), padx=(14, 0), after=out._tc_row)
+                elif not want and info.winfo_manager():
+                    info.pack_forget()
             if bool(out.tc_var.get()) != (g is not None):
                 out.tc_var.set(g is not None)
         except (AttributeError, tk.TclError):
@@ -61736,9 +61772,24 @@ class App:
                 if not text:
                     return
                 w.configure(bg=theme["LINE"], padx=1, pady=1)
-                self._tipl.configure(text=text, bg=theme["PICKER_BG"], fg=theme["FG"])
+                self._tipl.configure(text=text, bg=theme["PICKER_BG"], fg=theme["FG"], wraplength=px(420))
                 x = widget.winfo_rootx()
                 y = widget.winfo_rooty() + widget.winfo_height() + 4
+                # kept inside the screen the widget is on (a tip on the right edge was cut: «Double click: this output be…»)
+                try:
+                    w.update_idletasks()
+                    tw, th = w.winfo_reqwidth(), w.winfo_reqheight()
+                    mx, my, mw, mh = 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()
+                    for m in getattr(self, "monitors", None) or []:
+                        gx, gy, gw, gh = geo(m)
+                        if gx <= x < gx + gw and gy <= widget.winfo_rooty() < gy + gh:
+                            mx, my, mw, mh = gx, gy, gw, gh
+                            break
+                    x = max(mx, min(x, mx + mw - tw - 2))
+                    if y + th > my + mh:
+                        y = max(my, widget.winfo_rooty() - th - 4)       # (no room below: above the widget)
+                except (tk.TclError, TypeError, ValueError):
+                    pass
                 w.geometry(f"+{x}+{y}")
                 w.deiconify()
                 w.lift()
@@ -62239,6 +62290,8 @@ class App:
                                highlightcolor=theme["MUTED"], wraplength=200)
         out.tc_info.pack(side="top", anchor="w", pady=(1, 0), padx=(14, 0))
         out.tc_info.bind("<Button-1>", lambda e, o=out: self._open_audio_routing(o))
+        out._tc_row = tcf
+        self.root.after_idle(lambda o=out: self._tc_label(o))
         out.stats_var = tk.BooleanVar(value=False)
         out.stats_btn = ttk.Checkbutton(chkrow, variable=out.stats_var, takefocus=False, text="📊 " + self.t("stats_btn"),
                                         command=lambda o=out: self._stats_toggle(o))
@@ -62353,7 +62406,8 @@ class App:
         except tk.TclError:
             pass
 
-    OUT_COLORS = ["#d63a3a", "#3a78e0", "#2fbf71", "#ff9f1c", "#ab47bc", "#1fb5c9", "#e6a700", "#8d99ae"]
+    # (blue is not offered before the 7th output: Output 2 in blue made its playing rows look «selected», the list's blue)
+    OUT_COLORS = ["#d63a3a", "#2fbf71", "#ff9f1c", "#ab47bc", "#1fb5c9", "#e6a700", "#3a78e0", "#8d99ae"]
 
     def _out_color(self, out):
         c = getattr(out, "color", None)
@@ -64025,6 +64079,17 @@ class App:
                     fh.write("clean exit")
         except Exception:
             pass
+        if IS_WIN:
+            # os._exit still runs every DLL's detach code (graphics driver, libmpv, NDI…): one of them kept the process alive
+            # for ~2 minutes after the window closed, and the app could not be opened again meanwhile (its single-instance
+            # mutex was still held). TerminateProcess ends it at once; the system frees everything it held.
+            try:
+                k32 = ctypes.WinDLL("kernel32")
+                k32.GetCurrentProcess.restype = ctypes.c_void_p
+                k32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+                k32.TerminateProcess(k32.GetCurrentProcess(), 0)
+            except Exception:
+                pass
         os._exit(0)
 
 def hw_decode_guess(gpu):
@@ -64590,7 +64655,8 @@ def _dup_start_guard():
             return
         _LOG["other_instance"] = True
         ulog = os.path.join(app_data_dir(), "player_logs", "update.log")
-        if os.path.isfile(ulog) and time.time() - os.path.getmtime(ulog) < 120:
+        if os.path.isfile(ulog) and time.time() - os.path.getmtime(ulog) < 30:   # (120 s: opening the app by hand soon
+                                                                                  #  after an update did nothing at all)
             os._exit(0)                                            # (the double start after an update: this copy is not needed)
     except Exception:
         pass

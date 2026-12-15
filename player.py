@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.246)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.247)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3460,7 +3460,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.246":
+            if fh.read().strip() == "v5.38.247":
                 return
     except OSError:
         pass
@@ -3469,7 +3469,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.246")
+                fh.write("v5.38.247")
         except OSError:
             pass
         try:
@@ -3617,7 +3617,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.246")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.247")}
     except OSError:
         skipped = set()
 
@@ -3661,7 +3661,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.246\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.247\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3744,7 +3744,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.246\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.247\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4127,7 +4127,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.246 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.247 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -6237,6 +6237,9 @@ class NdiReceiver:
                             diag_log(f"ndi in '{self.source_name}': ffmpeg {size[0]}x{size[1]} {fps[0]}/{fps[1]} fps, "
                                      f"{'sem áudio (silêncio do ffmpeg)' if hub.silent else 'com áudio'}")
                         hub.write_video(buf)
+                        if now - getattr(self, "_peek_t", 0.0) >= 0.2:   # (the views' live thumbnail: the last picture,
+                            self._peek_t = now                          #  BGRA, kept a few times a second - no copy)
+                            self.peek = (size, buf)
                     except (OSError, ValueError) as exc:             # ffmpeg died: say what it complained about
                         time.sleep(0.2)
                         raise RuntimeError((hub.error_text() if hub is not None else "") or str(exc))
@@ -7126,7 +7129,9 @@ class NdiSender:
                     settings.groups = self.groups                # NDI groups: only receivers in these groups see the source
                 except Exception:
                     pass
-            settings.clock_video = True                          # the NDI SDK paces the frames at the exact frame rate
+            # the NDI SDK paces the frames at the exact frame rate; «Low latency»: each picture goes out as soon as it exists
+            # (no wait for the next frame slot)
+            settings.clock_video = not getattr(self, "lowlat", False)
             sender = ndi.send_create(settings)
             if not sender:
                 raise RuntimeError("send_create")
@@ -9991,6 +9996,20 @@ def mf_available():
     return MF_STATE["ok"]
 
 
+def cv2_ok():
+    """OpenCV importable (cached)."""
+    v = _CV2_OK.get("ok")
+    if v is None:
+        try:
+            import cv2  # noqa: F401
+            v = True
+        except Exception:
+            v = False
+        _CV2_OK["ok"] = v
+    return v
+
+
+_CV2_OK = {}
 _SYNTH_FONTS = {}                                      # fonts of the drawn thumbnails (countdown / ISF), loaded once
 OWN_VCAM_NAMES = set()                                 # (Windows) the names of the app's own cameras, one per output
 
@@ -18315,8 +18334,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.246"
-APP_VERSION = "Beta V0.48"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.247"
+APP_VERSION = "Beta V0.49"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18324,7 +18343,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.246» / «...-build-v5.38.246-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.247» / «...-build-v5.38.247-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18839,7 +18858,7 @@ STR = {
         "rtmp_dlg_key": "Nome do input (chave RTMP):", "rtmp_dlg_url": "Endereço para o emissor (software ou encoder de streaming):", "rtmp_dlg_hint": "No emissor use um keyframe de 1 s e o perfil de baixa latência (ex.: tune zerolatency, sem B-frames).",
         "st_rtmp_applied": "Chave RTMP atualizada: {name}", "ndi_edit_hint": "Escolha a nova fonte NDI:", "btn_apply_close": "Aplicar e fechar",
         "btn_group": "＋ Grupo", "ctx_group_add": "Adicionar ao grupo", "ctx_group_none": "Sem grupo", "ctx_group_ungroup": "Desfazer grupo (manter itens)", "ctx_group_toggle": "Expandir / recolher", "ask_group_name": "Nome do grupo", "grp_default": "Grupo", "st_group_made": "Grupo «{name}» criado ({n} itens)",
-        "ndi_low_bw": "Baixa largura de banda",
+        "ndi_low_bw": "Baixa largura de banda", "ndi_low_lat": "Low latency (baixa latência)", "ndi_low_lat_out_hint": "Cada imagem sai logo que existe, sem esperar pelo ritmo exato do NDI: menos atraso, ritmo um pouco menos regular.",
         "ndi_refresh": "Atualizar lista",
         "ndi_none": "(nenhuma fonte NDI encontrada)",
         "ndi_title": "ENTRADA NDI",
@@ -19395,7 +19414,7 @@ STR = {
         "rtmp_dlg_key": "Input name (RTMP key):", "rtmp_dlg_url": "Address for the sender (streaming software or encoder):", "rtmp_dlg_hint": "In the sender use a 1 s keyframe interval and a low-latency profile (e.g. tune zerolatency, no B-frames).",
         "st_rtmp_applied": "RTMP key updated: {name}", "ndi_edit_hint": "Choose the new NDI source:", "btn_apply_close": "Apply and close",
         "btn_group": "＋ Group", "ctx_group_add": "Add to group", "ctx_group_none": "No group", "ctx_group_ungroup": "Ungroup (keep items)", "ctx_group_toggle": "Expand / collapse", "ask_group_name": "Group name", "grp_default": "Group", "st_group_made": "Group «{name}» created ({n} items)",
-        "ndi_low_bw": "Low Bandwidth",
+        "ndi_low_bw": "Low Bandwidth", "ndi_low_lat": "Low latency", "ndi_low_lat_out_hint": "Each picture goes out as soon as it exists, without waiting for the exact NDI frame pacing: less delay, slightly less even timing.",
         "ndi_refresh": "Refresh list",
         "ndi_none": "(no NDI sources found)",
         "ndi_title": "NDI INPUT",
@@ -25113,8 +25132,9 @@ def rec_encoder_cmd(ff, st, size, fps, audio_port, out_path, pix="bgr0"):
 def ndi_cfg_clean(raw):
     """NDI output options of an output: source name (empty = the output's), groups, format (hb = High Bandwidth / hx3), colour
     (auto = UYVY 4:2:2 when the picture comes from ffmpeg, BGRA otherwise / bgra = always BGRA)."""
-    d = {"name": "", "groups": "", "fmt": "hb", "color": "auto"}
+    d = {"name": "", "groups": "", "fmt": "hb", "color": "auto", "lowlat": False}
     if isinstance(raw, dict):
+        d["lowlat"] = raw.get("lowlat") is True
         d["name"] = re.sub(r"[\r\n\t()]", " ", str(raw.get("name") or "")).strip()[:60]
         d["groups"] = ",".join(g.strip() for g in str(raw.get("groups") or "").split(",") if g.strip())[:120]
         d["fmt"] = "hx3" if raw.get("fmt") == "hx3" else "hb"
@@ -26514,6 +26534,7 @@ class VirtualCamSender:
                     self.stop_ev.wait(max(period - dt, dt * 0.5, 0.0))        # (the screenshots never take more than 2/3 of the time)
             threading.Thread(target=grabber, daemon=True, name="vcam-grab").start()
             while not self.stop_ev.is_set():
+                self.peek = box["f"]                               # (RGB: the views' live thumbnail of «MMP - Virtual Camera»)
                 cam.send(np.ascontiguousarray(box["f"]))
                 self.sent += 1
                 cam.sleep_until_next_frame()
@@ -26568,6 +26589,7 @@ def _vcam_run_comp(self, pvc, comp):
             elif fr is not None and (fr[0], fr[1]) != (tw, th):
                 comp.tap(tw, th, fps)
             if last is not None:
+                self.peek = last                                   # (RGB: the views' live thumbnail)
                 cam.send(np.ascontiguousarray(last))
                 self.sent += 1
             cam.sleep_until_next_frame()
@@ -30178,6 +30200,8 @@ class App:
                     diag_log(f"{out.name}: monitor inside the app ({exc})")
                     emb = False
             comp.pv_pause = bool(emb)
+            if emb:                                         # (drawn by OpenGL: the Tk picture's label stayed placed at the
+                lbl.place_forget()                          #  centre, empty - a thin black line over the monitor)
             if not emb:
                 diag_log(f"{out.name}: monitor{' (Bigger window)' if comp.pv_big else ''} shown through Tk pictures"
                          f"{' (mon_tk in the settings)' if self.cfg.get('mon_tk') else ''}")
@@ -30223,6 +30247,8 @@ class App:
                 img = tk.PhotoImage(data=b"P6 %d %d 255\n" % (w, h) + rgb, format="PPM")
                 lbl.configure(image=img)
                 out._comp_img = img                    # keep a reference
+                if not lbl.winfo_manager():            # (pictures through Tk again: the label back in place)
+                    lbl.place(relx=0.5, rely=0.5, anchor="center")
         except tk.TclError:
             return
         except Exception as exc:
@@ -38301,7 +38327,10 @@ class App:
             ent["heads"].append((o, (bx - 2, by - 2, bx + 15, by + 15), tb))
             cv.create_rectangle(x0 - 1, y0 - 1, x0 + sw + 1, y0 + sh + 1, outline=col, width=2)
             cv.create_rectangle(x0, y0, x0 + sw, y0 + sh, fill="#000000", outline="")
-            st = self._ps_state(area, o)
+            src_o = self._split_root(o) if getattr(o, "split", None) is not None else None
+            if src_o is o:
+                src_o = None
+            st = self._ps_state(area, src_o or o)                   # (a split shows what its source output shows)
             parts = []
             if st.get("main"):
                 parts.append(("main", None, st["main"], (0.0, 0.0, 1.0, 1.0)))
@@ -38333,7 +38362,14 @@ class App:
                     cv.create_text(rx + 4, ry + 3, text=str(i + 1), anchor="nw", fill="white", font=(UI_FONT, 8, "bold"))
                 if it is None:
                     cv.create_text(rx + rw / 2, ry + rh / 2, text="?", fill=theme["MUTED"])
-            if not parts:
+            if src_o is not None:                                   # «Split Output N»: which output this screen copies
+                lbl = f"Split Output {src_o.num}"
+                tid2 = cv.create_text(x0 + sw / 2, y0 + 14, text=lbl, fill="white", font=(UI_FONT, 10, "bold"))
+                bb = cv.bbox(tid2)
+                if bb:
+                    rid = cv.create_rectangle(bb[0] - 6, bb[1] - 2, bb[2] + 6, bb[3] + 2, fill=self._out_color(src_o), outline="")
+                    cv.tag_lower(rid, tid2)
+            elif not parts:
                 cv.create_text(x0 + sw / 2, y0 + sh / 2, text=self.t("ps_drop_here"), fill=theme["MUTED"], font=(UI_FONT, 9))
             hl = self.__dict__.get("_ps_hover")
             if hl and hl[0] == area and hl[1] is o:
@@ -42878,7 +42914,7 @@ class App:
     def _new_item(self, path):
         self._next_id += 1
         return {"id": f"i{self._next_id}", "path": path, "name": None, "is_youtube": False, "is_rtmp": False, "rtmp_port": 0,
-            "is_ndi": False, "ndi_source": "", "ndi_low_bw": False,
+            "is_ndi": False, "ndi_source": "", "ndi_low_bw": False, "ndi_lowlat": False,
             "is_slideshow": False, "ss": None, "is_countdown": False, "cd": None, "is_capture": False, "cap": None,
                 "output": self.outs[0].num if self.outs else 1,
                 "next": "none", "repeat": False, "fade_in": 0, "fade_out": 0,
@@ -43340,6 +43376,19 @@ class App:
                     raise
                 except Exception:
                     player.command("loadfile", f"tcp://127.0.0.1:{port}", "replace", opts)
+            return
+        if item and item.get("is_ndi") and item.get("ndi_lowlat"):
+            # «Low latency» NDI input: no cache / read-ahead, shown as soon as decoded (no waiting for the clock), minimal probing
+            lo = ["cache=no", "demuxer-readahead-secs=0", "untimed=yes", "video-latency-hacks=yes", "vd-lavc-threads=1",
+                  "demuxer-lavf-probesize=32768", "demuxer-lavf-analyzeduration=0", "demuxer-lavf-o=fflags=nobuffer",
+                  "audio-buffer=0.05", "framedrop=no"]
+            with MPV_GRAB_LOCK:
+                try:
+                    player.command("loadfile", url, "replace", -1, ",".join(lo))
+                except SHUTDOWN:
+                    raise
+                except Exception:
+                    player.command("loadfile", url, "replace", ",".join(lo))
             return
         if not (ls is not None and getattr(ls, "mjpeg", False)):
             player.play(url)
@@ -47617,6 +47666,9 @@ class App:
         sb.pack(side="right", fill="y")
         lb.pack(side="left", fill="both", expand=True)
         ttk.Checkbutton(left, text=self.t("ndi_low_bw"), variable=low_var, takefocus=False).pack(anchor="w", padx=14, pady=(6, 0))
+        ll_in_var = tk.BooleanVar(value=bool(item.get("ndi_lowlat")) if item else False)
+        ttk.Checkbutton(left, text=self.t("ndi_low_lat"), variable=ll_in_var, takefocus=False).pack(anchor="w", padx=14, pady=(2, 0))
+        self._ndi_ll_pending = ll_in_var
         status = ttk.Label(left, text="", padding=(14, 6, 14, 0), wraplength=420)
         status.pack(anchor="w")
         diag = ttk.Label(left, text="", padding=(14, 2, 14, 0), wraplength=420)
@@ -47923,10 +47975,24 @@ class App:
         if (it.get("name") or "") == it.get("ndi_source"):             # still the automatic name: follow the source
             it["name"] = source
         it["ndi_source"], it["path"], it["ndi_low_bw"] = source, "ndi://" + source, bool(low)
+        ll = self.__dict__.get("_ndi_ll_pending")
+        try:
+            if ll is not None:
+                it["ndi_lowlat"] = bool(ll.get())
+        except tk.TclError:
+            pass
         self._rtmp_stop(it["id"])
         self._rtmp_start(it)
         self._rtmp_changed(it["id"])
         self.status_t("st_ndi_applied", name=it["name"])
+
+    def _ndi_set_low_lat(self, items, value):
+        """«Low latency» of NDI items: the players showing them open the feed again with (or without) the low-latency options."""
+        for it in items:
+            it["ndi_lowlat"] = bool(value)
+            self._refresh_row(it)
+            self._rtmp_changed(it["id"])
+        self.status_t("st_ndi_applied", name=", ".join((it.get("name") or "")[:30] for it in items[:3]))
 
     def _ndi_set_low_bw(self, items, value):
         """Low Bandwidth is a property of the NDI item: change it and reconnect the receiver."""
@@ -47940,7 +48006,12 @@ class App:
     def _ndi_add_source(self, name, low_bw=False):
         theme = THEMES[self.theme_name]
         it = self._new_item("ndi://" + name)
-        it.update(is_ndi=True, ndi_source=name, ndi_low_bw=bool(low_bw), name=name)
+        ll = self.__dict__.get("_ndi_ll_pending")
+        try:
+            ll = bool(ll.get()) if ll is not None else False
+        except tk.TclError:
+            ll = False
+        it.update(is_ndi=True, ndi_source=name, ndi_low_bw=bool(low_bw), ndi_lowlat=ll, name=name)
         self.items.append(it)
         self.tree.insert("", "end", iid=it["id"], values=self._row(it))
         self._rtmp_start(it)
@@ -48985,6 +49056,7 @@ class App:
         out.ndi_sender.ff_first = True
         nc = self._ndi_cfg(out)
         out.ndi_sender.src_name, out.ndi_sender.groups = nc["name"], nc["groups"]
+        out.ndi_sender.lowlat = bool(nc.get("lowlat"))
         out.ndi_sender.force_bgr = nc["color"] == "bgra"
         out.ndi_sender.refresh()
         out.ndi_sender.start()
@@ -49827,6 +49899,11 @@ class App:
         ttk.Radiobutton(cf, text=self.t("ndi_col_auto"), value="auto", variable=col_var).pack(anchor="w")
         ttk.Radiobutton(cf, text=self.t("ndi_col_bgra"), value="bgra", variable=col_var).pack(anchor="w")
         r += 1
+        ll_var = tk.BooleanVar(value=bool(cfg.get("lowlat")))
+        ttk.Checkbutton(body, text=self.t("ndi_low_lat"), variable=ll_var, takefocus=False).grid(row=r, column=1, sticky="w", pady=(10, 0))
+        r += 1
+        ttk.Label(body, text=self.t("ndi_low_lat_out_hint"), style="Hint.TLabel", wraplength=330, justify="left").grid(row=r, column=1, sticky="w")
+        r += 1
         ttk.Label(body, text=self.t("ndi_quality")).grid(row=r, column=0, sticky="w", pady=(10, 2))
         qv = tk.StringVar(value=out.q_var.get())
         qcb = ttk.Combobox(body, textvariable=qv, values=list(self.NDI_QUALITIES), state="readonly", width=8)
@@ -49856,7 +49933,8 @@ class App:
         bb.grid(row=r, column=0, columnspan=2, sticky="e", pady=(14, 0))
 
         def apply_(close=True):
-            new = ndi_cfg_clean({"name": name_var.get(), "groups": grp_var.get(), "fmt": fmt_var.get(), "color": col_var.get()})
+            new = ndi_cfg_clean({"name": name_var.get(), "groups": grp_var.get(), "fmt": fmt_var.get(), "color": col_var.get(),
+                                 "lowlat": bool(ll_var.get())})
             changed = new != self._ndi_cfg(out)
             out.ndi_cfg = new
             if qv.get() != out.q_var.get():
@@ -54458,6 +54536,9 @@ class App:
             low = all(it.get("ndi_low_bw") for it in ndi_items)
             menu.add_command(label=("✓  " if low else "     ") + self.t("ndi_low_bw"),
                              command=lambda its=ndi_items, v=not low: self._ndi_set_low_bw(its, v))
+            ll = all(it.get("ndi_lowlat") for it in ndi_items)
+            menu.add_command(label=("✓  " if ll else "     ") + self.t("ndi_low_lat"),
+                             command=lambda its=ndi_items, v=not ll: self._ndi_set_low_lat(its, v))
         yt_items = [it for it in chosen if it.get("is_youtube")]
         if yt_items:
             menu.add_separator()
@@ -54904,9 +54985,59 @@ class App:
 
     # -- thumbnails: a picture of each item (first frame of a file, the YouTube thumbnail, the slideshow's first picture),
     #    with the item's Input Transform (rotation / mirror / scale / cut) applied, so the list shows those changes too
+    def _ndi_thumbs_tick(self):
+        """NDI inputs: a picture of the source saved as their thumbnail as soon as it sends one (and every minute after), so
+        they can be told apart in every view - also while the source is not running."""
+        if np is None:
+            return
+        now = time.time()
+        for it in self.items:
+            if not it.get("is_ndi"):
+                continue
+            ls = self._rtmp.get(it["id"])
+            pk = getattr(ls, "peek", None) if ls is not None else None
+            if pk is None:
+                continue
+            p_ = it.get("ndi_thumb") or ""
+            if p_ and os.path.isfile(p_) and now - os.path.getmtime(p_) < 60:
+                continue
+            (w_, h_), buf = pk
+            if len(buf) < w_ * h_ * 4:
+                continue
+            d_ = os.path.join(self._app_dir(), "player_cache", "thumbs")
+            name = hashlib.sha1(str(it.get("ndi_source") or it["id"]).encode()).hexdigest()[:16]
+            path = os.path.join(d_, f"ndi_{name}.png")
+
+            def work(buf=buf, w_=w_, h_=h_, path=path, it=it):
+                try:
+                    from PIL import Image
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    a = np.frombuffer(buf, dtype=np.uint8, count=w_ * h_ * 4).reshape(h_, w_, 4)[:, :, 2::-1]
+                    im = Image.fromarray(np.ascontiguousarray(a))
+                    im.thumbnail((640, 360))
+                    tmp = path + ".tmp.png"
+                    im.save(tmp)
+                    os.replace(tmp, path)
+
+                    def done():
+                        first = it.get("ndi_thumb") != path
+                        it["ndi_thumb"] = path
+                        cache = self.__dict__.get("_thumb_png") or {}
+                        cache.pop(("f", path), None)           # (a newer picture: made again)
+                        self.__dict__.setdefault("_thumb_ph", {}).clear() if first else None
+                        if first:
+                            self._thumb_done(("f", path))
+                    self._uiq.put(done)
+                except Exception as exc:
+                    diag_log(f"NDI thumbnail {it.get('name')}: {exc}")
+            threading.Thread(target=work, daemon=True, name="ndi-thumb").start()
+
     def _thumb_key(self, it):
         if it.get("is_youtube"):
             return ("yt", it["id"])
+        if it.get("is_ndi"):                             # (a picture saved from the source itself: see _ndi_thumbs_tick)
+            p_ = it.get("ndi_thumb") or ""
+            return ("f", p_) if p_ and os.path.isfile(p_) else None
         if it.get("is_slideshow"):
             media = [m for m in ((it.get("ss") or {}).get("media") or []) if os.path.isfile(m)]
             return ("f", media[0]) if media else None
@@ -54975,7 +55106,126 @@ class App:
             self.root.after(120, redraw)
 
     def _thumb_photo(self, it, w, h, cover=False):
-        """The item's picture at w x h: fitted (black bars), or cover=True: filling the whole box (cropped)."""
+        """The item's picture at w x h: fitted (black bars), or cover=True: filling the whole box (cropped). Live items (ISF,
+        countdown, teleprompter, NDI, cameras - the app's own included): ONE picture per item and size, kept and repainted
+        a few times a second by _live_thumbs_tick - every view showing it (Icons, Preview/Program, Presets, Layers…) shows
+        the running feed without being redrawn."""
+        if self._live_capable(it):
+            lk = (it["id"], int(w), int(h), bool(cover))
+            lp = self.__dict__.setdefault("_live_ph", {})
+            img = lp.get(lk)
+            if img is None:
+                img = self._thumb_photo_static(it, w, h, cover)
+                if img is not None:
+                    mine = [k for k in lp if k[0] == it["id"]]
+                    for k in mine[:-2]:                    # (sizes no view uses any more: at most 3 per item, 60 in all)
+                        lp.pop(k, None)
+                    while len(lp) >= 60:
+                        lp.pop(next(iter(lp)), None)
+                    lp[lk] = img
+                    if not self.__dict__.get("_live_ticking"):
+                        self._live_ticking = True
+                        self.root.after(250, self._live_thumbs_tick)
+            return img
+        return self._thumb_photo_static(it, w, h, cover)
+
+    def _live_capable(self, it):
+        if not it or it.get("is_group"):
+            return False
+        cap = it.get("cap") or {}
+        return bool(it.get("is_countdown") or it.get("is_ndi")
+                    or (it.get("is_capture") and cap.get("kind") in ("isf", "video", "screen", "window")))
+
+    def _live_frame(self, it):
+        """The item's running picture now (RGB numpy array or PIL image), or None (not running: the thumbnail stays)."""
+        cap = it.get("cap") or {}
+        if it.get("is_capture") and IS_WIN and is_own_vcam(cap.get("device")):
+            o = next((x for x in self.outs if self._vcam_name(x) == cap.get("device")), None)   # the app's own camera: its output's picture
+            f = getattr(getattr(o, "vcam", None), "peek", None) if o is not None else None
+            if f is not None:
+                return f
+        ls = self._rtmp.get(it["id"]) if hasattr(self, "_rtmp") else None
+        if ls is not None:
+            pk = getattr(ls, "peek", None)                 # (NDI: BGRA bytes)
+            if pk is not None and np is not None:
+                (w_, h_), buf = pk
+                if len(buf) >= w_ * h_ * 4:
+                    a = np.frombuffer(buf, dtype=np.uint8, count=w_ * h_ * 4).reshape(h_, w_, 4)
+                    return a[:, :, 2::-1]                  # BGRA -> RGB
+            b = getattr(ls, "bgr", None)                   # (ISF, countdown scenes, Media Foundation cameras, screen grabs)
+            if b is not None and getattr(b, "ndim", 0) == 3:
+                return b[:, :, 2::-1] if b.shape[2] >= 3 else None
+        if it.get("is_countdown") and (it.get("cd") or {}).get("tp") is None:
+            v = self._api_cd(it)                           # (not running here: drawn with the time it shows now)
+            if v is not None:
+                key = (v["text"], self.theme_name)
+                return ("cd", key)
+        return None
+
+    def _live_thumbs_tick(self):
+        """5 times a second: the live thumbnails repainted with their item's running picture (views that show them only)."""
+        lp = self.__dict__.get("_live_ph") or {}
+        if not lp:
+            self._live_ticking = False
+            return
+        try:
+            from PIL import Image, ImageOps
+            if True:                                       # (only the pictures some view asked for are registered)
+                ids = {it["id"]: it for it in self.items}
+                cdc = self.__dict__.setdefault("_live_cd", {})
+                for lk in list(lp):
+                    iid, w, h, cover = lk
+                    it = ids.get(iid)
+                    if it is None:
+                        lp.pop(lk, None)
+                        continue
+                    if it["id"] not in self._rtmp and (it.get("is_ndi") or (it.get("cap") or {}).get("kind") == "isf"):
+                        tried = self.__dict__.setdefault("_live_started", set())
+                        if it["id"] not in tried:              # (an ISF effect / NDI source shown in a view runs: its feed is
+                            tried.add(it["id"])               #  what the thumbnail shows; started once, never in a loop)
+                            try:
+                                self._rtmp_start(it)
+                            except Exception as exc:
+                                diag_log(f"live thumbnail: {it.get('name')} not started ({exc})")
+                    f = self._live_frame(it)
+                    if f is None:
+                        continue
+                    if isinstance(f, tuple) and f and f[0] == "cd":   # countdown: redrawn only when its text changes
+                        if cdc.get(lk) == f[1]:
+                            continue
+                        cdc[lk] = f[1]
+                        im = self._synth_thumb(it, w, h, now_text=f[1][0])
+                    else:
+                        fh, fw = f.shape[:2]
+                        if fw < 2 or fh < 2:
+                            continue
+                        sc = (max if cover else min)(w / fw, h / fh)
+                        nw, nh = max(1, int(fw * sc)), max(1, int(fh * sc))
+                        if cv2_ok():
+                            import cv2
+                            sm = cv2.resize(np.ascontiguousarray(f), (nw, nh), interpolation=cv2.INTER_AREA)
+                        else:
+                            step = max(1, int(1 / max(sc, 1e-3)))
+                            sm = np.ascontiguousarray(f[::step, ::step])
+                        im = Image.fromarray(np.ascontiguousarray(sm))
+                        if cover:
+                            im = ImageOps.fit(im, (w, h))
+                        elif im.size != (w, h):
+                            bg = Image.new("RGB", (w, h), (0, 0, 0))
+                            im = im.resize((nw, nh)) if im.size != (nw, nh) else im
+                            bg.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+                            im = bg
+                    try:
+                        lp[lk].paste(im)
+                    except Exception:
+                        lp.pop(lk, None)
+        except Exception as exc:
+            if not self.__dict__.get("_live_err"):
+                self._live_err = True
+                diag_log(f"live thumbnails: {exc}")
+        self.root.after(200, self._live_thumbs_tick)
+
+    def _thumb_photo_static(self, it, w, h, cover=False):
         from PIL import Image, ImageTk, ImageOps
         theme = THEMES[self.theme_name]
         key = self._thumb_key(it)
@@ -55025,7 +55275,7 @@ class App:
             return ("isf", (it.get("cap") or {}).get("lib"), it.get("name"))
         return None
 
-    def _synth_thumb(self, it, w, h):
+    def _synth_thumb(self, it, w, h, now_text=None):
         """A thumbnail drawn by the app for items without a picture file: a countdown (its ring and time, as on its preview)
         and an ISF effect (a colour field, «ISF» and the effect's name)."""
         from PIL import Image, ImageDraw, ImageFont
@@ -55066,7 +55316,7 @@ class App:
             th = max(3, r // 7)
             d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(40, 44, 52), width=th)
             d.arc((cx - r, cy - r, cx + r, cy + r), start=-90, end=200, fill=(47, 191, 113), width=th)
-            txt = cd_fmt(float(cd.get("total") or 0), float(cd.get("total") or 0)) if cd.get("mode", "down") == "down" else "00:00"
+            txt = now_text or (cd_fmt(float(cd.get("total") or 0), float(cd.get("total") or 0)) if cd.get("mode", "down") == "down" else "00:00")
             f = font(max(8, int(r * 0.55)))
             bb = d.textbbox((0, 0), txt, font=f)
             d.text((cx - (bb[2] - bb[0]) / 2 - bb[0], cy - (bb[3] - bb[1]) / 2 - bb[1]), txt, fill=(235, 238, 242), font=f)
@@ -58224,7 +58474,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.246", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.247", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -62342,6 +62592,8 @@ class App:
             self._web_tick()
         if self._n % 100 == 50:
             self._yt_dl_ahead()
+        if self._n % 100 == 75:
+            self._ndi_thumbs_tick()
         if self._n % 50 == 20:
             self._yt_prefetch_all()
         if self._n % 33 == 17:

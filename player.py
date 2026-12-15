@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.232)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.233)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.232":
+            if fh.read().strip() == "v5.38.233":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.232")
+                fh.write("v5.38.233")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.232")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.233")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.232\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.233\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.232\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.233\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.232 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.233 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7063,8 +7063,8 @@ class NdiSender:
                     st, self.stats = self.stats, dict(grabs=0, grab_ms=0.0, grab_max=0.0, dropped=0, sent_new=0, repeats=0)
                     last_log = now
                     if not self.sending:
-                        diag_log(f"ndi {self.name}: a enviar PRETO (nada a reproduzir no output ou sem imagem do mpv) | modo {self.mode} | "
-                                 f"grabs {st['grabs']} novos {st['sent_new']} | erro: {self.error or '-'}")
+                        diag_log(f"ndi {self.name}: sending BLACK (nothing playing on the output, or no picture from mpv) | mode {self.mode} | "
+                                 f"grabs {st['grabs']} new {st['sent_new']} | error: {self.error or '-'}")
                     if (st["grabs"] or st["sent_new"]) and self.sending:
                         g = (f"grabs {st['grabs']} avg {st['grab_ms'] / st['grabs']:.1f} ms max {st['grab_max']:.0f} ms | "
                              if st["grabs"] else "")
@@ -18190,8 +18190,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.232"
-APP_VERSION = "Beta V0.34"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.233"
+APP_VERSION = "Beta V0.35"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18199,7 +18199,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.232» / «...-build-v5.38.232-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.233» / «...-build-v5.38.233-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -19054,7 +19054,7 @@ STR = {
         "lg_using": "Account: {name}", "lg_none_hint": "No account (Logins button, next to «Created by»).",
         "lg_my_playlists": "My playlists…", "lg_liked": "Liked Songs", "lg_via": "  ·  read from your account",
         "sp_login_help": "A browser window opened (temporary profile, separate from yours). Sign in to Spotify. When the sign-in is detected it is saved and the window closes by itself. The password is not read or stored.",
-        "pl_saved_ok": "Preset “{name}” was saved successfully.\n\n{path}",
+        "pl_saved_ok": "The show «{name}» was saved successfully.\n\n{path}",
         "btn_spotify": "Spotify", "dlg_spotify": "Import from Spotify",
         "ask_spotify_url": "Paste the Spotify link (track, album or playlist):",
         "sp_hint": "Spotify's audio is protected: the app reads the song names and plays them from YouTube (same title, artist and length).",
@@ -19302,8 +19302,8 @@ STR = {
         "st_drop_none": "Nothing to import: only media files, folders with media, or links.",
         "st_dnd_missing": "To drag files onto the list: pip install tkinterdnd2",
         "st_replay_loop": "Output {n}: the stream ended or failed 4 times in a row — playback stopped.",
-        "dlg_open_pl": "Open playlist",
-        "dlg_save_pl": "Save playlist",
+        "dlg_open_pl": "Open show",
+        "dlg_save_pl": "Save show",
         "ft_media": "Media",
         "ft_all": "All files",
         "ft_playlist": "Show (*.mmp)",
@@ -22340,7 +22340,11 @@ class Compositor:
             w, h, fmt, sync = gk
             t = self._taps.get(gk)
             now = time.monotonic()
-            if t is not None and now - t["t"] < 0.9 / g["fps"]:
+            period = 1.0 / g["fps"]
+            # a steady cadence of exactly fps a second: «0.9 of a period since the last read» on a ~100 Hz render loop gave
+            # ~32 pictures a second for a 30 fps NDI sender - its queue overflowed and ~2 pictures a second were thrown away
+            # (a small stutter, and 3 pictures of delay). Now each read is due one period after the last one was due.
+            if t is not None and now < t.get("due", 0.0) - 0.15 * period:
                 continue
             if t is None:
                 fbo, rb = gl.glGenFramebuffers(1), gl.glGenRenderbuffers(1)
@@ -22350,6 +22354,8 @@ class Compositor:
                 gl.glFramebufferRenderbuffer(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_RENDERBUFFER, rb)
                 t = self._taps[gk] = {"fbo": fbo, "rb": rb, "dim": (w, h), "t": 0.0, "seq": 0, "pbo": None, "pi": 0, "primed": False}
             t["t"] = now
+            was = t.get("due", 0.0)
+            t["due"] = (was + period) if abs(now - was) < period else (now + period)   # (a whole frame off: start again)
             self._compose(w, h, cw, ch, plan, pip_plan, dim, target=t["fbo"])
             gl.glPixelStorei(gl.GL_PACK_ALIGNMENT, 1)
             gfmt = gl.GL_BGRA if fmt == "bgra" else gl.GL_RGB
@@ -34797,7 +34803,7 @@ class App:
                 if lp is not None and abs(float(lp) - target) > 0.6 and now - st["sk"] > 1.5:
                     st["sk"] = now
                     try:
-                        lo.m.seek(target, "absolute")
+                        lo.m.seek(target, "absolute+exact")     # (not the keyframe before: that re-seeked every 1.5 s)
                     except SHUTDOWN:
                         raise
                     except Exception:
@@ -41022,7 +41028,7 @@ class App:
         out.dragging = False
         if out.m and out.index >= 0:
             try:
-                out.m.seek(out.timeline_var.get(), "absolute")
+                out.m.seek(out.timeline_var.get(), "absolute+exact")
             except Exception:
                 pass
 
@@ -55365,7 +55371,7 @@ class App:
             kw = {}
             if self.playlist_path and os.path.isdir(os.path.dirname(self.playlist_path)):
                 kw["initialdir"] = os.path.dirname(self.playlist_path)
-            stem = os.path.splitext(os.path.basename(self.playlist_path))[0] if self.playlist_path else "playlist"
+            stem = os.path.splitext(os.path.basename(self.playlist_path))[0] if self.playlist_path else "show"
             path = filedialog.asksaveasfilename(
                 title=self.t("dlg_save_pl"), defaultextension=PL_EXT,
                 filetypes=[(self.t("ft_playlist"), "*" + PL_EXT), (self.t("ft_all"), "*.*")],
@@ -57355,7 +57361,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.232", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.233", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -57539,6 +57545,13 @@ class App:
                 if cmd == "select":
                     self._select_index(k)
                 else:
+                    n = num("output")
+                    io = self._out_of(self.items[k])
+                    if n is not None and io is not None and io.num != n:
+                        # «play?output=2&item=3» with item 3 on Output 1 played it on Output 1 (replacing what was on air
+                        # there) and answered «ok»: now a clear error and nothing changes
+                        api_errs.append(f"item {k + 1} plays on output {io.num} ({io.name}), not on output {n}")
+                        return
                     self.play_index(k)
                 return
             if cmd == "loop":                                  # repeat of an item (default: the one on the output, else the selected one)
@@ -57682,10 +57695,12 @@ class App:
                     return
                 v, d = q.get("value"), q.get("delta")
                 try:
+                    # «+exact» like the app's own timeline: a plain absolute seek landed on the keyframe before (a file with
+                    # one keyframe every 8 s: «seek 6» went to 0)
                     if q.get("pct") not in (None, ""):
-                        o.m.seek(max(0.0, min(100.0, float(q.get("pct")))), "absolute-percent")
+                        o.m.seek(max(0.0, min(100.0, float(q.get("pct")))), "absolute-percent+exact")
                     elif v not in (None, ""):
-                        o.m.seek(max(0.0, float(v)), "absolute")
+                        self._out_tl_seek(o, max(0.0, float(v)), True)
                     elif d not in (None, ""):
                         self.seek_rel(o, float(d))
                 except Exception as exc:

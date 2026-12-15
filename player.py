@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.243)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.244)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3441,7 +3441,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.243":
+            if fh.read().strip() == "v5.38.244":
                 return
     except OSError:
         pass
@@ -3450,7 +3450,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.243")
+                fh.write("v5.38.244")
         except OSError:
             pass
         try:
@@ -3598,7 +3598,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.243")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.244")}
     except OSError:
         skipped = set()
 
@@ -3642,7 +3642,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.243\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.244\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3725,7 +3725,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.243\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.244\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4108,7 +4108,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.243 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.244 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -9970,11 +9970,21 @@ def mf_available():
     return MF_STATE["ok"]
 
 
+OWN_VCAM_NAMES = set()                                 # (Windows) the names of the app's own cameras, one per output
+
+
+def is_own_vcam(name):
+    """One of the app's own cameras («MMP - Virtual Camera», …): a DirectShow filter only - Media Foundation (Windows 10)
+    cannot open it («could not open the camera», the output stayed black): read through ffmpeg / DirectShow."""
+    n = str(name or "").strip()
+    return bool(n) and (n in OWN_VCAM_NAMES or n.startswith(VCAM_NAME_WIN))
+
+
 def cap_mf(item):
     """A video capture device read through Media Foundation (Windows, OpenCV installed) - whatever its «Direct» setting."""
     cap = (item or {}).get("cap") or {}
     return bool((IS_WIN or IS_MAC) and (item or {}).get("is_capture") and cap.get("kind") == "video" and cap.get("device")
-                and mf_available())
+                and not (IS_WIN and is_own_vcam(cap.get("device"))) and mf_available())
 
 
 def mf_camera(name):
@@ -13298,6 +13308,16 @@ class CaptureSource:
                 if fails <= 3 or fails % 20 == 0:
                     diag_log(f"capture {self.cap.get('device') or self.cap.get('kind')}: failed (try {fails}, exit {rc}): "
                              + " | ".join(notes or list(tail)[-4:])[:600])
+                if (not IS_MAC and self.cap.get("kind") == "video" and not self.cap.get("_free")
+                        and (self.cap.get("size") or self.cap.get("fps") or self.cap.get("vfmt"))
+                        and re.search(r"ould not set video options|annot set|not supported", " ".join(tail), re.I)):
+                    # the camera refuses that size / rate / format (a virtual camera offers only its own: «MMP - Virtual
+                    # Camera» the size its output opened it with): next try in the camera's own mode
+                    self.cap = dict(self.cap, size="", fps="", vfmt="", _free=True)
+                    diag_log(f"capture {self.cap.get('device')}: the size / rate asked for is refused - opening it in its own mode")
+                    fails = 0
+                    self._stop.wait(0.3)
+                    continue
                 if fails >= 2:
                     if IS_MAC and re.search(r"ould not|annot use|not authori|denied|ermission", " ".join(tail), re.I):
                         msg = ("macOS: sem permissão para a câmara / o microfone - Preferências do Sistema › Segurança e "
@@ -18273,8 +18293,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.243"
-APP_VERSION = "Beta V0.45"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.244"
+APP_VERSION = "Beta V0.46"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18282,7 +18302,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.243» / «...-build-v5.38.243-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.244» / «...-build-v5.38.244-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -21858,6 +21878,7 @@ class Compositor:
             _glfw.window_hint(_glfw.AUTO_ICONIFY, False)
             win = _glfw.create_window(max(16, int(w)), max(16, int(h)), f"{self.name} {key}", None, self.win)
             if not win:
+                diag_log(f"{self.name}: {key} inside the app: the system gave no OpenGL window -> picture through Tk")
                 return False
             GLEngine.wins += 1
             native = self._embed_native(win, parent, w, h)
@@ -24716,6 +24737,17 @@ class ResourceMonitor:
                     v["disk"] = self._disk_pdh()
                 except Exception:
                     v["disk"] = None
+            if psutil is not None:                               # bytes read / written by all the disks (MB/s)
+                try:
+                    io = psutil.disk_io_counters(perdisk=False)
+                    if io is not None:
+                        pio = self.__dict__.get("_prev_io")
+                        if pio is not None:
+                            v["disk_r"] = round(max(0, io.read_bytes - pio.read_bytes) / dt / 1e6, 1)
+                            v["disk_w"] = round(max(0, io.write_bytes - pio.write_bytes) / dt / 1e6, 1)
+                        self._prev_io = io
+                except Exception:
+                    pass
             try:
                 if gpu_mode == "nvml":
                     v["gpu"] = self._gpu_nvml()
@@ -29669,14 +29701,15 @@ class App:
         sess = SplitSession()
         out.sw = sess                                                # marks the split as on (button, tick)
         out._mir_key = None
-        out._split_win = False                                       # starts without a window (monitor only); «Turn On» gives it its screen
+        # on its screen at once when it has one (it started with the monitor only and needed «Turn On»: it looked like it did not work)
+        out._split_win = self._screen_index(out) is not None
         sc = getattr(so, "comp", None) if so is not None else None
         if sc is not None and getattr(sc, "win", None) and so.m is not None:
             self._split_job()                                        # (2-deck engine: an exact copy - no player of its own)
             self._split_sync(out)
             self._set_output_ui(out)
             return True
-        if not self.start_output(out, headless=True):                # an output of its own: it plays what the source plays
+        if not self.start_output(out, headless=not out._split_win):  # an output of its own: it plays what the source plays
             out.sw = None
             return False
         diag_log(f"split {out.num}: mirror of output {so.num if so else '?'} (plays the same input in its own window)")
@@ -29747,7 +29780,8 @@ class App:
                 pass
             emb = False
             try:
-                fr = out.frame
+                fr = self._mon_frame(out)                    # (the monitor's frame, as the outputs' own monitors use)
+                self.root.update_idletasks()
                 if Compositor.embed_supported() and not IS_MAC:
                     comp.tk_root = self.root
                     emb = comp.set_embed(key, fr.winfo_id(), max(16, fr.winfo_width()), max(16, fr.winfo_height()))
@@ -29761,6 +29795,13 @@ class App:
                                                                         else None), add="+")
             except Exception as exc:
                 diag_log(f"split {out.num}: monitor copy not attached ({exc})")
+            if not emb and Compositor.embed_supported() and not IS_MAC:
+                # the exact copy could not be drawn here (the system gave no OpenGL window for it): the split goes back to
+                # its own player following the source - it worked that way before, instead of showing nothing
+                diag_log(f"split {out.num}: exact copy not possible on this PC - it plays on its own player, synchronised")
+                sess.exact_failed = True
+                self._split_exact_off(out, sess)
+                return
             diag_log(f"split {out.num}: exact copy of {so.name} (its compositor's picture{', monitor inside the app' if emb else ''})")
         want = None
         idx = self._screen_index(out)
@@ -29802,9 +29843,10 @@ class App:
             if so is None or so is out:
                 return
             comp = getattr(so, "comp", None)
-            if comp is not None and getattr(comp, "win", None) and so.m is not None:
+            if comp is not None and getattr(comp, "win", None) and so.m is not None and not getattr(sess, "exact_failed", False):
                 self._split_exact(out, sess, so, comp)           # (2-deck engine: the same frame, exactly)
-                return
+                if getattr(sess, "exact_comp", None) is not None:
+                    return
             if getattr(sess, "exact_comp", None) is not None:   # the source left the 2-deck engine / stopped: back to its own player
                 self._split_exact_off(out, sess)
                 if out.label is not None:
@@ -41155,7 +41197,8 @@ class App:
                 if o2 is not None and o2.split is None:
                     self.play_index(i, _partner=True, _out=o2)
             for o2 in self._mirrors_of(out):                   # the splits of this output play it too
-                if getattr(o2.sw, "exact_comp", None) is not None or getattr(out, "comp", None) is not None:
+                if getattr(o2.sw, "exact_comp", None) is not None or (getattr(out, "comp", None) is not None
+                                                                     and not getattr(o2.sw, "exact_failed", False)):
                     continue                                   # (exact split: it shows the source's own picture - nothing to play)
                 o2._mir_key = (out.index, out._play_n)
                 self.play_index(i, _partner=True, _out=o2)
@@ -43133,7 +43176,7 @@ class App:
                                             os.path.join(os.path.expanduser("~"), ".leitor_spotify_browser"))
             else:
                 share = self._cap_share(it)
-                if share and mf_available():
+                if share and mf_available() and not (IS_WIN and is_own_vcam(cap.get("device"))):
                     vids = [n for n, k in (self.__dict__.get("_dshow_cache") or []) if k == "video"]
                     listener = mf_acquire(cap, notify, vids.index(cap["device"]) if cap["device"] in vids else None)
                 else:
@@ -49507,9 +49550,9 @@ class App:
     def _vcam_name(self, out):
         """This output's camera name (editable; each output its own camera)."""
         nm = getattr(out, "vcam_name", None)
-        if isinstance(nm, str) and nm.strip():
-            return nm.strip()
-        return VCAM_NAME_WIN if int(out.num) == 1 else f"{VCAM_NAME_WIN} {out.num}"
+        nm = nm.strip() if isinstance(nm, str) and nm.strip() else (VCAM_NAME_WIN if int(out.num) == 1 else f"{VCAM_NAME_WIN} {out.num}")
+        OWN_VCAM_NAMES.add(nm)
+        return nm
 
     def _vcam_rename(self, out):
         new = simpledialog.askstring(self.t("vcam_rename_title"), self.t("vcam_rename_q"), initialvalue=self._vcam_name(out),
@@ -58054,7 +58097,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.243", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.244", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -63456,6 +63499,10 @@ class App:
                 if k == "net" and v.get("net_mbps") is not None:
                     mb = v["net_mbps"]
                     txt += f" · {mb:.1f} Mb/s" if mb < 100 else f" · {mb:.0f} Mb/s"
+                if k == "disk" and v.get("disk_r") is not None:     # read / write of all the disks, MB per second
+                    def _mbf(z):
+                        return f"{z:.1f}" if z < 100 else f"{z:.0f}"
+                    txt += f" · R {_mbf(v['disk_r'])} · W {_mbf(v['disk_w'])} MB/s"
                 col = theme["MUTED"] if x is None else ("#2fbf71" if x < 60 else ("#e6a700" if x < 85 else "#ef5350"))
                 if lb.cget("text") != txt:
                     lb.configure(text=txt, foreground=col)
@@ -63678,6 +63725,9 @@ class App:
         self._update_pickers()
         self._refresh_all()
         self._check_overlap()
+        if out.split is not None:                       # a split restored from a show: on at once (it stayed off until «Turn On»)
+            self.root.after(800, lambda o=out: (self._split_open(o) if o in self.outs and o.split is not None and o.sw is None
+                                                else None))
         return out
 
     def remove_output(self, out, ask=True):

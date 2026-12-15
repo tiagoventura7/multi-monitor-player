@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.233)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.234)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.233":
+            if fh.read().strip() == "v5.38.234":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.233")
+                fh.write("v5.38.234")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.233")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.234")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.233\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.234\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.233\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.234\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.233 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.234 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -6674,8 +6674,9 @@ class NdiSender:
         """2-deck engine with PiPs on: the NDI picture is the compositor's whole picture (main input + PiPs), read back at the
         output's size. True = handled (nothing to grab from mpv / ffmpeg)."""
         comp = self.comp
+        sp = self.spec or {}
         if comp is not None and getattr(self, "ff_first", False) and not any(pp.get("on") for pp in list((comp.pips or {}).values())) \
-                and (self.spec or {}).get("ffmpeg") and (self.spec or {}).get("path") not in self.ff_bad:
+                and sp.get("ffmpeg") and sp.get("path") not in self.ff_bad and not sp.get("loop") and not sp.get("xfade"):
             comp = None                                      # (NDI, a local file, no PiPs: its own ffmpeg decoding, as before)
         if comp is not self._tap_comp:
             if self._tap_comp is not None:
@@ -18190,8 +18191,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.233"
-APP_VERSION = "Beta V0.35"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.234"
+APP_VERSION = "Beta V0.36"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18199,7 +18200,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.233» / «...-build-v5.38.233-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.234» / «...-build-v5.38.234-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -20178,6 +20179,8 @@ STR["pt"].update({
     "st_installing_x": "A instalar {name}…", "nx_ytnext": "Sugestão do YouTube",
     "st_yt_sugg": "A seguir: sugestão do YouTube para «{name}» adicionada à lista", "st_yt_sugg_none": "YouTube: nenhuma sugestão encontrada", "xf_pv_none": "(sem imagem do output: liga-o e reproduz um item)",
 })
+STR["en"].update({"tip_mv_lists": "Drag an output or item onto the grid on the right (or double-click it) to add its tile"})
+STR["pt"].update({"tip_mv_lists": "Arrasta um output ou item para a grelha à direita (ou faz duplo clique) para acrescentar o seu mosaico"})
 STR["en"].update({
     "col_mkloop": "Loop between markers", "mk_add": "Add a marker at {t}…", "mk_edit": "Edit marker {n}'s comment…",
     "mk_del": "Remove marker {n}", "mk_go": "Go to marker {n}", "mk_clear": "Remove every marker",
@@ -33072,6 +33075,8 @@ class App:
             lb.bind("<ButtonPress-1>", lambda e, k=kind: self._mv_list_press(e, k) or "break")
             lb.bind("<B1-Motion>", self._mv_list_motion)
             lb.bind("<ButtonRelease-1>", self._mv_list_release)
+            lb.bind("<Double-Button-1>", lambda e, k=kind: self._mv_list_double(k) or "break")
+            self._tip(lb, "tip_mv_lists")
             for ev in ("<B1-Leave>", "<B1-Enter>", "<Leave>"):         # Tk auto-scrolls the list (also sideways) when the pointer leaves it with the button down
                 lb.bind(ev, lambda e: "break")
             for ev, d, sh in (("<Up>", -1, False), ("<Down>", 1, False), ("<Shift-Up>", -1, True), ("<Shift-Down>", 1, True)):
@@ -33525,6 +33530,21 @@ class App:
         refs = src[3] if len(src) > 3 and src[3] else [src[1]]
         for n, ref in enumerate(refs):                          # several selected: staggered so they do not sit on each other
             self._mv_add_tile(src[0], ref, (x - ax) / aw + 0.04 * n, (y - ay) / ah + 0.04 * n)
+        return "break"
+
+    def _mv_list_double(self, kind):
+        """Double click on an output / item of the lists: its tile goes into the next free place of a 3 x 3 grid (only
+        dragging it to the grid worked - a double click, the first thing people try, did nothing)."""
+        lb = self.mv_lists.get(kind)
+        refs = getattr(self, "_mv_list_refs", {}).get(kind, [])
+        if lb is None:
+            return "break"
+        sel = [k for k in lb.curselection() if 0 <= k < len(refs)]
+        n0 = len(self._mvs()["tiles"])
+        for n, k in enumerate(sel):
+            slot = (n0 + n) % 9
+            self._mv_add_tile(kind, refs[k], 1 / 6 + (slot % 3) / 3, 1 / 6 + (slot // 3) / 3)
+        self._mv_src = None
         return "break"
 
     # -- the fullscreen window
@@ -40805,9 +40825,15 @@ class App:
     def seek_rel(self, out, secs):
         if out.m:
             try:
-                out.m.seek(secs, "relative")
+                out.m.seek(secs, "relative+exact")      # (a plain relative seek went to a keyframe: +5 s could land on 0)
             except Exception:
                 pass
+            if out.pv and out.index >= 0 and not self._no_sync(out, self._cur_item(out)):
+                try:
+                    out.pv.seek(secs, "relative+exact")   # the monitor follows (it lagged until the drift correction caught up)
+                except Exception:
+                    pass
+            out._sync_hold = time.time() + 0.8
 
     def _key_out(self):
         k = self._find(self.anchor) if self.anchor else None
@@ -48282,7 +48308,10 @@ class App:
                 vfmt = (self._yt_fmt_for(item, "out").split("+")[0] or "bestvideo") + "/bestvideo/best"
                 ytcmd = ([exe] if exe else YT_DLP_SELF) + ["-q", "--no-warnings", "--no-playlist", "-f", vfmt, "-o", "-"] + ca + xa + [path]
             return dict(ytcmd=ytcmd, path=path, src=src, ua=ua, pos=pos, paused=paused and not live, vf=vf, canvas=canvas, fps=fps,
-                        t=time.time(), ffmpeg=ff, ffprobe=ffprobe_path(ff), key=(path, vf, canvas, fps, src, div), live=live, image=image, udp=udp, div=div)
+                        t=time.time(), ffmpeg=ff, ffprobe=ffprobe_path(ff), key=(path, vf, canvas, fps, src, div), live=live, image=image, udp=udp, div=div,
+                        # (the 2-deck engine sends these through the compositor: an item on Loop made ffmpeg start the file
+                        #  again at each turn - ~0.8 s of frozen NDI picture - and the output's transitions were not on NDI)
+                        loop=bool(item.get("repeat")), xfade=bool(getattr(out, "xfade", 0)))
         except SHUTDOWN:
             raise
         except Exception:
@@ -57361,7 +57390,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.233", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.234", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -57698,7 +57727,12 @@ class App:
                     # «+exact» like the app's own timeline: a plain absolute seek landed on the keyframe before (a file with
                     # one keyframe every 8 s: «seek 6» went to 0)
                     if q.get("pct") not in (None, ""):
-                        o.m.seek(max(0.0, min(100.0, float(q.get("pct")))), "absolute-percent+exact")
+                        dur = self._prop(o, "duration", None)
+                        pc = max(0.0, min(100.0, float(q.get("pct"))))
+                        if dur:                                 # (in seconds, through the same exact seek as «value»)
+                            self._out_tl_seek(o, float(dur) * pc / 100.0, True)
+                        else:
+                            o.m.seek(pc, "absolute-percent+exact")
                     elif v not in (None, ""):
                         self._out_tl_seek(o, max(0.0, float(v)), True)
                     elif d not in (None, ""):

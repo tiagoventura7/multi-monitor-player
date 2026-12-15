@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.229)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.230)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3334,7 +3334,8 @@ def _install_vcam_win(progress):
     return "the camera was not registered: " + " / ".join(notes) + " / " + note
 
 
-_ELEV_EXTRA = {"lock": threading.Lock(), "lines": [], "used": False}   # first start: ONE administrator prompt (camera + firewall)
+_ELEV_EXTRA = {"lock": threading.Lock(), "lines": [], "used": False}
+_FIRST_SETUP = {"jobs": []}             # (kind, thread name, fn): first-start installs that need the administrator prompt (Windows)   # first start: ONE administrator prompt (camera + firewall)
 
 
 def _fw_udp_auto():
@@ -3392,7 +3393,7 @@ def _fw_udp_auto():
         except Exception as exc:
             err = str(exc)[:140]
         _early_log("firewall rule for the video-call (UDP): " + (err or "added"))
-    threading.Thread(target=work, daemon=True, name="fw-udp").start()
+    _FIRST_SETUP["jobs"].append(("fw", "fw-udp", work))     # (started by the app after it has said what it is going to do)
 
 
 def _vcam_auto_start():
@@ -3403,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.229":
+            if fh.read().strip() == "v5.38.230":
                 return
     except OSError:
         pass
@@ -3412,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.229")
+                fh.write("v5.38.230")
         except OSError:
             pass
         try:
@@ -3423,7 +3424,7 @@ def _vcam_auto_start():
         except Exception as exc:
             err = str(exc)[:140]
         _early_log("virtual camera auto-install: " + (err or "ok"))
-    threading.Thread(target=work, daemon=True, name="vcam-auto").start()
+    _FIRST_SETUP["jobs"].append(("vcam", "vcam-auto", work))
 
 
 def _install_vcam(progress):
@@ -3560,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.229")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.230")}
     except OSError:
         skipped = set()
 
@@ -3604,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.229\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.230\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3687,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.229\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.230\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4048,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.229 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.230 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18181,8 +18182,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.229"
-APP_VERSION = "Beta V0.31"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.230"
+APP_VERSION = "Beta V0.32"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18190,7 +18191,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.229» / «...-build-v5.38.229-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.230» / «...-build-v5.38.230-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18879,6 +18880,17 @@ STR = {
         "cd_auto_start": "Iniciar a contagem ao dar Play",
         "res_cpu": "CPU", "res_gpu": "GPU", "res_ram": "RAM", "res_net": "Rede", "res_disk": "Disco",
         "res_tip": "Utilização do computador inteiro (não só desta app), atualizada a cada segundo. Rede: a placa mais ocupada face à sua velocidade. Disco: o disco mais ocupado (tempo ativo). GPU: NVIDIA através do driver; outras placas pelos contadores do Windows",
+        "pp_live_tile": "fonte ao vivo",
+        "fs_title": "Configuração inicial", "fs_head": "Para preparar este computador, a app vai fazer o seguinte:",
+        "fs_vcam": "Instalar a câmara virtual «MMP - Virtual Camera» — permite usar um output como webcam no Zoom, Teams, Meet, OBS…",
+        "fs_fw": "Adicionar uma regra na firewall do Windows (UDP, só para esta app) — ligação direta e sem atrasos na videochamada",
+        "fs_uac": "O Windows vai pedir UMA vez permissão de administrador. Se recusares, a app funciona na mesma, mas sem estas duas funções (volta a perguntar no próximo arranque).",
+        "fs_go": "Continuar", "fs_later": "Agora não", "fs_working": "A instalar… aceita o pedido do Windows (pode estar atrás desta janela).",
+        "fs_done": "✓ Concluído.", "fs_warn": "Concluído com avisos (ver player_logs/player.log).",
+        "di_title": "Motor de 2 decks indisponível",
+        "di_head": "A placa gráfica deste computador (ou o seu driver) não suporta o motor de vídeo de 2 decks (OpenGL). A app funciona com o motor clássico, mas estas funcionalidades ficam limitadas ou indisponíveis:",
+        "di_list": "• Transições suaves entre itens (crossfade e outras), sem pausas\n• PiPs compostos na imagem do output — passam a ser janelas separadas por cima do output\n• NDI, câmara virtual e gravações a partir da imagem composta pela placa — passam a ser capturadas do mpv (mais carga no processador, menos imagens por segundo)\n• Ecrã preto sobre contagens, teleponto e legendas — só o vídeo escurece\n• Saída Composta em modo espelho\n• Efeitos ISF, quando o problema é o próprio OpenGL",
+        "di_reason": "Motivo: {err}", "di_tip": "Atualizar o driver da placa gráfica costuma resolver.", "di_dont": "Não mostrar outra vez",
         "tp_default_name": "Teleponto", "btn_testpat": "▦ Padrão de teste", "sync_broadcast": "Difundir",
         "sync_role_main": "Principal", "sync_role_backup": "Reserva",
         "cd_on_play": "Ao Reproduzir", "cd_on_play_restart": "Reiniciar", "cd_on_play_resume": "Retomar",
@@ -19422,6 +19434,17 @@ STR = {
         "cd_auto_start": "Start counting on Play",
         "res_cpu": "CPU", "res_gpu": "GPU", "res_ram": "RAM", "res_net": "Network", "res_disk": "Disk",
         "res_tip": "Use of the whole computer (not only this app), updated every second. Network: the busiest card against its speed. Disk: the busiest disk (active time). GPU: NVIDIA through its driver; other cards through Windows' counters",
+        "pp_live_tile": "live source",
+        "fs_title": "First-time setup", "fs_head": "To prepare this computer, the app is going to:",
+        "fs_vcam": "Install the virtual camera «MMP - Virtual Camera» — use an output as a webcam in Zoom, Teams, Meet, OBS…",
+        "fs_fw": "Add a Windows firewall rule (UDP, for this app only) — a direct, delay-free link for the video-call",
+        "fs_uac": "Windows will ask ONCE for administrator permission. If you refuse, the app works all the same, without these two features (it asks again at the next start).",
+        "fs_go": "Continue", "fs_later": "Not now", "fs_working": "Installing… accept Windows' prompt (it may be behind this window).",
+        "fs_done": "✓ Done.", "fs_warn": "Done with warnings (see player_logs/player.log).",
+        "di_title": "2-deck engine not available",
+        "di_head": "This computer's graphics card (or its driver) does not support the 2-deck video engine (OpenGL). The app works with the classic engine, but these features are limited or not available:",
+        "di_list": "• Smooth transitions between items (crossfade and others), without pauses\n• PiPs composed into the output's picture — they become separate windows over the output\n• NDI, virtual camera and recordings from the picture composed by the card — captured from mpv instead (more processor load, fewer pictures a second)\n• Black screen over countdowns, teleprompter and subtitles — only the video goes dark\n• Composite Output in mirror mode\n• ISF effects, when OpenGL itself is the problem",
+        "di_reason": "Reason: {err}", "di_tip": "Updating the graphics card's driver usually fixes it.", "di_dont": "Don't show again",
         "tp_default_name": "Teleprompter", "btn_testpat": "▦ Test pattern", "sync_broadcast": "Broadcast",
         "sync_role_main": "Main", "sync_role_backup": "Backup",
         "cd_on_play": "On Play", "cd_on_play_restart": "Restart", "cd_on_play_resume": "Resume",
@@ -19591,6 +19614,11 @@ for _lang in STR.values():
             _lang[_k] = _ic + " " + _v
 # Material Symbols Rounded (Google, Apache License 2.0): 64 px alpha masks, recoloured to the theme at run time
 ICON_PNG = {
+    "cloud": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAACOElEQVR42u1WPWsVQRS9d2Z5z0UsYhAfDwsrv1AQNCBICouQwkKwCNgEm1epaGEff4dFEBFEkDQ2iSmS2oiCxMIUwoMgihDIR/Gyc+ceC/Mhu7O7s5bhnWaLmXv23Dtzz1yiIYY4EuCIdVRtsFWLxrL+/fyXAgMQpW3WTSKyvjGB9XTx9sSFE+S/rsx98AZoVhtDN9477OPLvZpsA8KeOcCJV1VxCrweIdMgnkfeQOVAALzg09UGDAm/xa7iX2T4Pmo4Mt7SDHaRQ4bF2DIYupaJ5gng8CCSwZhlSCEe6jdOMUcJOOeK/wcguE+txOR3BwjuJuF7h6k0E7U1KrhlFkMZAFDfX3h6niqPky0R9eFRisHsaEUtLdGZx+9Ey6K9OGBtrJTBUnd2C9XQDBtjJVlYmvwBOKmhEPzqsAnG9wCnqIXDQkiCpQmIRwwEt4plMNz5qXHxcPqySGDpBVxcPBTrad7MmLo7qohlGFzaq4I5FDB13Mf2O6Hd3VNwQAAaJ25gesg1E2t6uQEBy1a+G5GejicAb34jzbdzA99XrOwY5AjcdhPbf6WmYCPzkMhDFKwd2zc3c0jwMTYJZUwPGAUFV1xkIyh6IUMwtByTg3dwPUrCr4HE9DJWbwbjiSw9yb9nxR7Qpel2haE9rzMEj+tkTMVMMAOI+FIZIr9PJqZyqphcBQBfAuBhzfOYUOvOXL/0MNYfFbyQi5MRpWc7YXr/eZtrLxtb22gq5OCAw6VdOBzNhziq+AMGuJ9R09fmGgAAAABJRU5ErkJggg==",
+    "bolt": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAACV0lEQVR42tVXPWgUURD+5r2HQhLUYHEQCzGFWFlI1BMEEUytlQiprSw0tUUKW0F7RUHtTCEIFgHLQAJptLCRaCVGNEQS0fP2vfksdvfuYnazuy9cka+6nzezM9983+wusO8hdQ9xWBepUYHwsKH86cRe32L6+4/1rydh4uKNtNZIvjMltVamNXje8gkX1MYV4DDHhMGfh40koN31qvwyUm/gOwYg46sMTPg0sgCHeXrS82pcAodbTEjl5kRUBwant7ySnq/Lp2V2I2D0xZgIQLyNUpHDEyYkqZ1TMQkcrqfxnisiMRKeXPdKkgnvwzVXgLVLDCQZKUOHB2kDjJOhxXQWHydDI601TRuIk6GTBXpmHWwdEyMDqO3hvIBXFWcLCPDtu6Ff9fK4DflnCt2vTsVSFRxZmdS+9Da1v9MlmM9Xflbs+MzDZbhYJevMw33oALq8XTWS3MOF8JyvUrXY0feZhHci6Oq4kZoeLoB6365qoOfhIiS8U9WAQe7hSAJEFtkNA2hIgDWPSsdfRsD2lPaSDvxgdOLxwfy7d7MPnW/qyrO9iZYS4P5fJIP/+QvIPKHm000TaiTYfiZM5SYkZzasNt5LZjFzVQ0FFD4+HfpGramAYlWdSbRSAbvdG3HCKQBSZzaEDVZaL8EUCCC42aXmCgBg8CZ9uogiAIAc+MBQywJlBRz/rVpnB5Te3S4zRCqgt1x9PAGAxTP+jSYgE3I3moBUyBpPQCpkvoyPh8U1fqxBgClfsOdwo9wCdVpYnttDAxAcvWcs9oKRMQgw/HfKIcbvG/wD8i0rObXkujkAAAAASUVORK5CYII=",
+    "view_list": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAA3UlEQVR42u2TwQrCMBBEZ7bGu4J/4Wd4KPQv+1e9SEEEr4KohzbroWlri656lX2nIWwmu0kGcJy/gHOl09W36Dsnfrd/Ut+xUkJ5jr02j091o4FImUeBsi5OwjKP8sGgLk7PUxDru3bsMGqLHTIAwKL3vCyVQGQzaIvIJqneAEIQoHDQ5hVKXyCzZ1F99UQvbkFnHXAZlUAbwqAt2hCmHfC2l0xEwvUASdoiXA+pz3QSdbMFoHKsiE6bA8ixon762z/+RHbDaBy12UP0OHucPc4eZ4+zx9nj7HF2HIMHzdlIA0nt2jgAAAAASUVORK5CYII=",
+    "mark_in": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAB+UlEQVR42u2XvW4UMRSFz7W9CCSSZRQpT0FDFVFQUNACDS/AK/AC9GmSKhIiRf4KKHgAIqVBok3Ej0RDRcMKaVMkirJZ+54UO7s7myxe25FSQG4xmh/5871nxtdngJv4B0KmngLg9Wcg84ajK8qRTwO44XC299uNAuTZJxtyAIAszDUftJCXAYA+xyWoYT5AZKyICPIB9dz1kaUAUx9dGYDyan+g/kGdS/r3UHWpDFzK/JAuZXrXDjJQlooYEHIyMDMeW8nNYCJsAGy8GBMX9sPzVqCVnLfwGHZ8794Zv76cB6wpBFR/PPnr9SJgbRmgS+/J32/uAxKv5K8ApXqyt/kEQAwRAZDqSX58eiuGiAJI9cq4njMAJH1cz9kAMgz1LAWQ2idP3r+4Lclr4eI0EnDn0YNWo+O5jOFUY/FlZTOkL6aJ4cFZ7C7vBUxsGKkAVefOttc/A1YLMlBa09na+AYxGnL6wSCCMfjxbq0DSw15DWWk3OpOD05DdkcCvUOtnPqClsaW6+1MUS4Z4Dpv179PUS4RQBwvdacql5zB6anTcJW2DvHZO5PIYKUw0atdAnh6XGlzbVdGc1yajFxa9bOiAMd9YZlLG27v5S6taXGLXFqzpiKXptrwiQUuTeZMs9e6bLPtHk6MOTgUXvcPh73QBm/+xv6jOAcecDNMLc8ubAAAAABJRU5ErkJggg==",
+    "mark_out": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAB9ElEQVR42u2XvU4cMRSFz7W9ESl2FxSJp6BJhShSRII2SZMX4EnoaUKFhKDgr0iKPEAi0SDRJsqPlD4NK6RFSiLEsvY9KYYJsxPvrsdIFAgXo/nx/ebeo7n2GeBh3IMheRN59xlIx/DfXMpvX567tHB2P3UrBcjLYxuaAAB50q5ettAsAwBD3pSghs0BIjd6SUW5ZIBqkYGp3U/WoG3iD9IAxK9lB0DYPmhTcjLwx9fzh5klwBbfw6zkAkIBCPX7I9IYK417oZqBDYDVho1mKm019/5VKzAjixIwe8Wvqx3AmvFz5vpUBj4vRK0/PPPkz7V5wNo8QJ/ek6dbC4BEK5kOUKonB3srACKIFACpnuSHF48iiDQAqV4Z1TMVQNJH9WwAIEOpZy6A1CF58e71jEwCmImrWMDjZ09bIom9UFtE1Fh8ebMX0ptpJDw4i4/rRwE2ZABUnbs62DkBrGZkoLSmt7/7DWKmhccAwRj8eLvZg+X08P8AhXIbhwO4lOg6gN7hWjn1GUsaW25wmKTcGIDrbe98T1IuCiD+LPYTlRuTweWlaxhdF1E8brUvTPReUhwEuVsbi8MwF1C6tG7e5lq6NKHp1KrIdGnId2nZ/kAk7mobuzQAUPB2Ls1UwlLNgFsaedXnc+Fd/3DY2rL58K92r8Zfkf4j/Tb5MZEAAAAASUVORK5CYII=",
     "play_arrow": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAABD0lEQVR42u2VrUtDYRSHj3NouIpFk2blFtNFDJt1wRXBZFlzmBYMmkSbSRDDEPYPeOtgaWHKxDiHw6hwZcrKMC2o7LHLDdv9lYHvk9/zcF7Ol5nD4Zho5vyUFB/0ec4oggowLC8kF4QAfOyKAqiuiAI+SylNAE1fFPB1PqsJ4GlTFDC8ntcE0N0RBVBdjn86cpXynf0pKQPgdk3JwMy2WqczUgZAe0PJwMzW7/c0gaVPRIG9iYKHgiQYHGff//5pnPjaQaT0Qa+wHSmdGC7Gl2VE5Uuxrkzj96UnjXMrkDbS4GhaWmmNVWkr98dZIzGCcEm6TK+5pLfxBuDnwksab2fAY2DJ8a7uDtPmcDj+F79pWDd03DHhwwAAAABJRU5ErkJggg==",
     "pause": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAyklEQVR42mNgGAWjYBRQBTBiiJhFSjMwMHzZu+IvkiBLhBMPAwPD06VnCJpY9O8/BOzhQAhy7oUK/iskpN8Mpv///w6EaBdc8K8pAQMmwJX+f4wQfYoQ7UPTwITGl0QwpQmJYjWAkQQmVgNIBqMGjBowasCoAaMGjBowuA34TwITqwHPkOp0QqJYDVj2D85cjBBdAmf9W0bIT4WwJspupCYOxx5YA6WAcCPLJEqGgYHh896VyI0s5ggnXgYGhsfLzo62S0fBKKARAACgemu4LPES9AAAAABJRU5ErkJggg==",
     "stop": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAbUlEQVR42u3VMQ6AIAyF4epsvAVwfOQAHEmG1r3uJG1NWBzeNxL6B1ggAgCwlCZqkKt8mB/qGDkMNHXVef82L8jh9uWMAhqccB7YV98cAQQQQACBXwcefz+Hge4H+uLneqf4UrmyNc41EQCA5QX+fJjhcAKMuQAAAABJRU5ErkJggg==",
@@ -19729,6 +19757,14 @@ KEY_ICONS = {
     "cd_reset": "restart_alt", "cd_bg_color": "palette", "cd_bg_image": "image", "cd_bg_clear": "hide_image",
     "cd_audio_pick": "audio_file", "cd_audio_clear": "delete", "cd_audio_test": "volume_up", "cd_audio_stop": "stop",
     "cd_center": "center_focus_strong", "cd_layout_reset": "restart_alt",
+    # (buttons and menu entries that had no icon)
+    "btn_isf": "palette", "btn_stems": "equalizer", "btn_gdrive": "cloud", "btn_triggers": "bolt",
+    "btn_mark_in": "mark_in", "btn_mark_out": "mark_out", "btn_group": "add",
+    "view_details": "view_list", "view_thumbs": "image", "view_icons": "grid_view", "view_pp": "compare_arrows",
+    "view_presets": "dashboard_customize", "view_layers": "view_quilt",
+    "ps_new_prog": "add", "ps_new_prev": "add", "ps_over_prog": "save", "ps_over_prev": "save", "ps_copy_prog": "content_copy",
+    "ps_save_list": "save", "ps_load_list": "file_open", "ps_view_all": "grid_view", "ly_stop_all": "stop",
+    "btn_vcall_opts": "video_call", "identify": "desktop_windows", "dlg_clear_list": "delete_sweep",
 }
 for _k, _sym in BTN_ICONS.items():
     if ICON_TOKENS.get(_sym):
@@ -19754,6 +19790,7 @@ ICON_COLOR = {
     "tune": _IC_T, "equalizer": _IC_T, "content_copy": _IC_B, "edit": _IC_O, "delete": _IC_R,
     "autorenew": _IC_B, "add_photo_alternate": _IC_P, "library_music": _IC_G, "done_all": _IC_G, "schedule": _IC_O,
     "remove": _IC_R, "palette": _IC_P, "hide_image": _IC_R, "center_focus_strong": _IC_T, "more_horiz": _IC_B,
+    "cloud": _IC_B, "bolt": _IC_Y, "view_list": _IC_B, "mark_in": _IC_G, "mark_out": _IC_R,
 }
 
 _ICO = {"ok": None, "masks": {}, "imgs": {}, "px": {}, "reg": weakref.WeakSet()}
@@ -28294,8 +28331,111 @@ class App:
         if IS_WIN:
             root.bind("<Unmap>", self._on_root_unmap, add="+")      # minimising the app must not minimise the output screens
         root.after(100, self._show_welcome)
+        root.after(700, self._first_setup)               # (first start: what is going to be installed, before Windows' prompt)
+        root.after(2500, self._dual_info)                # (a graphics card without the 2-deck engine: what will not work)
         root.after(TICK_MS, self._tick)
         root.after(MONITOR_POLL_MS, self._monitor_loop)
+
+    def _first_setup(self):
+        """First start (Windows): says what is going to be installed and why, then runs it - ONE administrator prompt (the
+        virtual camera and the firewall rule share it). Before, two prompts came one after the other with nothing explained."""
+        jobs = list(_FIRST_SETUP["jobs"])
+        if not jobs:
+            return
+        if SPLASH_OPEN[0]:
+            self.root.after(300, self._first_setup)
+            return
+        _FIRST_SETUP["jobs"] = []
+        theme = THEMES[self.theme_name]
+        w = tk.Toplevel(self.root)
+        w.title(self.t("fs_title"))
+        w.transient(self.root)
+        w.resizable(False, False)
+        try:
+            w.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        b = ttk.Frame(w, padding=16)
+        b.pack(fill="both", expand=True)
+        ttk.Label(b, text=self.t("fs_head"), font=(UI_FONT, 11, "bold"), wraplength=520, justify="left").pack(anchor="w", pady=(0, 8))
+        kinds = [k for k, _n, _f in jobs]
+        for k in ("vcam", "fw"):
+            if k in kinds:
+                ttk.Label(b, text="•  " + self.t("fs_" + k), wraplength=520, justify="left").pack(anchor="w", pady=2)
+        ttk.Label(b, text=self.t("fs_uac"), style="Hint.TLabel", wraplength=520, justify="left").pack(anchor="w", pady=(10, 6))
+        st = ttk.Label(b, text="", wraplength=520, justify="left")
+        st.pack(anchor="w", pady=(0, 6))
+        row = ttk.Frame(b)
+        row.pack(anchor="e", pady=(6, 0))
+        threads = []
+
+        def watch():
+            if any(t.is_alive() for t in threads):
+                w.after(400, watch)
+                return
+            ok = "vcam" not in kinds or _mmpvcam_registered()
+            st.configure(text=self.t("fs_done" if ok else "fs_warn"), foreground="#2fbf71" if ok else theme["RED"])
+            w.after(2500 if ok else 6000, lambda: w.winfo_exists() and w.destroy())
+
+        def go():
+            for bt in row.winfo_children():
+                bt.state(["disabled"])
+            st.configure(text=self.t("fs_working"))
+            for k in ("fw", "vcam"):                       # (the firewall first: its lines then go into the camera's prompt)
+                for kk, name, fn in jobs:
+                    if kk == k:
+                        t = threading.Thread(target=fn, daemon=True, name=name)
+                        t.start()
+                        threads.append(t)
+            w.after(400, watch)
+
+        ttk.Button(row, text=self.t("fs_later"), command=w.destroy, takefocus=False).pack(side="right", padx=(6, 0))
+        ttk.Button(row, text=self.t("fs_go"), command=go, style="Accent.TButton", takefocus=False).pack(side="right")
+        w.update_idletasks()
+        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - w.winfo_width()) // 2)
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - w.winfo_height()) // 3)
+        w.geometry(f"+{x}+{y}")
+        w.lift()
+
+    def _dual_info(self):
+        """A computer whose graphics card cannot run the 2-deck engine: at start, the list of what is limited or missing (once
+        per reason; «don't show again» keeps it quiet). Only when «2 decks» is chosen (the classic engine chosen by hand: nothing)."""
+        if self.cfg.get("engine", "dual") != "dual" or self.cfg.get("dual_info_off"):
+            return
+        if SPLASH_OPEN[0]:
+            self.root.after(500, self._dual_info)
+            return
+        ok = GLEngine.available()
+        if ok and not self.cfg.get("dual_failed"):
+            return
+        err = str(GLEngine.state) if not ok else (self.cfg.get("dual_failed") if isinstance(self.cfg.get("dual_failed"), str) else
+                                                   "OpenGL 3.3 / render context")
+        w = tk.Toplevel(self.root)
+        w.title(self.t("di_title"))
+        w.transient(self.root)
+        w.resizable(False, False)
+        b = ttk.Frame(w, padding=16)
+        b.pack(fill="both", expand=True)
+        ttk.Label(b, text=self.t("di_head"), wraplength=560, justify="left").pack(anchor="w", pady=(0, 8))
+        ttk.Label(b, text=self.t("di_list"), wraplength=560, justify="left").pack(anchor="w", padx=(8, 0))
+        ttk.Label(b, text=self.t("di_reason", err=err[:200]), style="Hint.TLabel", wraplength=560, justify="left").pack(anchor="w", pady=(10, 0))
+        ttk.Label(b, text=self.t("di_tip"), style="Hint.TLabel", wraplength=560, justify="left").pack(anchor="w", pady=(2, 8))
+        v_off = tk.BooleanVar(master=w, value=False)
+        row = ttk.Frame(b)
+        row.pack(fill="x")
+        ttk.Checkbutton(row, text=self.t("di_dont"), variable=v_off, takefocus=False).pack(side="left")
+
+        def close():
+            if v_off.get():
+                self.cfg["dual_info_off"] = True
+                save_config(self.cfg)
+            w.destroy()
+        ttk.Button(row, text="OK", command=close, style="Accent.TButton", takefocus=False).pack(side="right")
+        w.protocol("WM_DELETE_WINDOW", close)
+        w.update_idletasks()
+        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - w.winfo_width()) // 2)
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - w.winfo_height()) // 3)
+        w.geometry(f"+{x}+{y}")
 
     def _win_restore(self):
         """The main window as it was left (size, place, maximised). The first time: maximised (Windows / Linux) or 90 % of the screen
@@ -36794,8 +36934,7 @@ class App:
         bar = ttk.Frame(lm, padding=(8, 6, 8, 2))
         bar.pack(fill="x")
         self.ly_view_btn = ttk.Button(bar, text="", takefocus=False, command=lambda: self._open_view_menu(self.ly_view_btn))
-        wl = [self._btn(bar, "btn_import", lambda: self._open_import_menu()), self.ly_view_btn,
-              self._btn(bar, "add_output", self.add_output, "Green.TButton"),
+        wl = [self._btn(bar, "btn_import", lambda: self._open_import_menu()), self.ly_view_btn,   # («Add Output» only in the
               self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()),
               self._btn(bar, "btn_pip", self.open_pip_settings), self._btn(bar, "btn_triggers", self.open_triggers),
               self._btn(bar, "btn_about", self._show_hint)]
@@ -37565,6 +37704,10 @@ class App:
                     if ph is not None:
                         keep.append(ph)
                         cv.create_image(rx, ry, image=ph, anchor="nw")
+                    else:                                       # no picture to show (ISF, countdown, capture, live input…): its
+                        nm = clean_text(it.get("name") or os.path.basename(str(it.get("path") or "")))   # name, so the screen
+                        cv.create_text(rx + rw / 2, ry + rh / 2, text=nm[:40], width=max(20, rw - 8), justify="center",   # is not
+                                       fill="#e8eaed", font=(UI_FONT, 9 if rw > 120 else 7, "bold"))   # an empty black box
                 sel = ent.get("sel") == (o.num, i)
                 cv.create_rectangle(rx, ry, rx + rw, ry + rh, outline=theme["ACCENT"] if sel else ("#ffffff" if kind == "layer" else ""),
                                     width=2 if sel else 1, dash=() if sel or kind == "main" else (3, 2))
@@ -39136,8 +39279,10 @@ class App:
             live_ = self._pp_live_want(it)
             cv.create_text((x0 + x1) // 2, y0 + 10 + PP_PIC[1], text=f"{self._find(iid) + 1}. {name}", anchor="n",
                            width=PP_TILE[0] - 18, justify="center", fill=theme["FG"], font=(UI_FONT, 9))
-            cv.create_text((x0 + x1) // 2, y1 - 4, text=("● LIVE  ·  " if live_ else "") + self._out_name(it["output"]), anchor="s",
-                           fill="#ff5252" if live_ else theme["MUTED"], font=(UI_FONT, 8, "bold" if live_ else "normal"))
+            # (a live source shown live in its tile: «◉ live source», teal. It was «● LIVE» in red, the colour of «on air» in this
+            #  view: an input in PREVIEW looked as if it were on the PROGRAM)
+            cv.create_text((x0 + x1) // 2, y1 - 4, text=(("◉ " + self.t("pp_live_tile") + "  ·  ") if live_ else "") + self._out_name(it["output"]),
+                           anchor="s", fill="#1fb5c9" if live_ else theme["MUTED"], font=(UI_FONT, 8, "bold" if live_ else "normal"))
             boxes.append((iid, x0, y0, x1, y1))
         self._pp_boxes = boxes
         rows = (k + cols - 1) // cols
@@ -57154,7 +57299,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.229", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.230", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -61902,7 +62047,8 @@ class App:
         out.ndi_btn = ttk.Checkbutton(ndf, variable=out.ndi_var, takefocus=False, command=lambda o=out: self._toggle_ndi_out(o))
         out.ndi_btn.configure(style="TCheckbutton")
         out.ndi_btn.pack(side="left")
-        out.ndi_opt_btn = self._tx(ttk.Button(ndf, style="Small.TButton", takefocus=False,
+        out.ndi_opt_btn = self._tx(ttk.Button(ndf, style="SmallText.TButton", takefocus=False,   # (as the other rows: Small.TButton's
+                                                                                                     #  8 px padding left a gap)
                                               command=lambda o=out: self._ndi_dialog(o)), "btn_ndi_opts")
         out.ndi_opt_btn.pack(side="left", padx=(0, 0))
         self._tip(out.ndi_opt_btn, "ndi_opts_tip")

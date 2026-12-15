@@ -34,9 +34,11 @@ UninstallDisplayIcon={app}\Multi-Monitor Player.exe
 UninstallDisplayName=Multi-Monitor Player
 OutputDir={#OutDir}
 OutputBaseFilename={#OutName}
-Compression=lzma2/ultra64
+; (lzma2/ultra64 ran out of memory in ISCC on GitHub's runner with ~1 GB of app files)
+Compression=lzma2/max
 SolidCompression=yes
-LZMANumBlockThreads=4
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=65536
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no

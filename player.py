@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.230)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.231)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.230":
+            if fh.read().strip() == "v5.38.231":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.230")
+                fh.write("v5.38.231")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.230")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.231")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.230\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.231\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.230\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.231\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.230 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.231 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -8955,9 +8955,17 @@ class _SyncFileHandler(http.server.BaseHTTPRequestHandler):
 
 class _ThreadingHTTP(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Windows: SO_REUSEADDR lets a SECOND program take a port already in use - with two copies of the app open, both «had» the
+    # control API's port and Companion talked to whichever Windows picked (seen: the empty copy, not the one on air). There, the
+    # port is taken exclusively: the second copy is told the port is busy. (Elsewhere SO_REUSEADDR only skips TIME_WAIT.)
+    allow_reuse_address = not IS_WIN
 
     def server_bind(self):
+        if IS_WIN and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
         socketserver.TCPServer.server_bind(self)            # HTTPServer.server_bind() also asks DNS for the host name (getfqdn): ~10 s frozen on macOS
         self.server_name, self.server_port = self.server_address[0], self.server_address[1]
 
@@ -18182,8 +18190,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.230"
-APP_VERSION = "Beta V0.32"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.231"
+APP_VERSION = "Beta V0.33"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18191,7 +18199,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.230» / «...-build-v5.38.230-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.231» / «...-build-v5.38.231-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18881,6 +18889,8 @@ STR = {
         "res_cpu": "CPU", "res_gpu": "GPU", "res_ram": "RAM", "res_net": "Rede", "res_disk": "Disco",
         "res_tip": "Utilização do computador inteiro (não só desta app), atualizada a cada segundo. Rede: a placa mais ocupada face à sua velocidade. Disco: o disco mais ocupado (tempo ativo). GPU: NVIDIA através do driver; outras placas pelos contadores do Windows",
         "pp_live_tile": "fonte ao vivo",
+        "dup_title": "A app já está aberta",
+        "dup_q": "O Multi-Monitor Player já está aberto noutra janela (pode estar minimizado).\n\nDuas cópias ao mesmo tempo disputam os ecrãs, a API do Companion, os nomes NDI e a câmara virtual.\n\nAbrir mesmo assim uma segunda cópia?",
         "fs_title": "Configuração inicial", "fs_head": "Para preparar este computador, a app vai fazer o seguinte:",
         "fs_vcam": "Instalar a câmara virtual «MMP - Virtual Camera» — permite usar um output como webcam no Zoom, Teams, Meet, OBS…",
         "fs_fw": "Adicionar uma regra na firewall do Windows (UDP, só para esta app) — ligação direta e sem atrasos na videochamada",
@@ -19435,6 +19445,8 @@ STR = {
         "res_cpu": "CPU", "res_gpu": "GPU", "res_ram": "RAM", "res_net": "Network", "res_disk": "Disk",
         "res_tip": "Use of the whole computer (not only this app), updated every second. Network: the busiest card against its speed. Disk: the busiest disk (active time). GPU: NVIDIA through its driver; other cards through Windows' counters",
         "pp_live_tile": "live source",
+        "dup_title": "The app is already open",
+        "dup_q": "Multi-Monitor Player is already open in another window (it may be minimised).\n\nTwo copies at once fight over the screens, Companion's API, the NDI names and the virtual camera.\n\nOpen a second copy anyway?",
         "fs_title": "First-time setup", "fs_head": "To prepare this computer, the app is going to:",
         "fs_vcam": "Install the virtual camera «MMP - Virtual Camera» — use an output as a webcam in Zoom, Teams, Meet, OBS…",
         "fs_fw": "Add a Windows firewall rule (UDP, for this app only) — a direct, delay-free link for the video-call",
@@ -28331,10 +28343,23 @@ class App:
         if IS_WIN:
             root.bind("<Unmap>", self._on_root_unmap, add="+")      # minimising the app must not minimise the output screens
         root.after(100, self._show_welcome)
+        root.after(400, self._other_copy_check)          # (another copy already open: say so, the user decides)
         root.after(700, self._first_setup)               # (first start: what is going to be installed, before Windows' prompt)
         root.after(2500, self._dual_info)                # (a graphics card without the 2-deck engine: what will not work)
         root.after(TICK_MS, self._tick)
         root.after(MONITOR_POLL_MS, self._monitor_loop)
+
+    def _other_copy_check(self):
+        """Another copy of this installation is already open (Windows): two copies fight over the control API, the outputs' screens,
+        the NDI names and the virtual camera. Asked once at start: open a second copy anyway, or close this one."""
+        if not _LOG.get("other_instance"):
+            return
+        if SPLASH_OPEN[0]:
+            self.root.after(300, self._other_copy_check)
+            return
+        if not messagebox.askyesno(self.t("dup_title"), self.t("dup_q"), icon="warning", default="no", parent=self.root):
+            diag_log("another copy was already open: this one closes (user's choice)")
+            self.root.after(50, self.quit)
 
     def _first_setup(self):
         """First start (Windows): says what is going to be installed and why, then runs it - ONE administrator prompt (the
@@ -28570,6 +28595,7 @@ class App:
             self.view_btn.configure(text=self.t("btn_view") + ": " + self.t("view_" + vm) + " ▾")
         except (AttributeError, tk.TclError):
             pass
+        self._rebuild_special_view()                     # (Preview/Program, Presets, Layers: built again in the new language)
         self._update_pickers()
         self._update_title()
         self._refresh_info()
@@ -28731,7 +28757,31 @@ class App:
                 pass
         self._destroy_fade_widgets()
         self._refresh_all()
+        self._rebuild_special_view()
         self.status_t("st_ready_short")
+
+    def _rebuild_special_view(self):
+        """Preview/Program, Presets and Layers are built once (canvases, labels with their own colours): after a theme change the
+        open one stayed in the old theme. They are left, thrown away and built again (in the new theme / language)."""
+        mode = self.__dict__.get("view_mode")
+        try:
+            if mode in ("pp", "presets", "layers"):
+                self._set_view("details", save=False)
+            for attr in ("pp_body", "ps_main", "ps_right", "ps_out_strip", "ly_main"):
+                w = self.__dict__.get(attr)
+                if w is not None:
+                    try:
+                        w.destroy()
+                    except tk.TclError:
+                        pass
+                    setattr(self, attr, None)
+            self.__dict__.pop("ps_vbar", None)
+            self.__dict__.pop("_ps_vsig", None)
+            self.pp_small = {}
+            if mode in ("pp", "presets", "layers"):
+                self._set_view(mode, save=False)
+        except Exception as exc:
+            diag_log(f"view rebuilt after a theme / language change: {exc}")
 
     def _update_title(self):
         name = os.path.basename(self.playlist_path) if self.playlist_path else None
@@ -37438,8 +37488,10 @@ class App:
     def _ps_right_tab(self, which):
         """The right pane shows the presets or the outputs' own panels (swapped in the main area's panes, sash kept)."""
         old = self.__dict__.get("_ps_rtab")
-        try:                                              # (the width the user gave the right pane is kept per tab)
-            if old and self.hpane.winfo_width() > 400 and len(self.hpane.panes()) == 2:
+        try:                                              # (the width the user gave the right pane is kept per tab - only
+            panes_now = [str(p) for p in self.hpane.panes()]   #  measured on the Presets view's own panes: coming from Layers,
+            if (old and self.hpane.winfo_width() > 400 and len(panes_now) == 2      #  the Layers grid's width was kept as the
+                    and str(self.__dict__.get("ps_main")) in panes_now):            #  presets column's: PROGRAM / PREVIEW a strip)
                 self.__dict__.setdefault("_ps_rw", {})[old] = self.hpane.winfo_width() - self.hpane.sashpos(0)
         except tk.TclError:
             pass
@@ -37463,6 +37515,8 @@ class App:
             W = self.hpane.winfo_width()
             want_w = self._out_area_need() if which == "outputs" else px(340)
             mem = self.__dict__.setdefault("_ps_rw", {}).get(which)
+            if mem and not (px(220) <= mem <= W - px(520)):
+                mem = None                                # (a width that leaves no room for the screens: forgotten)
             pos = W - (mem or want_w) if W > 400 else pos
         except Exception:
             pass
@@ -37704,10 +37758,12 @@ class App:
                     if ph is not None:
                         keep.append(ph)
                         cv.create_image(rx, ry, image=ph, anchor="nw")
-                    else:                                       # no picture to show (ISF, countdown, capture, live input…): its
-                        nm = clean_text(it.get("name") or os.path.basename(str(it.get("path") or "")))   # name, so the screen
-                        cv.create_text(rx + rw / 2, ry + rh / 2, text=nm[:40], width=max(20, rw - 8), justify="center",   # is not
-                                       fill="#e8eaed", font=(UI_FONT, 9 if rw > 120 else 7, "bold"))   # an empty black box
+                    if ph is None or self._thumb_key(it) is None or not self._thumb_src(it):
+                        # no real picture (ISF, countdown, capture, live input…: a plain tile): its name, so the screen does
+                        # not look empty while something is on air (V0.32 wrote it only when there was no tile at all: never)
+                        nm = clean_text(it.get("name") or os.path.basename(str(it.get("path") or "")))
+                        cv.create_text(rx + rw / 2, ry + rh - 6, text=nm[:40], width=max(20, rw - 8), justify="center", anchor="s",
+                                       fill="#e8eaed", font=(UI_FONT, 9 if rw > 120 else 7, "bold"))
                 sel = ent.get("sel") == (o.num, i)
                 cv.create_rectangle(rx, ry, rx + rw, ry + rh, outline=theme["ACCENT"] if sel else ("#ffffff" if kind == "layer" else ""),
                                     width=2 if sel else 1, dash=() if sel or kind == "main" else (3, 2))
@@ -57299,7 +57355,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.230", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.231", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

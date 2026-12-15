@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.241)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.242)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3441,7 +3441,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.241":
+            if fh.read().strip() == "v5.38.242":
                 return
     except OSError:
         pass
@@ -3450,7 +3450,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.241")
+                fh.write("v5.38.242")
         except OSError:
             pass
         try:
@@ -3598,7 +3598,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.241")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.242")}
     except OSError:
         skipped = set()
 
@@ -3642,7 +3642,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.241\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.242\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3725,7 +3725,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.241\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.242\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3832,19 +3832,32 @@ SHUTDOWN = getattr(mpv, "ShutdownError", SystemError)
 _LOG = {"path": None, "crash": None}
 
 
+_CRUMBS = {"fh": None, "n": 0, "lock": threading.Lock()}
+
+
 def breadcrumb(msg):
-    """Written to player_logs/last_calls.log BEFORE the call it describes (open / append / close): it survives a native crash."""
+    """Written to player_logs/last_calls.log BEFORE the call it describes: it survives a native crash (each line is handed
+    to the system at once). The file stays open: opening / closing it for every mpv call (dozens a second) slowed the
+    window down - on Windows each close of a file is checked again by the antivirus."""
     path = _LOG.get("path")
     if not path:
         return
     try:
-        crumbs = os.path.join(os.path.dirname(path), "last_calls.log")
-        if os.path.exists(crumbs) and os.path.getsize(crumbs) > 300_000:
-            os.replace(crumbs, crumbs + ".1")
-        with open(crumbs, "a", encoding="utf-8") as fh:
-            fh.write(f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" [{threading.current_thread().name}] {msg}\n")
+        line = f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" [{threading.current_thread().name}] {msg}\n"
+        with _CRUMBS["lock"]:
+            fh = _CRUMBS["fh"]
+            if fh is None or _CRUMBS["n"] >= 2000:          # (the size is checked every 2000 lines, not on every one)
+                crumbs = os.path.join(os.path.dirname(path), "last_calls.log")
+                if fh is not None:
+                    fh.close()
+                if os.path.exists(crumbs) and os.path.getsize(crumbs) > 300_000:
+                    os.replace(crumbs, crumbs + ".1")
+                fh = _CRUMBS["fh"] = open(crumbs, "a", encoding="utf-8", buffering=1)   # (line by line to the system)
+                _CRUMBS["n"] = 0
+            _CRUMBS["n"] += 1
+            fh.write(line)
     except Exception:
-        pass
+        _CRUMBS["fh"] = None
 
 
 def diag_log(msg):
@@ -4095,7 +4108,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.241 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.242 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -5326,6 +5339,19 @@ def _patch_mpv_breadcrumbs():
     cls = getattr(mpv, "MPV", None)
     if cls is None:
         return
+    orig_ga = cls.__dict__.get("__getattr__")
+    if orig_ga is not None:
+        def __getattr__(self, name):
+            # a name starting with «_» is the app's own note on the player (_yt_t0, _yt_tok, _scale_cur…), never an mpv
+            # property: not set yet = missing at once. python-mpv asked mpv for «-yt-t0» etc. - a read that waits for mpv's
+            # core - on every 30 ms tick of every output
+            if name.startswith("_"):
+                raise AttributeError(name)
+            return orig_ga(self, name)
+        try:
+            cls.__getattr__ = __getattr__
+        except Exception:
+            pass
     orig_cmd = getattr(cls, "command", None)
     if orig_cmd is not None:
         def command(self, name, *args, **kw):
@@ -18247,8 +18273,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.241"
-APP_VERSION = "Beta V0.43"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.242"
+APP_VERSION = "Beta V0.44"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18256,7 +18282,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.241» / «...-build-v5.38.241-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.242» / «...-build-v5.38.242-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -31943,6 +31969,36 @@ class App:
             return default
         return default if v is None else v
 
+    _OBS_NAMES = {"time_pos": "time-pos", "duration": "duration", "pause": "pause", "eof_reached": "eof-reached"}
+
+    def _propc(self, out, name, default=None):
+        """For the 30 ms tick: the value mpv last REPORTED (observe_property) instead of asking it - each direct read waits
+        for mpv's core, which is busy while it decodes (4K: several ms per read, 4-6 reads per output per tick, on the
+        window's thread). The first time a value is asked it is read directly and observed from then on."""
+        m = out.m
+        if m is None:
+            return default
+        mpv_name = self._OBS_NAMES.get(name)
+        if mpv_name is None:
+            return self._prop(out, name, default)
+        obs = m.__dict__.get("_mmp_obs")
+        if obs is None:
+            obs = m.__dict__["_mmp_obs"] = {}
+        if name not in obs:
+            obs[name] = self._prop(out, name, None)
+
+            def upd(_n, value, d=obs, k=name):
+                d[k] = value
+            try:
+                m.observe_property(mpv_name, upd)
+            except SHUTDOWN:
+                raise
+            except Exception:
+                obs.pop(name, None)                     # (cannot observe: read directly every time)
+                return self._prop(out, name, default)
+        v = obs.get(name)
+        return default if v is None else v
+
     @staticmethod
     def _setp(player, name, value):
         if name == "aid" and value not in ("no", False) and id(player) in SAS_SILENT:
@@ -32136,7 +32192,9 @@ class App:
         players = [d.player for d in (getattr(out, "decks", None) or []) if getattr(d, "player", None) is not None] or ([out.m] if out.m else [])
         for pl in players:
             try:
-                base = pl.__dict__.setdefault("_scale_base", (pl["scale"], pl["dscale"]))
+                base = pl.__dict__.get("_scale_base")             # (read from mpv ONCE: setdefault() read both properties
+                if base is None:                                  #  on every call, and each read waits for a busy mpv)
+                    base = pl.__dict__["_scale_base"] = (pl["scale"], pl["dscale"])
                 want = (ent[1], ent[1]) if ent[1] else base
                 if pl.__dict__.get("_scale_cur") != want:
                     self._setp(pl, "scale", want[0])
@@ -51495,9 +51553,39 @@ class App:
         except Exception:
             pass
         try:
+            self._vc_idle_check()
+        except Exception as exc:
+            diag_log(f"video-call idle check: {exc}")
+        try:
             self.root.after(1500, self._vc_gone_tick)
         except Exception:
             pass
+
+    def _vc_idle_check(self):
+        """Nobody in the room and its window closed: the operator's camera / microphone stop (they captured and encoded 30
+        pictures a second for nobody, all session long, after the window was closed). The room, its link and the tunnel stay;
+        the sources start again as soon as a participant joins or the window opens."""
+        srv = self._vc(start=False)
+        if srv is None:
+            return
+        with srv.lock:
+            n = len(srv.parts)
+        idle = n == 0 and getattr(self, "_vc_win", None) is None and not any(self._vc_of(it) for it in self.items)
+        prods = self.__dict__.setdefault("_vc_prod", {})
+        paused = self.__dict__.get("_vc_paused")
+        if idle and prods and not paused:
+            self._vc_paused = sorted(prods)
+            for kind in list(prods):
+                try:
+                    prods.pop(kind).stop()
+                except Exception:
+                    pass
+            diag_log("video-call: nobody in the room and its window closed - camera / microphone paused (the link stays)")
+        elif not idle and paused:
+            self._vc_paused = None
+            for kind in paused:
+                self._vc_set_src(kind, srv.choice.get(kind) or "dev:")
+            diag_log("video-call: camera / microphone on again")
 
     @staticmethod
     def _vc_of(it):
@@ -52241,6 +52329,10 @@ class App:
             return
         self._vc_purge_room_items()
         self._vc_ensure_hub()
+        if self.__dict__.get("_vc_paused"):             # (paused while nobody was in the room: back on for the window)
+            paused, self._vc_paused = self._vc_paused, None
+            for kind in paused:
+                self._vc_set_src(kind, srv.choice.get(kind) or "dev:")
         old = getattr(self, "_vc_win", None)
         if old is not None:
             try:
@@ -56668,7 +56760,17 @@ class App:
                 pass
 
     def _play_positions(self):
-        """item id -> (position s, duration s) of every item playing now: on an output or in a PiP (main thread)."""
+        """item id -> (position s, duration s) of every item playing now: on an output or in a PiP (main thread).
+        Kept for 150 ms: each read waits for mpv (busy decoding 4K: tens of ms) and the list asks on every sync."""
+        now = time.monotonic()
+        c = self.__dict__.get("_pp_pos_cache")
+        if c is not None and now - c[0] < 0.15:
+            return c[1]
+        res = self._play_positions_read()
+        self._pp_pos_cache = (now, res)
+        return res
+
+    def _play_positions_read(self):
         res = {}
         for o in self.outs:
             pls = []
@@ -56701,8 +56803,8 @@ class App:
         """Every playing item (output or PiP): its name cell fills from the left as far as the playback has gone."""
         try:
             tree = self.tree
-            if not tree.winfo_exists():
-                return
+            if not tree.winfo_exists() or not tree.winfo_ismapped():
+                return                                  # (another view: the list is not on screen - nothing to draw)
         except (AttributeError, tk.TclError):
             return
         bars = self.__dict__.setdefault("_name_bar", {})
@@ -57181,15 +57283,17 @@ class App:
                          f"(address: {getattr(out.m, '_yt_src', '?')})")
         self._diag_play(out, item)
         if self._n % 5 == 0:
-            self._file_stall_watch(out, item, self._prop(out, "time_pos", 0), bool(self._prop(out, "pause", False)))
+            self._file_stall_watch(out, item, self._propc(out, "time_pos", 0), bool(self._propc(out, "pause", False)))
         live_in = item is not None and bool(item.get("is_capture") or item.get("is_rtmp") or item.get("is_ndi") or is_ytlive(item))
         if live_in:                                            # a live feed has no position: the progress bar stands still
             pos = dur = 0.0
         else:
-            pos = self._prop(out, "time_pos", 0)
-            dur = self._prop(out, "duration", 0)
-        paused = bool(self._prop(out, "pause", False))
-        eof = bool(self._prop(out, "eof_reached", False))
+            pos = self._propc(out, "time_pos", 0)                # (reported values: see _propc)
+            dur = self._propc(out, "duration", 0)
+        paused = bool(self._propc(out, "pause", False))
+        eof = bool(self._propc(out, "eof_reached", False))
+        if eof:                                                # (confirmed directly: the reported value may still be the
+            eof = bool(self._prop(out, "eof_reached", False))  #  previous file's for an instant after a Play)
         if self._n % 10 == 3 and self._yt_stall_watch(out, item, pos, paused):
             return
         if eof and out.m is not None and time.time() < getattr(out.m, "_yt_wait_until", 0.0):
@@ -57803,6 +57907,18 @@ class App:
             diag_log(f"control API: port {port} not available ({exc})")
         self._api_snapshot()
 
+    def _api_in_use(self, within=10.0):
+        """A Companion / script / web page asked for something in the last seconds."""
+        now = time.time()
+        for srv in (self.__dict__.get("_api"), self.__dict__.get("_web")):
+            seen = getattr(getattr(srv, "httpd", None), "seen", None)
+            try:
+                if seen and any(now - (v[0] if isinstance(v, tuple) else v) <= within for v in list(seen.values())):
+                    return True
+            except Exception:
+                return True
+        return False
+
     def _api_clients(self, within=4.0):
         api = self.__dict__.get("_api")
         if api is None:
@@ -57891,12 +58007,13 @@ class App:
                     left = max(0.0, float(cdv["secs"]))
                     pos, dur, rem = (max(0.0, tot - left) if cdv["mode"] == "down" else left), tot, (left if cdv["mode"] == "down" else max(0.0, tot - left))
                 r = getattr(o, "_rec", None)
+                paused = bool(o.m is not None and self._prop(o, "pause", False))     # (read once: each read waits for mpv)
                 outs.append({
                     "num": o.num, "name": o.name, "color": self._out_color(o),
                     "on": bool(o.m is not None and not o._headless and not getattr(o, "_hidden", False)),
                     "active": o.m is not None,
-                    "playing": bool(o.m is not None and item is not None and not self._prop(o, "pause", False)),
-                    "paused": bool(o.m is not None and self._prop(o, "pause", False)),
+                    "playing": bool(o.m is not None and item is not None and not paused),
+                    "paused": paused,
                     "item": (item.get("name") or os.path.basename(str(item.get("path") or ""))) if item else "",
                     "item_index": (next((k + 1 for k, x in enumerate(self.items) if x is item), 0) if item else 0),
                     "live": bool(live), "pos": round(pos, 2), "dur": round(dur, 2), "rem": round(rem, 2),
@@ -57915,7 +58032,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.241", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.242", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -62024,8 +62141,9 @@ class App:
                 if msg not in seen and len(seen) < 20:
                     seen.add(msg)
                     diag_log("ERROR in the triggers:\n" + msg)
-        if self._n % 8 == 4 and (self.__dict__.get("_api") is not None or self.__dict__.get("_web") is not None):
-            self._api_snapshot()
+        if self._n % 8 == 4 and (self.__dict__.get("_api") is not None or self.__dict__.get("_web") is not None) \
+                and (self._n % 40 == 4 or self._api_in_use()):
+            self._api_snapshot()                        # (each one reads mpv: often only while a client is connected)
         if self._n % 30 == 7:
             self._api_indicator()
             self._web_indicator()
@@ -65292,7 +65410,7 @@ if __name__ == "__main__":
 
     def _lag_where(fr):
         own, other = [], None
-        while fr is not None and len(own) < 3:
+        while fr is not None and len(own) < 4:
             fn = fr.f_code.co_filename
             if fn.endswith("player.py"):
                 own.append(f"{fr.f_code.co_name}:{fr.f_lineno}")

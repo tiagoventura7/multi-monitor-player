@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.244)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.245)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -254,8 +254,27 @@ if len(sys.argv) > 5 and sys.argv[1] == "--mmp-update":
                         time.sleep(0.5)
         _ul(f"copied {_n} files into {_inst}" + (f" - {len(_bad)} failed: " + " | ".join(_bad[:5]) if _bad else ""))
         _exe = os.path.join(_inst, os.path.basename(sys.executable))
-        subprocess.Popen([_exe], cwd=_inst, close_fds=True, creationflags=0x00000008 | 0x00000200)
-        _ul(f"started {_exe}")
+        _elev = False
+        try:
+            _elev = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            pass
+        _started = False
+        if _elev:
+            # this helper runs as administrator (the installation is in Program Files): the app must NOT inherit that -
+            # Windows ignores the per-user registrations of an elevated program (the app's own cameras / microphones failed:
+            # «Unable to BindToObject», no MMP microphone in the audio list), and files cannot be dragged into it.
+            # Explorer starts it as the normal user.
+            try:
+                _ex = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe")
+                subprocess.Popen([_ex, _exe], cwd=_inst, close_fds=True)
+                _started = True
+                _ul(f"started {_exe} as the normal user (through explorer.exe)")
+            except Exception as _e:
+                _ul(f"explorer.exe start failed ({_e}) - starting it directly")
+        if not _started:
+            subprocess.Popen([_exe], cwd=_inst, close_fds=True, creationflags=0x00000008 | 0x00000200)
+            _ul(f"started {_exe}")
         if _bad:
             _box("The update could not replace some files (the app was still open?):\n\n" + "\n".join(_bad[:5])
                  + f"\n\nLog: {_ulog}")
@@ -3441,7 +3460,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.244":
+            if fh.read().strip() == "v5.38.245":
                 return
     except OSError:
         pass
@@ -3450,7 +3469,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.244")
+                fh.write("v5.38.245")
         except OSError:
             pass
         try:
@@ -3598,7 +3617,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.244")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.245")}
     except OSError:
         skipped = set()
 
@@ -3642,7 +3661,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.244\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.245\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3725,7 +3744,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.244\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.245\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4108,7 +4127,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.244 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.245 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -9970,6 +9989,7 @@ def mf_available():
     return MF_STATE["ok"]
 
 
+_SYNTH_FONTS = {}                                      # fonts of the drawn thumbnails (countdown / ISF), loaded once
 OWN_VCAM_NAMES = set()                                 # (Windows) the names of the app's own cameras, one per output
 
 
@@ -18293,8 +18313,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.244"
-APP_VERSION = "Beta V0.46"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.245"
+APP_VERSION = "Beta V0.47"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18302,7 +18322,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.244» / «...-build-v5.38.244-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.245» / «...-build-v5.38.245-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18809,7 +18829,7 @@ STR = {
         "spweb_help": "O som do Spotify Browser chega ao output através de um dispositivo de captura que ouça o browser (cabo virtual, p. ex. VB-Cable: põe a saída do browser no cabo em Definições do Windows > Som > Mistura de volume, e escolhe aqui a entrada do cabo; ou «Mistura estéreo»). Sem dispositivo, o output mostra só a imagem. Não minimizes a janela do browser.", "lg_consent": "Abrir browser e aceitar cookies…", "lg_consent_ok": "✓ cookies aceites (usados por todos os vídeos)", "co_out_name": "Composto", "co_make_out": "Output do canvas", "mv_front": "Para a frente", "mv_back": "Para trás", "rt_aout": "Áudio do Output", "rt_hint": "A imagem é a do output (usa uma resolução fixa no output; com «Original» o stream pára se o tamanho mudar). «Áudio do Output» envia o som do que o output toca (ficheiros e YouTube; inputs em direto / slideshow ficam em silêncio); ou escolhe um dispositivo de captura.", "rt_start": "Iniciar stream", "rt_on": "Stream ativo (iniciar / parar)", "rt_tab_name": "Nome do separador:", "rt_tab_def": "RTMP {n}", "rec_chk": "⏺ Gravar (iniciar / parar)", "rec_running": "A gravar há {t}", "rt_stop": "Parar stream", "rt_idle": "Parado", "rt_connecting": "A ligar ao servidor…", "rt_live": "Em direto há {t} · {br} · velocidade {sp} · {fr} frames", "rt_need_url": "Live Stream ({name}): indica o endereço de destino", "ls_start_all": "Iniciar todas", "ls_stop_all": "Parar todas", "ls_start_n": "▶ Iniciar {n}", "ls_stop_n": "■ Parar {n}", "ls_not_set": "(por configurar…)", "ls_settings": "Definições…", "ls_in_all": "Incluir em «Start All»", "ls_codec": "Codec:", "ls_ts_codec": "MPEG-2 Video (áudio MPEG Layer II)", "ls_codec_auto": "Auto (placa gráfica se houver, senão x264)", "ls_srt_url": "Endereço SRT:", "ls_srt_mode": "Modo:", "ls_latency": "Latência (ms):", "ls_pass": "Frase-passe:", "ls_streamid": "ID da transmissão:", "ls_ts_url": "Destino MPEG-TS:", "ls_ts_hint": "Ex.: udp://239.0.0.1:1234 (multicast), udp://192.168.1.50:5000 ou tcp://192.168.1.50:5000. Abre-se no VLC, vMix, OBS, descodificadores IP…", "ls_lan_port": "Porta:", "ls_lan_hint": "Outros dispositivos da rede abrem o endereço acima num browser (o player usa hls.js; iPhone / Safari reproduzem diretamente; no VLC abre-se …/index.m3u8). Latência de alguns segundos. O Windows pode pedir autorização na firewall.", "rt_err": "Live Stream ({name}) falhou: {err}", "rt_err_size": "o tamanho da imagem do output mudou (escolhe uma resolução fixa no output)", "st_split_err": "Divisão ({name}): {err}", "split_src_off": "{name}: o output de origem está desligado", "split_pick": "Split de {n}", "split_nopic": "Sem imagem do output de origem", "xfade_label": "Transição:", "xt_none": "Nenhuma", "xt_crossfade": "Transição cruzada", "xt_black": "Fade por preto", "xt_wipeleft": "Wipe para a esquerda", "xt_wiperight": "Wipe para a direita", "xt_wipeup": "Wipe para cima", "xt_wipedown": "Wipe para baixo", "xt_slideleft": "Deslizar para a esquerda", "xt_slideright": "Deslizar para a direita", "st_xfade_need_np": "Crossfade precisa de numpy (pip install numpy)", "audio_out_lbl": "Áudio Out", "co_mode_slices": "Fatias", "co_mode_screens": "Ecrãs", "co_screens": "Screens do canvas", "co_scr_rot": "Rotação do screen", "ctx_input_xf": "Transformação da entrada…", "xf_open_win": "Rodar, escalar e cortar…", "xf_item_title": "Transformação da entrada", "co_arr_h": "Horizontal", "co_arr_v": "Vertical", "co_arr_g": "Grelha", "co_hint": "Marca os screens que formam o canvas · arrasta outputs/inputs para o canvas · clica num screen ou num slice para o selecionar e arrastar (clicar outra vez no mesmo sítio seleciona o que está por baixo) · setas: 1 pixel (Shift: 10) · roda do rato: zoom, botão do meio / Shift + arrastar: mover a vista · cantos redimensionam, Ctrl + canto = corner pin · botão direito: rotação do screen / remover slice", "co_snap": "Íman", "co_snap_tip": "Ao arrastar, os screens e as sources encostam às arestas uns dos outros (e do canvas)", "co_crop": "Recorte %", "co_rot": "Rotação", "co_flip_h": "Espelho horizontal", "co_flip_v": "Espelho vertical", "co_keep_ar": "Manter proporção", "co_reset_size": "Repor tamanho", "co_lock_ar": "Bloquear proporção", "co_zoom_fit": "Ajustar", "co_zoom_tip": "Zoom: roda do rato sobre o canvas (ou − / +). Mover a vista: botão do meio do rato ou Shift + arrastar. Ajustar = ver tudo", "co_reset_size_tip": "Screen: volta ao tamanho real (1 pixel do canvas = 1 pixel do ecrã). Source: o seu tamanho em pixels (ou o maior possível no canvas)", "co_keep_ar_tip": "Ajusta a altura à proporção da imagem da source (num screen: à proporção do ecrã), mantendo a largura", "co_lock_ar_tip": "Ao redimensionar pelos cantos, a proporção atual mantém-se", "co_fit": "Ajuste da imagem", "co_fit_fit": "Encaixar", "co_fit_stretch": "Esticar", "co_fit_fill": "Preencher", "co_blend": "Fusão das margens %", "co_l": "Esq", "co_t": "Topo", "co_r": "Dir", "co_b": "Base", "co_pin_reset": "Repor corner pin", "co_remove": "Remover slice", "co_none_sel": "(nenhum slice selecionado)", "st_co_on": "Output Composto ligado", "st_co_no_screen": "Output Composto: escolhe primeiro um ecrã", "co_unite_none": "Não há outputs para unir", "mv_title": "Saída Multivista", "mv_screen": "Ecrã", "mv_clear": "Limpar tiles", "yt_press_play_short": "Carrega em ▶ no preview para abrir o vídeo antes de marcar IN/OUT", "yt_press_play": "Carrega em ▶ para abrir o vídeo (barra de tempo e marcadores)", "ytl_title": "Live do YouTube", "ytl_waiting": "A ligar à live…", "mv_quality": "Qualidade dos tiles", "mv_mac_limit": "Sem vídeo (no Mac só os primeiros {n} tiles têm imagem ao vivo)", "mv_q_auto": "Automática", "mv_play_dbl": "Reproduzir com duplo clique", "mv_hint": "Arrasta outputs/inputs para o ecrã · arrasta num espaço vazio para selecionar tiles (Shift/Ctrl somam) · canto laranja redimensiona · Delete / botão direito remove", "mv_outputs": "Saídas", "mv_inputs": "Inputs (lista)", "mv_remove": "Remover tile", "st_mv_taken": "Aviso: este ecrã está a ser usado por {o}", "st_mv_no_screen": "Multiview: escolhe primeiro um ecrã", "st_mv_on": "Multiview ligado",
         "ss_autostart": "Iniciar o slideshow automaticamente ao Play", "ss_apply_close": "Aplicar e fechar", "ctx_ss_start": "Iniciar slideshow", "st_mv_same": "Aviso: este é o ecrã da interface; o Multiview fica por trás da app (duplo clique ou Esc no Multiview desliga-o)",
         "mv_rotate": "Rodar", "mv_rot_cw": "90° para a direita", "mv_rot_ccw": "90° para a esquerda", "mv_fit_aspect": "Ajustar ao aspeto da fonte", "mv_copy_size": "Copiar tamanho", "mv_paste_size": "Colar tamanho", "mv_copy_pos": "Copiar posição", "mv_paste_pos": "Colar posição",
-        "btn_capture": "Captura", "xf_btn": "Transformar", "xf_title": "Transformação da saída", "xf_rot": "Rotação", "xf_sx": "Escala horizontal %", "xf_sy": "Escala vertical %", "xf_link": "Ligar horizontal e vertical", "xf_crop": "Cortar (% da imagem; a imagem fica mais pequena)", "xf_reset": "Repor", "xf_hint": "Muda a própria imagem (aspeto incluído): tudo o que vem a seguir (formato do output, NDI, Multiview, Composite) recebe a imagem já esticada, encolhida, rodada ou cortada. O Input Transform aplica-se à fonte onde quer que ela toque; o Output Transform a tudo o que esse output mostra. Escala abaixo de 100 % = imagem mais pequena com preto à volta; acima = maior, cortada nas bordas; o corte deixa as bordas a preto. O monitor do output mostra o resultado.",  "cap_kind_video": "Dispositivo de vídeo", "cap_kind_audio": "Dispositivo de áudio", "cap_kind_screen": "Captura de ecrã", "cap_kind_window": "Captura de janela", "cap_kind_lavfi": "Fonte de teste", "cap_mi_video": "Dispositivo de vídeo (câmara / placa)…", "cap_mi_audio": "Dispositivo de áudio…", "cap_mi_screen": "Captura de ecrã…", "cap_mi_window": "Captura de janela…", "cap_title": "CAPTURA", "cap_waiting": "A iniciar a captura…", "cap_loading": "A procurar dispositivos…", "cap_none": "Nenhum dispositivo encontrado (a lista usa o ffmpeg e o DirectShow do Windows).", "cap_vcam_starting": "A ligar a câmara virtual do {out} (só aparece no Windows enquanto está ligada)…", "cap_device": "Dispositivo", "cap_mode": "Modo", "cap_auto": "Automático", "cap_add": "Adicionar", "cap_refresh": "Atualizar", "cap_col_dev": "Dispositivo", "cap_col_ch": "Canais", "cap_col_bits": "Bits", "cap_col_rate": "Frequência", "cap_hint_audio": "Para capturar o som do sistema escolhe «Stereo Mix» ou «virtual-audio-capturer», se existir (Windows → Som → Gravação → mostrar dispositivos desativados).", "cap_screen_all": "Todos os ecrãs", "cap_windows_only": "A captura de ecrã e de janela só funciona no Windows.", "st_cap_added": "Captura «{name}» adicionada",
+        "btn_capture": "Captura", "xf_btn": "Transformar", "xf_title": "Transformação da saída", "xf_rot": "Rotação", "xf_sx": "Escala horizontal %", "xf_sy": "Escala vertical %", "xf_link": "Ligar horizontal e vertical", "xf_crop": "Cortar (% da imagem; a imagem fica mais pequena)", "xf_reset": "Repor", "xf_hint": "Muda a própria imagem (aspeto incluído): tudo o que vem a seguir (formato do output, NDI, Multiview, Composite) recebe a imagem já esticada, encolhida, rodada ou cortada. O Input Transform aplica-se à fonte onde quer que ela toque; o Output Transform a tudo o que esse output mostra. Escala abaixo de 100 % = imagem mais pequena com preto à volta; acima = maior, cortada nas bordas; o corte deixa as bordas a preto. O monitor do output mostra o resultado.",  "cap_kind_video": "Dispositivo de vídeo", "cap_kind_audio": "Dispositivo de áudio", "cap_kind_screen": "Captura de ecrã", "cap_kind_window": "Captura de janela", "cap_kind_lavfi": "Fonte de teste", "cap_mi_video": "Dispositivo de vídeo (câmara / placa)…", "cap_mi_audio": "Dispositivo de áudio…", "cap_mi_screen": "Captura de ecrã…", "cap_mi_window": "Captura de janela…", "cap_title": "CAPTURA", "cap_waiting": "A iniciar a captura…", "cap_loading": "A procurar dispositivos…", "cap_none": "Nenhum dispositivo encontrado (a lista usa o ffmpeg e o DirectShow do Windows).", "cap_vcam_starting": "A ligar a câmara virtual do {out} (só aparece no Windows enquanto está ligada)…", "cap_vmic_starting": "A ligar o microfone virtual do {out} (só aparece no Windows enquanto está ligado)…", "cap_device": "Dispositivo", "cap_mode": "Modo", "cap_auto": "Automático", "cap_add": "Adicionar", "cap_refresh": "Atualizar", "cap_col_dev": "Dispositivo", "cap_col_ch": "Canais", "cap_col_bits": "Bits", "cap_col_rate": "Frequência", "cap_hint_audio": "Para capturar o som do sistema escolhe «Stereo Mix» ou «virtual-audio-capturer», se existir (Windows → Som → Gravação → mostrar dispositivos desativados).", "cap_screen_all": "Todos os ecrãs", "cap_windows_only": "A captura de ecrã e de janela só funciona no Windows.", "st_cap_added": "Captura «{name}» adicionada",
         "cap_apply": "Aplicar", "cap_fps_range": "Este modo só aceita entre {lo} e {hi} fps.", "cap_mouse": "Mostrar o rato", "cap_dev_opts": "Opções do dispositivo…", "cap_preview": "Pré-visualização",
         "cap_prev_wait": "A iniciar a pré-visualização…", "cap_prev_live": "Fonte ativa.", "cap_prev_err": "Erro: {err}", "cap_prev_nolib": "Pré-visualização indisponível (libmpv).",
         "cap_fps_bad": "FPS inválido (use um número entre 1 e 240, ex.: 25 ou 29.97).", "cap_dev_opts_busy": "A abrir as opções do dispositivo…",
@@ -19365,7 +19385,7 @@ STR = {
         "spweb_help": "The Spotify Browser's sound reaches the output through a capture device that hears the browser (virtual cable, e.g. VB-Cable: set the browser's output to the cable in Windows Settings > Sound > Volume mixer, and pick the cable's input here; or «Stereo Mix»). With no device the output shows the picture only. Do not minimise the browser window.", "lg_consent": "Open browser and accept cookies…", "lg_consent_ok": "✓ cookies accepted (used by all videos)", "co_out_name": "Composite", "co_make_out": "Canvas output", "mv_front": "Move Front", "mv_back": "Move Back", "rt_aout": "Output audio", "rt_hint": "The picture is the output's (use a fixed resolution on the output; with «Original» the stream stops if the size changes). «Output audio» sends the sound of what the output plays (files and YouTube; live inputs / slideshow stay silent); or pick a capture device.", "rt_start": "Start stream", "rt_on": "Stream on (start / stop)", "rt_tab_name": "Tab name:", "rt_tab_def": "RTMP {n}", "rec_chk": "⏺ Record (start / stop)", "rec_running": "Recording for {t}", "rt_stop": "Stop stream", "rt_idle": "Stopped", "rt_connecting": "Connecting to the server…", "rt_live": "Live for {t} · {br} · speed {sp} · {fr} frames", "rt_need_url": "Live Stream ({name}): enter the destination address", "ls_start_all": "Start All", "ls_stop_all": "Stop All", "ls_start_n": "▶ Start {n}", "ls_stop_n": "■ Stop {n}", "ls_not_set": "(not set up…)", "ls_settings": "Settings…", "ls_in_all": "Include in «Start All»", "ls_codec": "Codec:", "ls_ts_codec": "MPEG-2 Video (MPEG Layer II audio)", "ls_codec_auto": "Auto (graphics card if any, else x264)", "ls_srt_url": "SRT address:", "ls_srt_mode": "Mode:", "ls_latency": "Latency (ms):", "ls_pass": "Passphrase:", "ls_streamid": "Stream ID:", "ls_ts_url": "MPEG-TS destination:", "ls_ts_hint": "E.g. udp://239.0.0.1:1234 (multicast), udp://192.168.1.50:5000 or tcp://192.168.1.50:5000. Opens in VLC, vMix, OBS, IP decoders…", "ls_lan_port": "Port:", "ls_lan_hint": "Other devices on the network open the address above in a browser (the player uses hls.js; iPhone / Safari play it directly; in VLC open …/index.m3u8). A few seconds of latency. Windows may ask for firewall permission.", "rt_err": "Live Stream ({name}) failed: {err}", "rt_err_size": "the output's picture size changed (pick a fixed resolution on the output)", "st_split_err": "Split ({name}): {err}", "split_src_off": "{name}: the source output is off", "split_pick": "Split of {n}", "split_nopic": "No picture from the source output", "xfade_label": "Transition:", "xt_none": "None", "xt_crossfade": "Crossfade", "xt_black": "Fade through black", "xt_wipeleft": "Wipe left", "xt_wiperight": "Wipe right", "xt_wipeup": "Wipe up", "xt_wipedown": "Wipe down", "xt_slideleft": "Slide left", "xt_slideright": "Slide right", "st_xfade_need_np": "Crossfade needs numpy (pip install numpy)", "audio_out_lbl": "Audio Out", "co_mode_slices": "Slices", "co_mode_screens": "Screens", "co_screens": "Canvas screens", "co_scr_rot": "Screen rotation", "ctx_input_xf": "Input Transform…", "xf_open_win": "Rotate, scale and cut…", "xf_item_title": "Input Transform", "co_arr_h": "Horizontal", "co_arr_v": "Vertical", "co_arr_g": "Grid", "co_hint": "Tick the screens that make up the canvas · drag outputs/inputs onto the canvas · click a screen or a slice to select and drag it (click again on the same place to pick what is below) · arrow keys: 1 pixel (Shift: 10) · mouse wheel: zoom, middle button / Shift + drag: move the view · corners resize, Ctrl + corner = corner pin · right click: screen rotation / remove slice", "co_snap": "Magnet", "co_snap_tip": "While dragging, screens and sources stick to each other's edges (and the canvas')", "co_crop": "Crop %", "co_rot": "Rotation", "co_flip_h": "Mirror horizontal", "co_flip_v": "Mirror vertical", "co_fit": "Picture fit", "co_keep_ar": "Keep aspect ratio", "co_reset_size": "Reset size", "co_lock_ar": "Lock aspect ratio", "co_zoom_fit": "Fit", "co_zoom_tip": "Zoom: mouse wheel over the canvas (or − / +). Move the view: middle mouse button or Shift + drag. Fit = see everything", "co_reset_size_tip": "Screen: back to its real size (1 canvas pixel = 1 screen pixel). Source: its size in pixels (or as big as the canvas allows)", "co_keep_ar_tip": "Sets the height to the source picture's proportion (on a screen: the screen's own), keeping the width", "co_lock_ar_tip": "When resizing from the corners, the current proportion is kept", "co_fit_fit": "Fit", "co_fit_stretch": "Stretch", "co_fit_fill": "Fill", "co_blend": "Edge blend %", "co_l": "Left", "co_t": "Top", "co_r": "Right", "co_b": "Bottom", "co_pin_reset": "Reset corner pin", "co_remove": "Remove slice", "co_none_sel": "(no slice selected)", "st_co_on": "Composite output on", "st_co_no_screen": "Composite output: pick a screen first", "co_unite_none": "No outputs to merge", "mv_title": "Multiview Output", "mv_screen": "Screen", "mv_clear": "Clear tiles", "yt_press_play_short": "Press ▶ in the preview to open the video before setting IN / OUT", "yt_press_play": "Press ▶ to open the video (time bar and markers)", "ytl_title": "YouTube live", "ytl_waiting": "Connecting to the live stream…", "mv_quality": "Tile quality", "mv_mac_limit": "No video (on a Mac only the first {n} tiles show live pictures)", "mv_q_auto": "Auto", "mv_play_dbl": "Play on double click", "mv_hint": "Drag outputs/inputs onto the screen · drag on an empty place to select tiles (Shift/Ctrl add) · orange corner resizes · Delete / right click removes", "mv_outputs": "Outputs", "mv_inputs": "Inputs (list)", "mv_remove": "Remove tile", "st_mv_taken": "Warning: this screen is used by {o}", "st_mv_no_screen": "Multiview: pick a screen first", "st_mv_on": "Multiview on",
         "ss_autostart": "Auto-start Slideshow when Play", "ss_apply_close": "Apply and Close", "ctx_ss_start": "Start slideshow", "st_mv_same": "Warning: this is the app's own screen; the Multiview sits behind the app (double-click or Esc on the Multiview turns it off)",
         "mv_rotate": "Rotate", "mv_rot_cw": "90° clockwise", "mv_rot_ccw": "90° anticlockwise", "mv_fit_aspect": "Fit to source aspect", "mv_copy_size": "Copy size", "mv_paste_size": "Paste size", "mv_copy_pos": "Copy position", "mv_paste_pos": "Paste position",
-        "btn_capture": "Capture", "xf_btn": "Transform", "xf_title": "Output Transform", "xf_rot": "Rotation", "xf_sx": "Horizontal scale %", "xf_sy": "Vertical scale %", "xf_link": "Link horizontal and vertical", "xf_crop": "Cut (% of the picture; the picture gets smaller)", "xf_reset": "Reset", "xf_hint": "Changes the picture itself (aspect included): everything downstream (output format, NDI, Multiview, Composite) receives the picture already stretched, shrunk, rotated or cut. Input Transform follows the source wherever it is shown; Output Transform applies to everything that output shows. Scale below 100 % = smaller picture with black around; above = bigger, edges cut off; the cut leaves the edges black. The output monitor shows the result.",  "cap_kind_video": "Video device", "cap_kind_audio": "Audio device", "cap_kind_screen": "Screen capture", "cap_kind_window": "Window capture", "cap_kind_lavfi": "Test source", "cap_mi_video": "Video device (camera / card)…", "cap_mi_audio": "Audio device…", "cap_mi_screen": "Screen capture…", "cap_mi_window": "Window capture…", "cap_title": "CAPTURE", "cap_waiting": "Starting the capture…", "cap_loading": "Looking for devices…", "cap_none": "No device found (the list uses ffmpeg and Windows DirectShow).", "cap_vcam_starting": "Turning on {out}'s virtual camera (Windows only lists it while it is on)…", "cap_device": "Device", "cap_mode": "Mode", "cap_auto": "Automatic", "cap_add": "Add", "cap_refresh": "Refresh", "cap_col_dev": "Device", "cap_col_ch": "Channels", "cap_col_bits": "Bits", "cap_col_rate": "Sample rate", "cap_hint_audio": "To capture the system sound pick «Stereo Mix» or «virtual-audio-capturer» if it exists (Windows → Sound → Recording → show disabled devices).", "cap_screen_all": "All screens", "cap_windows_only": "Screen and window capture only work on Windows.", "st_cap_added": "Capture «{name}» added",
+        "btn_capture": "Capture", "xf_btn": "Transform", "xf_title": "Output Transform", "xf_rot": "Rotation", "xf_sx": "Horizontal scale %", "xf_sy": "Vertical scale %", "xf_link": "Link horizontal and vertical", "xf_crop": "Cut (% of the picture; the picture gets smaller)", "xf_reset": "Reset", "xf_hint": "Changes the picture itself (aspect included): everything downstream (output format, NDI, Multiview, Composite) receives the picture already stretched, shrunk, rotated or cut. Input Transform follows the source wherever it is shown; Output Transform applies to everything that output shows. Scale below 100 % = smaller picture with black around; above = bigger, edges cut off; the cut leaves the edges black. The output monitor shows the result.",  "cap_kind_video": "Video device", "cap_kind_audio": "Audio device", "cap_kind_screen": "Screen capture", "cap_kind_window": "Window capture", "cap_kind_lavfi": "Test source", "cap_mi_video": "Video device (camera / card)…", "cap_mi_audio": "Audio device…", "cap_mi_screen": "Screen capture…", "cap_mi_window": "Window capture…", "cap_title": "CAPTURE", "cap_waiting": "Starting the capture…", "cap_loading": "Looking for devices…", "cap_none": "No device found (the list uses ffmpeg and Windows DirectShow).", "cap_vcam_starting": "Turning on {out}'s virtual camera (Windows only lists it while it is on)…", "cap_vmic_starting": "Turning on {out}'s virtual microphone (Windows only lists it while it is on)…", "cap_device": "Device", "cap_mode": "Mode", "cap_auto": "Automatic", "cap_add": "Add", "cap_refresh": "Refresh", "cap_col_dev": "Device", "cap_col_ch": "Channels", "cap_col_bits": "Bits", "cap_col_rate": "Sample rate", "cap_hint_audio": "To capture the system sound pick «Stereo Mix» or «virtual-audio-capturer» if it exists (Windows → Sound → Recording → show disabled devices).", "cap_screen_all": "All screens", "cap_windows_only": "Screen and window capture only work on Windows.", "st_cap_added": "Capture «{name}» added",
         "cap_apply": "Apply", "cap_fps_range": "This mode only accepts {lo} to {hi} fps.", "cap_mouse": "Show mouse", "cap_dev_opts": "Device options…", "cap_preview": "Preview",
         "cap_prev_wait": "Starting the preview…", "cap_prev_live": "Source is live.", "cap_prev_err": "Error: {err}", "cap_prev_nolib": "Preview unavailable (libmpv).",
         "cap_fps_bad": "Invalid FPS (use a number between 1 and 240, e.g. 25 or 29.97).", "cap_dev_opts_busy": "Opening the device options…",
@@ -20971,6 +20991,29 @@ class GLEngine:
     state = None                                    # None = not tried, True = ready, str = why it is not available
     wins = 0                                        # compositor windows open (no window: nothing to pump)
     hold = False                                    # a Tk menu is open: no pumping (see pump)
+    _root = None                                    # the hidden window every OpenGL window shares its textures through
+
+    @classmethod
+    def share_root(cls, fallback=None):
+        """Windows: the drivers refuse a new context that shares with one CURRENT on another thread - the compositor's
+        window, drawing all the time on its render thread: every monitor inside the app («the system gave no OpenGL
+        window»), the split's copy and the screens' windows fell back to pictures copied by Tk (the interface slowed down).
+        Every window shares through this one instead, which is never made current: one share group for all of them.
+        Tk thread (where glfw lives). Elsewhere: `fallback` (sharing with a busy context works there)."""
+        if not IS_WIN:
+            return fallback
+        if cls._root is None:
+            try:
+                _glfw.default_window_hints()
+                _glfw.window_hint(_glfw.VISIBLE, False)
+                _glfw.window_hint(_glfw.FOCUS_ON_SHOW, False)
+                w = _glfw.create_window(16, 16, "MMP share", None, None)
+                cls._root = w or False
+                diag_log("OpenGL: shared root window " + ("made" if w else f"not made ({GL_FAIL.get('glfw') or '?'})"))
+            except Exception as exc:
+                cls._root = False
+                diag_log(f"OpenGL: shared root window not made ({exc})")
+        return cls._root or fallback
 
     @classmethod
     def available(cls):
@@ -20995,6 +21038,7 @@ class GLEngine:
                 if not _glfw.init():
                     raise RuntimeError("glfw.init() failed")
                 cls.state = True
+                cls.share_root()                            # (made now: later calls must not touch the window hints)
             except Exception as exc:
                 cls.state = str(exc)[:200]
                 diag_log(f"dual-deck engine not available: {cls.state}")
@@ -21749,9 +21793,10 @@ class Compositor:
             _glfw.window_hint(_glfw.FLOATING, True)
             _glfw.window_hint(_glfw.FOCUS_ON_SHOW, False)
             _glfw.window_hint(_glfw.AUTO_ICONIFY, False)
-            win = _glfw.create_window(w, h, f"{self.name} {k + 1}", None, self.win)
+            win = _glfw.create_window(w, h, f"{self.name} {k + 1}", None, GLEngine.share_root(self.win))
             if not win:
-                diag_log(f"{self.name}: screen window {k + 1} could not be made (shared OpenGL context refused)")
+                diag_log(f"{self.name}: screen window {k + 1} could not be made (shared OpenGL context refused: "
+                         f"{GL_FAIL.get('glfw') or '?'})")
                 continue
             GLEngine.wins += 1
             try:
@@ -21876,9 +21921,10 @@ class Compositor:
             _glfw.window_hint(_glfw.DECORATED, False)
             _glfw.window_hint(_glfw.FOCUS_ON_SHOW, False)
             _glfw.window_hint(_glfw.AUTO_ICONIFY, False)
-            win = _glfw.create_window(max(16, int(w)), max(16, int(h)), f"{self.name} {key}", None, self.win)
+            win = _glfw.create_window(max(16, int(w)), max(16, int(h)), f"{self.name} {key}", None, GLEngine.share_root(self.win))
             if not win:
-                diag_log(f"{self.name}: {key} inside the app: the system gave no OpenGL window -> picture through Tk")
+                diag_log(f"{self.name}: {key} inside the app: the system gave no OpenGL window ({GL_FAIL.get('glfw') or '?'})"
+                         " -> picture through Tk")
                 return False
             GLEngine.wins += 1
             native = self._embed_native(win, parent, w, h)
@@ -22050,7 +22096,16 @@ class Compositor:
             self.win = _MAC_GL_POOL.pop()
             _glfw.set_window_size(self.win, int(w), int(h))
         else:
-            self.win = _glfw.create_window(int(w), int(h), self.name, None, None)
+            root_ = GLEngine.share_root()                # (Windows: every window of the app in one share group, see there)
+            _glfw.default_window_hints()                 # (share_root may have changed the hints)
+            _glfw.window_hint(_glfw.VISIBLE, False)
+            _glfw.window_hint(_glfw.DECORATED, False)
+            _glfw.window_hint(_glfw.FLOATING, False)
+            _glfw.window_hint(_glfw.FOCUS_ON_SHOW, False)
+            _glfw.window_hint(_glfw.AUTO_ICONIFY, False)
+            self.win = _glfw.create_window(int(w), int(h), self.name, None, root_)
+            if not self.win and root_:
+                self.win = _glfw.create_window(int(w), int(h), self.name, None, None)
             if self.win:
                 GLEngine.wins += 1
         if not self.win:
@@ -32049,8 +32104,14 @@ class App:
             value = int(round(float(value)))
             DIM_CACHE[id(player)] = float(value)
         try:
-            with MPV_GRAB_LOCK:                          # never while the NDI sender is taking a picture from this mpv
+            if threading.current_thread() is threading.main_thread():
+                # (Tk thread: no wait for the screenshot lock - setting a property while another thread takes a picture is
+                #  safe in mpv; the lock is for terminate. With an NDI output on, every property set waited for its 70-150 ms
+                #  screenshots, up to 0.3 s each: the interface crawled)
                 setattr(player, name, value)
+            else:
+                with MPV_GRAB_LOCK:                      # never while the NDI sender is taking a picture from this mpv
+                    setattr(player, name, value)
         except SHUTDOWN:
             raise
         except Exception:
@@ -38015,9 +38076,11 @@ class App:
             for ms in (0, 60, 200):
                 self.root.after(ms, lambda p_=pos: self._ps_sash(p_))
 
-    def _ps_sash(self, pos):
-        try:
-            self.root.update_idletasks()
+    def _ps_sash(self, pos, tries=0):
+        try:                                              # (waits for the pane to have its size instead of forcing the layout)
+            if self.hpane.winfo_width() < 50 and tries < 30:
+                self.root.after(50, lambda: self._ps_sash(pos, tries + 1))
+                return
             self.hpane.sashpos(0, max(300, int(pos)))
         except tk.TclError:
             pass
@@ -38088,10 +38151,14 @@ class App:
                 hp.add(self.ps_main, weight=1)
         self._ps_right_tab(self.__dict__.get("_ps_rtab") or "presets")
         self._ps_fill_list()
-        self.root.update_idletasks()
-        self._ps_view_bar()
-        self._ps_draw_all()
-        self._ps_draw_src()
+
+        def draw():                                       # (drawn once Tk has laid the view out by itself: forcing the whole
+            if self.__dict__.get("view_mode") != "presets":   #  window's layout here took 1-3 s on a busy show)
+                return
+            self._ps_view_bar()
+            self._ps_draw_all()
+            self._ps_draw_src()
+        self.root.after(30, draw)
         if not self.__dict__.get("_ps_loop"):
             self._ps_loop = True
             self._ps_tick()
@@ -44419,6 +44486,17 @@ class App:
 
             def on_sel(_e=None):
                 add_btn.configure(state="normal" if (tv.selection() or editing) else "disabled")
+                sel = tv.selection()
+                o = own_cams.get(sel[0]) if sel else None
+                if o is not None and o in self.outs and getattr(o, "vmic", None) is None:
+                    # one of the app's own microphones, switched off (Windows lists it only while it is on): on now
+                    ok = self._vmic_start(o, silent=True)
+                    if getattr(o, "vmic_var", None) is not None:
+                        o.vmic_var.set(bool(ok))
+                    if ok:
+                        set_status(self.t("cap_vmic_starting", out=o.name))
+                        w.after(2500, changed)
+                        return
                 changed()
             tv.bind("<<TreeviewSelect>>", on_sel)
 
@@ -44437,6 +44515,12 @@ class App:
                 names = [n for n, k in devs if k == "audio"]
                 if init and init.get("device") and init["device"] not in names:
                     names.insert(0, init["device"])
+                if IS_WIN:                                  # the app's own microphones («MMP - Output 1 Audio»…): always offered
+                    for o in self.outs:
+                        mn = self._vmic_name(o)
+                        own_cams[mn] = o
+                        if mn not in names:
+                            names.append(mn)
                 for n in names:
                     tv.insert("", "end", iid=n, values=(n, "…", "…", "…"))
                 if init and init.get("device") in names:
@@ -54919,15 +55003,30 @@ class App:
         from PIL import Image, ImageDraw, ImageFont
 
         def font(sz, bold=True):
-            for nm in (("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf") if bold else ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")):
-                try:
-                    return ImageFont.truetype(nm, sz)
-                except OSError:
-                    continue
+            # (cached: a font name Pillow does not find at once is looked for by walking the whole system fonts folder -
+            #  on Windows a second or more, for every thumbnail drawn)
+            ck = (sz, bold)
+            f = _SYNTH_FONTS.get(ck)
+            if f is not None:
+                return f
+            path = _SYNTH_FONTS.get(("path", bold))
+            if path is None:
+                names = ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf") if bold else ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
+                dirs = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"), "/usr/share/fonts/truetype/dejavu",
+                        "/Library/Fonts", "/System/Library/Fonts/Supplemental"]
+                path = next((os.path.join(d, n) for n in names for d in dirs if os.path.isfile(os.path.join(d, n))), "")
+                _SYNTH_FONTS[("path", bold)] = path
             try:
-                return ImageFont.load_default(size=sz)
-            except TypeError:
-                return ImageFont.load_default()
+                f = ImageFont.truetype(path, sz) if path else None
+            except OSError:
+                f = None
+            if f is None:
+                try:
+                    f = ImageFont.load_default(size=sz)
+                except TypeError:
+                    f = ImageFont.load_default()
+            _SYNTH_FONTS[ck] = f
+            return f
         S = 2                                                   # drawn at twice the size, then reduced (smooth edges)
         W_, H_ = w * S, h * S
         if it.get("is_countdown"):
@@ -58097,7 +58196,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.244", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.245", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -63163,16 +63262,22 @@ class App:
                     r, pend = r + 1, False
                 col.grid(row=r, column=0, columnspan=2, sticky="nw", pady=(0, 6))
                 r += 1
-        self.root.after_idle(self._fit_out_area)
+        old = self.__dict__.get("_fit_after")                # (one check, after Tk has laid the outputs out by itself)
+        if old is not None:
+            try:
+                self.root.after_cancel(old)
+            except tk.TclError:
+                pass
+        self._fit_after = self.root.after(120, self._fit_out_area)
 
     def _fit_out_area(self):
         """The outputs area grows (once laid out) when an output does not fit in it - e.g. Windows text at 125 % / 150 %, or a
         width saved at another text size - leaving the list at least 420 px."""
         if self.__dict__.get("view_mode") == "presets":
             return                                        # (Presets view: the right pane is the user's - never moved by itself)
-        try:
-            self.root.update_idletasks()
-            W = self.hpane.winfo_width()
+        self._fit_after = None
+        try:                                              # (no update_idletasks(): forcing the whole window's layout here, at
+            W = self.hpane.winfo_width()                  #  every collapse / expand, froze the interface for up to a second)
             if W < 50:
                 return
             have = W - self.hpane.sashpos(0)
@@ -65407,6 +65512,13 @@ def zlib_crc(text):
 if __name__ == "__main__":
     _dup_start_guard()
     setup_diagnostics()
+    if IS_WIN:
+        try:
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                diag_log("running AS ADMINISTRATOR: Windows ignores per-user registrations then - the app's own cameras / "
+                         "microphones cannot be opened by programs started from it; start the app normally (not «as administrator»)")
+        except Exception:
+            pass
     root = tk.Tk()
     _o_popup = tk.Menu.tk_popup
 

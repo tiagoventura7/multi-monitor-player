@@ -59,7 +59,7 @@ Name: "{autoprograms}\Multi-Monitor Player"; Filename: "{app}\Multi-Monitor Play
 Name: "{autodesktop}\Multi-Monitor Player"; Filename: "{app}\Multi-Monitor Player.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Multi-Monitor Player.exe"; Description: "{cm:LaunchProgram,Multi-Monitor Player}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Multi-Monitor Player.exe"; Description: "{cm:LaunchProgram,Multi-Monitor Player}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]
 ; (files an in-app update added, and the update's leftovers; the user's data in other folders: see [Code], they are asked)

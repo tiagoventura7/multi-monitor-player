@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.245)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.246)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3460,7 +3460,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.245":
+            if fh.read().strip() == "v5.38.246":
                 return
     except OSError:
         pass
@@ -3469,7 +3469,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.245")
+                fh.write("v5.38.246")
         except OSError:
             pass
         try:
@@ -3617,7 +3617,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.245")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.246")}
     except OSError:
         skipped = set()
 
@@ -3661,7 +3661,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.245\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.246\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3744,7 +3744,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.245\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.246\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4127,7 +4127,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.245 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.246 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7947,7 +7947,9 @@ def cap_direct_load(cap):
     except ValueError:
         fw, fh = 1920, 1080
     lo = [f"rtbufsize={max(4, min(64, (fw * fh * 2 * 3) >> 20)) << 20}", "fflags=nobuffer"]
-    vf = cap.get("vfmt") or ""
+    if is_own_vcam(cap.get("device")):
+        cap = dict(cap, size="", fps="", vfmt="")    # (the app's own camera offers only its output's size / rate: asking
+    vf = cap.get("vfmt") or ""                       #  for another one - 30 fps by default - and mpv failed: black output)
     if vf:
         lo.append(("pixel_format=" if vf[0] == "p" else "vcodec=") + vf[2:])
     if cap.get("size"):
@@ -18313,8 +18315,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.245"
-APP_VERSION = "Beta V0.47"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.246"
+APP_VERSION = "Beta V0.48"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18322,7 +18324,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.245» / «...-build-v5.38.245-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.246» / «...-build-v5.38.246-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -43242,6 +43244,7 @@ class App:
                 listener = SpotifyWebSource(ff, cap, free_udp_ports(UDP_PORTS), notify,
                                             os.path.join(os.path.expanduser("~"), ".leitor_spotify_browser"))
             else:
+                self._own_vcam_ensure(it)                 # (one of the app's cameras: its output's camera on first)
                 share = self._cap_share(it)
                 if share and mf_available() and not (IS_WIN and is_own_vcam(cap.get("device"))):
                     vids = [n for n, k in (self.__dict__.get("_dshow_cache") or []) if k == "video"]
@@ -44364,6 +44367,8 @@ class App:
             def modes_for(_e=None):
                 name = dev.get()
                 o = own_cams.get(name)
+                if o is not None and fps_var.get().strip() != auto_txt:
+                    fps_var.set(auto_txt)                   # (the app's camera: its output's own rate - 30 was refused)
                 if o is not None and o in self.outs and getattr(o, "vcam", None) is None and not own_cams.get("_busy"):
                     # one of the app's cameras, switched off: switched on (Windows then lists it) and read again shortly
                     own_cams["_busy"] = True
@@ -47229,10 +47234,33 @@ class App:
             except Exception:
                 pass
 
+    def _own_vcam_ensure(self, item, again=None):
+        """An input reading one of the app's own cameras («MMP - Virtual Camera 2»…): that output's camera must be on - Windows
+        lists it only then («Could not find video device»). Switched on here; `again` runs when it is registered. -> True
+        when it had to be switched on (the caller waits for `again`)."""
+        cap = (item or {}).get("cap") or {}
+        dev = cap.get("device") or ""
+        if not IS_WIN or not is_own_vcam(dev):
+            return False
+        o = next((x for x in self.outs if self._vcam_name(x) == dev), None)
+        if o is None or getattr(o, "vcam", None) is not None:
+            return False
+        ok = self._vcam_start(o, silent=True)
+        if getattr(o, "vcam_var", None) is not None:
+            o.vcam_var.set(bool(ok))
+        if not ok:
+            return False
+        diag_log(f"«{dev}» is read by an input: {o.name}'s virtual camera switched on")
+        if again is not None:
+            self.root.after(2500, again)
+        return True
+
     def _cap_direct_open(self, out, item, only=None):
         """A raw video device: the output's player opens it straight from the hardware (no ffmpeg / encode / UDP). The monitor
         cannot open it as well (a capture device has one user): with the 2-deck engine it shows the output's own picture,
         otherwise a note."""
+        if self._own_vcam_ensure(item, lambda: self._cap_direct_open(out, item, only)):
+            return                                        # (its camera was off: switched on, opened again in a moment)
         url, opts = cap_direct_load(item["cap"])
         if out.m and only in (None, "m") and self.__dict__.get("_ip_cap_raw") == item["id"] and self.ip:
             self._ip_cap_raw = None                       # (the preview had the device: it lets go first, the output takes it)
@@ -58196,7 +58224,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.245", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.246", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

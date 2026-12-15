@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.231)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.232)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.231":
+            if fh.read().strip() == "v5.38.232":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.231")
+                fh.write("v5.38.232")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.231")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.232")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.231\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.232\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.231\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.232\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.231 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.232 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18190,8 +18190,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.231"
-APP_VERSION = "Beta V0.33"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.232"
+APP_VERSION = "Beta V0.34"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18199,7 +18199,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.231» / «...-build-v5.38.231-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.232» / «...-build-v5.38.232-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -30688,7 +30688,7 @@ class App:
                         raise RuntimeError(err)
             elif a == "rec_stop":
                 if getattr(o, "_rec", None) is not None:
-                    self._rec_stop(o)
+                    self._rec_stop(o, ask=False)
             elif a == "stream_start":
                 tabs = o.rtmp_cfgs
                 for k in range(RTMP_TABS):
@@ -57355,7 +57355,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.231", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.232", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -57495,6 +57495,8 @@ class App:
             return False, f"unknown action (use: {', '.join(SC_ACTIONS)})"
         if cmd == "pip" and num("pip") not in (1, 2, 3, 4):
             return False, "pip must be 1, 2, 3 or 4"
+
+        api_errs = []
 
         def part():
             """«participant»: number (join order, see /api/state vc.participants), id or name."""
@@ -57728,23 +57730,35 @@ class App:
                 on = getattr(o, "_rec", None) is not None
                 if state(on) != on:
                     if on:
-                        self._rec_stop(o)
+                        self._rec_stop(o, ask=False)
                     else:
                         err = self._rec_start(o, rec_settings_clean(self.cfg.get("rec")))
                         if err:
                             diag_log(f"control API: record {o.name} failed ({err})")
+                            api_errs.append(str(err))
+        api_done = threading.Event()
+
         def run_and_report():
             # /api/state was rebuilt only every 8th tick (~240 ms): Companion's buttons showed a command's result up to a quarter
             # of a second late. Now at once after the command, and again a moment later (an item that takes a while to open)
             try:
                 run()
+            except Exception as e:
+                api_errs.append(f"{type(e).__name__}: {e}")
+                raise
             finally:
+                api_done.set()
                 self._api_snapshot()
                 try:
                     self.root.after(150, self._api_snapshot)
                 except tk.TclError:
                     pass
         self._uiq.put(run_and_report)
+        # the answer waits for the command (at most 2.5 s): a command that fails («record» with no fixed format…) answers
+        # {"ok": false, "error": …} instead of an «ok» that did nothing
+        api_done.wait(2.5)
+        if api_errs:
+            return False, api_errs[0]
         return True, ""
 
     def _select_index(self, k):
@@ -58046,10 +58060,12 @@ class App:
             return True
         if not messagebox.askyesno(self.t("btn_rec"), self.t("rec_ask_stop", name=out.name), parent=self.root):
             return False
-        self._rec_stop(out)
+        self._rec_stop(out, ask=False)
         return True
 
-    def _rec_stop(self, out):
+    def _rec_stop(self, out, ask=True):
+        """ask=False (Companion / API, triggers, a stop the user already confirmed): no «Open the folder?» box on the
+        operator's screen - the status bar says where it went (a modal box in the middle of a show blocked the operator)."""
         r, out._rec = getattr(out, "_rec", None), None
         try:
             out.rec_var.set(False)
@@ -58076,14 +58092,21 @@ class App:
                 pass
             if res.get("path"):
                 self.status_t("rec_saved", name=os.path.basename(res["path"]))
-                if messagebox.askyesno(self.t("btn_rec"), self.t("rec_saved_open", path=res["path"]), parent=self.root):
+                if ask and messagebox.askyesno(self.t("btn_rec"), self.t("rec_saved_open", path=res["path"]), parent=self.root):
                     try:
                         if sys.platform == "win32":
                             subprocess.Popen(["explorer", "/select,", os.path.normpath(res["path"])])
+                        elif sys.platform == "darwin":                  # (on the Mac / Linux «Yes» did nothing)
+                            subprocess.Popen(["open", "-R", res["path"]])
+                        else:
+                            subprocess.Popen(["xdg-open", os.path.dirname(res["path"]) or "."])
                     except Exception:
                         pass
-            else:
+            elif ask:
                 messagebox.showerror(self.t("btn_rec"), self.t("rec_failed", err=r.err or "?"), parent=self.root)
+            else:
+                diag_log(f"record {out.name}: failed ({r.err or '?'})")
+                self.status_t("rec_failed", err=r.err or "?")
         th = threading.Thread(target=work, daemon=True)
         th.start()
         wait(th)
@@ -58180,10 +58203,14 @@ class App:
             # a PROPERTY (m["…"] would read the option "options/af-metadata/vu", which does not exist)
             md = m._get_property("af-metadata/vu") or {}
         except Exception as exc:
-            if not getattr(out, "_vu_err", None):
+            # a moment while a file opens / decks switch the property does not exist yet (mpv error -11): only a meter that
+            # keeps failing (~3 s of tries in a row) is worth a log line
+            out._vu_fails = getattr(out, "_vu_fails", 0) + 1
+            if out._vu_fails >= 100 and not getattr(out, "_vu_err", None):
                 out._vu_err = str(exc)[:120]
                 diag_log(f"{out.name}: VU meter reading failed ({out._vu_err})")
             return 0.0, 0.0
+        out._vu_fails = 0
         if not isinstance(md, dict):
             return 0.0, 0.0
         if md and not getattr(out, "_vu_ok", False):
@@ -63323,9 +63350,36 @@ class App:
         theme = THEMES[self.theme_name]
         w = tk.Toplevel(self.root)
         w.title(self.t("btn_about"))
-        w.geometry("760x600")
+        w.geometry("780x640")
+        w.minsize(560, 360)
         w.transient(self.root)
-        head = ttk.Frame(w, padding=(14, 12, 14, 4))
+        # everything in a vertically scrolling area: at 760 x 600 the lower part (help, history, «OK») was cut off and out of reach
+        ttk.Button(w, text="OK", command=w.destroy).pack(side="bottom", pady=8)
+        sc_wrap = ttk.Frame(w)
+        sc_wrap.pack(side="top", fill="both", expand=True)
+        sc_cv = tk.Canvas(sc_wrap, highlightthickness=0, bd=0, bg=theme["BG"])
+        sc_sb = ttk.Scrollbar(sc_wrap, orient="vertical", command=sc_cv.yview)
+        sc_cv.configure(yscrollcommand=sc_sb.set)
+        sc_sb.pack(side="right", fill="y")
+        sc_cv.pack(side="left", fill="both", expand=True)
+        body = ttk.Frame(sc_cv)
+        body_id = sc_cv.create_window(0, 0, window=body, anchor="nw")
+        body.bind("<Configure>", lambda _e: sc_cv.configure(scrollregion=sc_cv.bbox("all")))
+        sc_cv.bind("<Configure>", lambda e: sc_cv.itemconfigure(body_id, width=e.width))
+
+        def sc_wheel(e):
+            try:
+                if str(e.widget.winfo_class()) in ("Text", "Treeview", "Listbox"):
+                    return                                   # (those scroll themselves)
+                if not str(e.widget).startswith(str(w)):
+                    return
+                d = getattr(e, "delta", 0) or (120 if getattr(e, "num", 0) == 4 else -120 if getattr(e, "num", 0) == 5 else 0)
+                sc_cv.yview_scroll(int(-d / 120) if abs(d) >= 120 else (-1 if d > 0 else 1), "units")
+            except tk.TclError:
+                pass
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            w.bind(seq, sc_wheel, add="+")                  # (the toplevel is in every child's bindtags: the whole window)
+        head = ttk.Frame(body, padding=(14, 12, 14, 4))
         head.pack(fill="x")
         ttk.Label(head, text=self.t("app_title"), font=(UI_FONT, 14, "bold")).pack(anchor="w")
         ttk.Label(head, text=self.t("credit"), font=(UI_FONT, 10, "bold")).pack(anchor="w", pady=(6, 0))
@@ -63340,7 +63394,7 @@ class App:
             mpv_v = "?"
         ttk.Label(head, text=f"{'Versão' if self.lang == 'pt' else 'Version'}: {APP_VERSION}  •  Build: {APP_BUILD}  ({built})  •  Python {sys.version.split()[0]}  •  libmpv API {mpv_v}  •  {platform.platform(terse=True)}",
                   style="Hint.TLabel").pack(anchor="w", pady=(2, 0))
-        updf = ttk.Frame(w, padding=(14, 6, 14, 0))                # «Update app»: the newest release on GitHub
+        updf = ttk.Frame(body, padding=(14, 6, 14, 0))                # «Update app»: the newest release on GitHub
         updf.pack(fill="x")
         upd_lbl = ttk.Label(updf, text="", wraplength=430, justify="left")
         upd_lbl.pack(side="left", fill="x", expand=True)
@@ -63356,7 +63410,7 @@ class App:
             save_config(self.cfg)
             upd_msg(self.t("upd_checking"))
             self._upd_check(lambda ok: upd_show())
-        updf2 = ttk.Frame(w, padding=(14, 2, 14, 0))
+        updf2 = ttk.Frame(body, padding=(14, 2, 14, 0))
         updf2.pack(fill="x")
         v_auto = tk.BooleanVar(master=w, value=self.cfg.get("upd_auto", True) is not False)
 
@@ -63397,8 +63451,8 @@ class App:
         upd_show()
         if not self._upd_state.get("checked") or time.time() - self._upd_state["checked"] > 300:
             self._upd_check(lambda ok: upd_show())
-        ttk.Separator(w, orient="horizontal").pack(fill="x", padx=14, pady=(8, 0))
-        hwf = ttk.Frame(w, padding=(14, 6, 14, 6))               # this computer: the start-up hardware check
+        ttk.Separator(body, orient="horizontal").pack(fill="x", padx=14, pady=(8, 0))
+        hwf = ttk.Frame(body, padding=(14, 6, 14, 6))               # this computer: the start-up hardware check
         hwf.pack(fill="x")
         hwh = ttk.Frame(hwf)
         hwh.pack(fill="x")
@@ -63444,7 +63498,7 @@ class App:
         ttk.Checkbutton(hwh, text=T("Mostrar ao abrir a app", "Show when the app opens"), variable=v_spl, command=spl_set,
                         takefocus=False).pack(side="right", padx=(0, 12))
         fill()
-        depf = ttk.Frame(w, padding=(14, 2, 14, 4))              # what is missing + «Install»
+        depf = ttk.Frame(body, padding=(14, 2, 14, 4))              # what is missing + «Install»
         depf.pack(fill="x")
         dst = {"busy": False}
 
@@ -63504,8 +63558,8 @@ class App:
                 self._uiq.put(done)
             threading.Thread(target=work, daemon=True, name="deps-install").start()
         deps_fill()
-        ttk.Separator(w, orient="horizontal").pack(fill="x", padx=14, pady=(4, 0))
-        nb = ttk.Notebook(w)
+        ttk.Separator(body, orient="horizontal").pack(fill="x", padx=14, pady=(4, 0))
+        nb = ttk.Notebook(body)
         nb.pack(fill="both", expand=True, padx=6, pady=(4, 0))
         hf = ttk.Frame(nb)
         nb.add(hf, text=self.t("ur_help"))
@@ -63554,7 +63608,6 @@ class App:
         ub = ttk.Button(hb, text=self.t("ur_undo") + "  (Ctrl+Z)", takefocus=False, command=self.undo)
         ub.pack(side="right", padx=(4, 0))
         hist_fill()
-        ttk.Button(w, text="OK", command=w.destroy).pack(pady=8)
 
     def _bind_keys(self):
         """One key handler for the whole app: the key combination is looked up in the shortcuts the user set (window «Shortcuts»).

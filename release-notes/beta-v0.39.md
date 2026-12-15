@@ -13,7 +13,7 @@
   - Por output: ▶ e ⏸ separados, 🔁 Loop, Câmara virtual, imagem do output ao vivo (👁), barra de tempo clicável (seek), VU e os PiPs no ar (clique para parar). Cada cartão tem a cor do output.
   - Na lista: botão ▶ em cada item e, nas contagens, ⏯ e ⟲.
   - Quando um comando falha, a página mostra o motivo.
-- **Módulo do Companion 2.0.0** (pasta `companion-module` do repositório; o `.tgz` está nesta release):
+- **Módulo do Companion 2.0.0** (código na pasta `companion-module` do repositório; para gerar o `.tgz`: `npm install` e `npm run package` nessa pasta):
   - Ações novas: Play, Play all, Stop all, Seek (tempo / ± segundos / %), Loop, Contagem (iniciar, pausar, repor, reiniciar, definir, somar tempo, para cima / para baixo) e Câmara virtual.
   - Feedbacks novos: Loop, câmara, cor do output, contagem a correr / chegou a zero.
   - Variáveis novas: `outN_loop`, `outN_vcam`, `outN_ndi`, `outN_pct`, `outN_kind`, `countdown`, `countdown_state`, `itemK_cd` e `release`.
@@ -35,7 +35,7 @@
   - Per output: separate ▶ and ⏸, 🔁 Loop, virtual camera, live picture of the output (👁), clickable time bar (seek), VU and the PiPs on air (click to stop). Each card has the output's colour.
   - In the list: a ▶ button on each item and, on countdowns, ⏯ and ⟲.
   - When a command fails, the page shows why.
-- **Companion module 2.0.0** (the repository's `companion-module` folder; the `.tgz` is in this release):
+- **Companion module 2.0.0** (code in the repository's `companion-module` folder; to build the `.tgz`: `npm install` and `npm run package` in that folder):
   - New actions: Play, Play all, Stop all, Seek (time / ± seconds / %), Loop, Countdown (start, pause, reset, restart, set, add time, up / down) and virtual camera.
   - New feedbacks: Loop, camera, output colour, countdown running / reached zero.
   - New variables: `outN_loop`, `outN_vcam`, `outN_ndi`, `outN_pct`, `outN_kind`, `countdown`, `countdown_state`, `itemK_cd` and `release`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.235)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.236)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.235":
+            if fh.read().strip() == "v5.38.236":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.235")
+                fh.write("v5.38.236")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.235")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.236")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.235\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.236\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.235\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.236\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.235 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.236 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -6701,6 +6701,8 @@ class NdiSender:
         fr = comp.tap_frames.get(self._tap_key())
         if fr is None or fr[3] == self._tap_seq:
             return True
+        if self._tap_seq >= 0 and fr[3] > self._tap_seq + 1:
+            self.stats["dropped"] += fr[3] - self._tap_seq - 1             # pictures read back but replaced before this poll
         self._tap_seq = fr[3]
         fw, fh, raw = fr[0], fr[1], fr[2]
         try:
@@ -6953,7 +6955,10 @@ class NdiSender:
             with MPV_GRAB_LOCK:
                 self._observe()
             period = 1.0 / self._fps()
-            self._wake.wait(timeout=max(0.01, period / 2))         # polled twice per frame period
+            # polled twice per frame period; 4 times with the compositor: under load (4 outputs, recording, cameras…) a late poll
+            # found the NEXT picture already there and the one before was never sent (260-290 new pictures a second x 10
+            # instead of 300, shown as «repeated»)
+            self._wake.wait(timeout=max(0.005, period / (4 if self.mode == "compositor" else 2)))
             self._wake.clear()
             if self._stop.is_set():
                 if self._tap_comp is not None:
@@ -7063,10 +7068,15 @@ class NdiSender:
                 if now - last_log >= 10:
                     st, self.stats = self.stats, dict(grabs=0, grab_ms=0.0, grab_max=0.0, dropped=0, sent_new=0, repeats=0)
                     last_log = now
-                    if not self.sending:
+                    if self.sending:
+                        self._black_told = False
+                    elif not getattr(self, "_black_told", False):            # (once when it starts, not every 10 s)
+                        self._black_told = True
                         diag_log(f"ndi {self.name}: sending BLACK (nothing playing on the output, or no picture from mpv) | mode {self.mode} | "
                                  f"grabs {st['grabs']} new {st['sent_new']} | error: {self.error or '-'}")
-                    if (st["grabs"] or st["sent_new"]) and self.sending:
+                    quiet = not st["dropped"] and st["repeats"] <= 3            # a clean 10 s: logged once a minute
+                    self._clean_n = (getattr(self, "_clean_n", 0) + 1) if quiet else 0
+                    if (st["grabs"] or st["sent_new"]) and self.sending and (not quiet or self._clean_n % 6 == 1):
                         g = (f"grabs {st['grabs']} avg {st['grab_ms'] / st['grabs']:.1f} ms max {st['grab_max']:.0f} ms | "
                              if st["grabs"] else "")
                         diag_log(f"ndi {self.name}: {self.mode} {fps:g} fps | {g}new {st['sent_new']} repeated {st['repeats']} "
@@ -18191,8 +18201,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.235"
-APP_VERSION = "Beta V0.37"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.236"
+APP_VERSION = "Beta V0.38"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18200,7 +18210,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.235» / «...-build-v5.38.235-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.236» / «...-build-v5.38.236-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -20179,6 +20189,12 @@ STR["pt"].update({
     "st_installing_x": "A instalar {name}…", "nx_ytnext": "Sugestão do YouTube",
     "st_yt_sugg": "A seguir: sugestão do YouTube para «{name}» adicionada à lista", "st_yt_sugg_none": "YouTube: nenhuma sugestão encontrada", "xf_pv_none": "(sem imagem do output: liga-o e reproduz um item)",
 })
+STR["en"].update({"close_save_title": "Save show", "show_untitled": "untitled",
+                  "close_save_q": "The show «{name}» has changes that were not saved.\n\nSave them before closing?\n\nYes: save · No: close without saving · Cancel: keep the app open"})
+STR["pt"].update({"close_save_title": "Guardar espetáculo", "show_untitled": "sem nome",
+                  "close_save_q": "O espetáculo «{name}» tem alterações que não foram guardadas.\n\nGuardar antes de fechar?\n\nSim: guardar · Não: fechar sem guardar · Cancelar: a app fica aberta"})
+STR["en"].update({"vcam_wait": "Virtual camera of {name}: it starts as soon as the output plays something"})
+STR["pt"].update({"vcam_wait": "Câmara virtual de {name}: começa assim que o output reproduzir alguma coisa"})
 STR["en"].update({"tip_mv_lists": "Drag an output or item onto the grid on the right (or double-click it) to add its tile"})
 STR["pt"].update({"tip_mv_lists": "Arrasta um output ou item para a grelha à direita (ou faz duplo clique) para acrescentar o seu mosaico"})
 STR["en"].update({
@@ -26213,14 +26229,21 @@ class VirtualCamSender:
             if comp is not None:
                 self._run_comp(pvc, comp)
                 return
+            # the camera waits for the output's picture as long as its checkbox is on (it gave up after 60 s and switched itself
+            # off: turned on before the show started, it was off when the output began to play); the 2-deck compositor is taken
+            # as soon as the output starts
             first = None
-            t_end = time.monotonic() + 60
-            while first is None and not self.stop_ev.is_set() and time.monotonic() < t_end:
+            self.state = "waiting"
+            while first is None and not self.stop_ev.is_set():
+                comp = self.comp_fn() if self.comp_fn else None
+                if comp is not None:
+                    self._run_comp(pvc, comp)
+                    return
                 first = self._grab()
                 if first is None:
                     self.stop_ev.wait(0.3)
             if first is None:
-                raise RuntimeError("the output has no picture (turn the output on and play something, then switch the camera on)")
+                return
             cs = self.size_fn() if self.size_fn else None              # the output's resolution (Original: the picture's own size)
             tw, th = vcam_canvas(*(cs if cs else (first.shape[1], first.shape[0])))
             fps = min(120.0, max(5.0, float(self.fps_fn() or 30.0)))
@@ -28348,7 +28371,7 @@ class App:
         self._ur_hooks()
         self._update_title()
         self._win_restore()
-        root.protocol("WM_DELETE_WINDOW", self.quit)
+        root.protocol("WM_DELETE_WINDOW", self._close_request)
         if IS_WIN:
             root.bind("<Unmap>", self._on_root_unmap, add="+")      # minimising the app must not minimise the output screens
         root.after(100, self._show_welcome)
@@ -49119,6 +49142,9 @@ class App:
             diag_log(f"virtual camera {out.name}: {v.error}")
             self.status_t("vcam_err", THEMES[self.theme_name]["RED"], name=out.name, err=v.error)
             return
+        if v.state == "waiting" and not getattr(v, "_told_wait", False):
+            v._told_wait = True                                          # (on, but nothing to show yet: it starts by itself)
+            self.status_t("vcam_wait", name=out.name)
         if v.state == "live" and not getattr(v, "_told", False):
             v._told = True
             self._vcam_label(out, v.device or v.want)                   # the camera that was really opened
@@ -55422,7 +55448,7 @@ class App:
         finally:
             menu.grab_release()
 
-    def save_playlist(self, as_new=False):
+    def save_playlist(self, as_new=False, quiet=False):
         path = self.playlist_path
         theme = THEMES[self.theme_name]
         if as_new or not path or os.path.splitext(path)[1].lower() != PL_EXT:
@@ -55449,8 +55475,56 @@ class App:
         self.cfg["last_playlist"] = path
         save_config(self.cfg)
         self.status_t("st_pl_saved", name=os.path.basename(path))
+        self._show_mark_saved()
+        if quiet:
+            return
         messagebox.showinfo(re.sub(r"^\S\s+", "", self.t("pl_save")), self.t("pl_saved_ok", name=os.path.splitext(os.path.basename(path))[0], path=path),
                             parent=self.root)
+
+    # ---- unsaved changes: closing the window asks first (it closed at once: a show prepared and not saved was lost)
+    def _show_sig(self):
+        """What the show would save, without what only looks or what the app works out by itself (column widths, durations,
+        YouTube heights, collapsed groups): equal = nothing to save."""
+        try:
+            data = self._playlist_data(self.playlist_path or os.path.join(self._app_dir(), "show" + PL_EXT))
+            data.pop("columns", None)
+            data.pop("col_widths", None)
+            for it in data.get("items") or []:
+                for k in ("duration", "ytdl_heights", "collapsed", "rel"):
+                    it.pop(k, None)
+            return json.dumps(data, sort_keys=True, default=str)
+        except Exception as exc:
+            diag_log(f"show signature: {exc}")
+            return None
+
+    def _show_mark_saved(self):
+        self._saved_sig = self._show_sig()
+
+    def _show_unsaved(self):
+        base = self.__dict__.get("_saved_sig")
+        if base is None and not self.items and not self.outs:
+            return False                                        # (an empty new show: nothing to lose)
+        cur = self._show_sig()
+        return cur is not None and cur != base
+
+    def _close_request(self):
+        """The window's ✕: asks to save a show with changes (Save / Don't save / Cancel), then closes."""
+        if self._closing:
+            return
+        try:
+            unsaved = self._show_unsaved()
+        except Exception:
+            unsaved = False
+        if unsaved:
+            name = os.path.splitext(os.path.basename(self.playlist_path))[0] if self.playlist_path else self.t("show_untitled")
+            ans = messagebox.askyesnocancel(self.t("close_save_title"), self.t("close_save_q", name=name), parent=self.root)
+            if ans is None:
+                return
+            if ans:
+                self.save_playlist(quiet=True)
+                if self._show_unsaved():                         # (the «Save as» window was cancelled: the app stays open)
+                    return
+        self.quit()
 
     def export_show_media(self):
         """«Export Preset and Media»: the show and every local file it uses (videos, pictures, sounds of slideshows, countdowns …)
@@ -55872,6 +55946,8 @@ class App:
         self._update_title()
         self.cfg["last_playlist"] = path
         save_config(self.cfg)
+        self._show_mark_saved()
+        self.root.after(1500, self._show_mark_saved)            # (outputs / views finish building a moment later)
         name = os.path.basename(path)
         if missing:
             self.status_t("st_pl_missing", theme["RED"], name=name, n=len(new), m=missing)
@@ -57419,7 +57495,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.235", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.236", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -64721,7 +64797,7 @@ if __name__ == "__main__":
         # without this, Cmd+Q / Quit (Dock, app menu) ended Tk directly: nothing saved, recordings and helper processes left
         # behind, and the next start said «the previous run did NOT end cleanly»
         try:
-            root.createcommand("tk::mac::Quit", _app.quit)
+            root.createcommand("tk::mac::Quit", _app._close_request)     # (Cmd+Q asks about unsaved changes too)
         except Exception as _exc:
             diag_log(f"macOS Quit: {_exc}")
     if _splash is not None:

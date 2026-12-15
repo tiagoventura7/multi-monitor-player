@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.238)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.239)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -537,11 +537,47 @@ SYM_FONT = "Segoe UI Symbol" if IS_WIN else UI_FONT                          # �
 MONO_FONT = "Consolas" if IS_WIN else ("Menlo" if IS_MAC else "DejaVu Sans Mono")
 
 
+_APP_DATA_DIR = []
+
+
+def _dir_writable(d):
+    """A real write test: on Windows os.access() says yes for C:\\Program Files (it only reads the read-only attribute)."""
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".mmp_w_", dir=d)
+        os.close(fd)
+        os.remove(tmp)
+        return True
+    except OSError:
+        return False
+
+
 def app_data_dir():
-    """Where the app keeps its logs, cache, browser profiles and tools: next to the script (as always on Windows), or — inside a
-    macOS .app / a read-only folder — ~/Library/Application Support/Multi-Monitor Player (macOS), ~/.local/share/multi-monitor-player (Linux)."""
+    """Where the app keeps its logs, cache, browser profiles, camera filter and tools: next to the program for the PORTABLE
+    copy; for the INSTALLED copy (Windows installer: unins000.exe beside it) or a read-only folder (Program Files without
+    administrator rights - logs, thumbnails, the virtual camera and the video-call failed there) %LOCALAPPDATA%\\Multi-Monitor
+    Player (Windows), ~/Library/Application Support/Multi-Monitor Player (macOS), ~/.local/share/multi-monitor-player (Linux)."""
+    if _APP_DATA_DIR:
+        return _APP_DATA_DIR[0]
+    d = _app_data_dir_pick()
+    _APP_DATA_DIR.append(d)
+    return d
+
+
+def _app_data_dir_pick():
     here = os.path.dirname(os.path.abspath(sys.argv[0] if FROZEN else __file__))
-    if IS_WIN or (os.access(here, os.W_OK) and ".app/Contents" not in here):
+    if IS_WIN:
+        installed = FROZEN and any(n.lower().startswith("unins") and n.lower().endswith(".exe") for n in os.listdir(here)) \
+            if os.path.isdir(here) else False
+        if not installed and _dir_writable(here):
+            return here                                 # portable: everything beside the program, as always
+        d = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local"),
+                         "Multi-Monitor Player")
+        try:
+            os.makedirs(d, exist_ok=True)
+            return d
+        except OSError:
+            return here
+    if os.access(here, os.W_OK) and ".app/Contents" not in here:
         return here
     if IS_MAC:
         d = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Multi-Monitor Player")
@@ -3404,7 +3440,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.238":
+            if fh.read().strip() == "v5.38.239":
                 return
     except OSError:
         pass
@@ -3413,7 +3449,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.238")
+                fh.write("v5.38.239")
         except OSError:
             pass
         try:
@@ -3561,7 +3597,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.238")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.239")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3641,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.238\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.239\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3724,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.238\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.239\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -3738,6 +3774,15 @@ if "--prepare-libmpv" in sys.argv:                  # python player.py --prepare
     except Exception as _exc:
         print(f"!! {_exc}")
         sys.exit(1)
+    sys.exit(0)
+
+if len(sys.argv) > 1 and sys.argv[1] == "--mmp-uninstall-cleanup":   # (Windows uninstaller) remove this user's cameras / mics
+    for _aud in (False, True):
+        for _cl, _nm in _mmpvcam_user_cameras(audio=_aud):
+            try:
+                _mmpvcam_regsvr(_cl, _nm, install=False, audio=_aud)
+            except Exception:
+                pass
     sys.exit(0)
 
 if "--setup" in sys.argv:                           # python player.py --setup: install every missing library / tool without asking, then exit
@@ -4049,7 +4094,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.238 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.239 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18201,8 +18246,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.238"
-APP_VERSION = "Beta V0.40"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.239"
+APP_VERSION = "Beta V0.41"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18210,7 +18255,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.238» / «...-build-v5.38.238-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.239» / «...-build-v5.38.239-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -18518,7 +18563,7 @@ STR = {
         "sp_err": "Não foi possível ler este link: {err}", "sp_import": "Importar", "sp_video": "Importar com vídeo (videoclip) em vez de só áudio",
         "st_sp_searching": "Spotify: a procurar no YouTube… {k}/{n}", "st_sp_done": "Spotify: {n} música(s) importada(s) de «{title}»",
         "st_sp_done_missing": "Spotify: {n} importada(s), {m} sem correspondência no YouTube (ver player.log)",
-        "btn_rec": "⏺ Gravar", "rec_title": "Gravar", "rec_from_out": "Resolução e fps (do output):", "rec_amode": "Som da gravação:", "rec_post": "Post-effects (como se ouve no output)", "rec_pre": "Pre-effects (som original do conteúdo)", "rec_ask_stop": "O output «{name}» está a gravar.\n\nParar e guardar a gravação?", "rec_fmt": "Formato:", "rec_res": "Resolução:", "rec_fps": "Frames por segundo:", "rec_vbr": "Taxa de bits vídeo:", "rec_abr": "Taxa de bits áudio:", "rec_dir": "Pasta:", "rec_start": "Iniciar gravação", "yt_q_more": "a procurar mais qualidades / codecs…", "st_yt_more_q": "YouTube: mais {n} qualidade(s) / codec(s) no menu Qualidade", "rec_enc": "Codificação de vídeo:", "rec_enc_auto": "Automático ({enc})", "rec_enc_cpu": "Processador (libx264 / libx265)", "rec_enc_cpu_short": "processador", "rec_preset": "Predefinição:", "rec_pr_quality": "Qualidade", "rec_pr_balanced": "Equilibrado", "rec_pr_speed": "Rapidez (menos carga)", "rec_enc_fail": "O codificador {enc} não funciona neste computador:\n\n{err}\n\nEscolhe outro (ou Automático).", "rec_hint": "Grava em tempo real tudo o que este output mostra e toca (com o volume, mute e efeitos), sem interrupções: em pausa grava a imagem parada e silêncio, até carregar em REC para parar.", "rec_hint_pcm": "ProRes / WAV: áudio PCM 24-bit (sem perdas).", "rec_saving": "A guardar…", "rec_saved": "Gravação guardada: {name}", "rec_saved_open": "Gravação guardada em:\n{path}\n\nAbrir a pasta?", "rec_failed": "A gravação falhou:\n{err}", "rec_no_ffmpeg": "A gravação precisa do ffmpeg.", "ctx_yt_hw": "Aceleração por hardware", "st_hw_on": "Aceleração por hardware ligada ({n} vídeo(s) do PC)", "st_hw_off": "Aceleração por hardware desligada ({n} vídeo(s) do PC)", "st_yt_hw_on": "Aceleração por hardware ligada ({n} item(s) do YouTube)", "st_yt_hw_off": "Aceleração por hardware desligada ({n} item(s) do YouTube)", "cap_audio_in": "Entrada de áudio:", "cap_audio_none": "(sem áudio)", "api_tip_off": "Controlo pelo Companion", "api_tip_disabled": "API de controlo desligada (api_on = false)", "api_tip_fail": "A API de controlo não arrancou: a porta {port} está ocupada (outra instância do player?)", "api_tip_on": "Companion ligado (porta {port}):", "api_tip_last": "Último comando: {cmd} (há {ago} s)", "api_tip_key": "Pedidos com a chave errada de: {who}", "api_tip_wait": "À espera do Companion (porta {port}) — clica para ver o endereço", "api_info": "Para ligar o Companion a este player:\n\nIP: {ips}  (ou 127.0.0.1 no mesmo PC)\nPorta: {port}\nRede: {lan}\nChave: {akey}\n\nLigados agora:\n{clients}", "api_lan_yes": "aceita ligações da rede", "api_lan_no": "só este computador", "api_key_yes": "sim (api_key)", "api_key_no": "não", "api_bad_key": "chave errada", "api_none": "(ninguém)", "st_ytdlp_updating": "A atualizar o yt-dlp (YouTube)…", "st_ytdlp_ok": "yt-dlp atualizado: o YouTube volta a tocar a partir do próximo item", "st_ytdlp_fail": "Não foi possível atualizar o yt-dlp (ver player.log)", "yt_dl_progress": "A descarregar… {pct}%", "deno_ask": "O YouTube passou a exigir um motor JavaScript (Deno) para o yt-dlp. Sem ele, os vídeos são recusados (erro 403).\n\nDescarregar o Deno agora (cerca de 40 MB, para a pasta tools da app)?", "st_deno_dl": "A descarregar o Deno (YouTube)…", "st_deno_ok": "Deno instalado: o YouTube volta a funcionar a partir do próximo item", "st_deno_fail": "Não foi possível descarregar o Deno (ver player.log)", "st_ffmpeg_dl": "Inputs em direto (live do YouTube, RTMP, capturas) precisam do ffmpeg: a descarregar… {msg}", "st_ffmpeg_ok": "ffmpeg instalado: a iniciar o input", "st_ffmpeg_fail": "Sem ffmpeg ({err}). Lives do YouTube: carrega outra vez em Play (abrem diretamente no mpv)", "btn_audio_routing": "Opções de Áudio", "ar_tab_hw": "Equipamento", "ar_tab_fx": "Efeitos", "fx_items": "Volume dos itens", "fx_agc_master": "Automatic Gain Control geral (todos os outputs)", "fx_hint": "Duplo clique numa barra repõe 0 dB · as alterações aplicam-se logo e ficam guardadas no show", "fx_eq": "Equalizador (12 bandas)", "fx_target": "Aplicar a:", "fx_master": "Geral (todos os outputs)", "fx_flat": "Repor (0 dB)", "fx_no_items": "Não há itens na lista", "ar_output": "Saída:", "ar_no_outputs": "Não há outputs: adiciona um output primeiro",
+        "btn_rec": "⏺ Gravar", "rec_title": "Gravar", "rec_from_out": "Resolução e fps (do output):", "rec_amode": "Som da gravação:", "rec_post": "Post-effects (como se ouve no output)", "rec_pre": "Pre-effects (som original do conteúdo)", "rec_ask_stop": "O output «{name}» está a gravar.\n\nParar e guardar a gravação?", "rec_fmt": "Formato:", "rec_res": "Resolução:", "rec_fps": "Frames por segundo:", "rec_vbr": "Taxa de bits vídeo:", "rec_abr": "Taxa de bits áudio:", "rec_dir": "Pasta:", "rec_start": "Iniciar gravação", "yt_q_more": "a procurar mais qualidades / codecs…", "st_yt_more_q": "YouTube: mais {n} qualidade(s) / codec(s) no menu Qualidade", "rec_enc": "Codificação de vídeo:", "rec_enc_auto": "Automático ({enc})", "rec_enc_cpu": "Processador (libx264 / libx265)", "rec_enc_cpu_short": "processador", "rec_preset": "Preset:", "rec_pr_quality": "Qualidade", "rec_pr_balanced": "Equilibrado", "rec_pr_speed": "Rapidez (menos carga)", "rec_enc_fail": "O codificador {enc} não funciona neste computador:\n\n{err}\n\nEscolhe outro (ou Automático).", "rec_hint": "Grava em tempo real tudo o que este output mostra e toca (com o volume, mute e efeitos), sem interrupções: em pausa grava a imagem parada e silêncio, até carregar em REC para parar.", "rec_hint_pcm": "ProRes / WAV: áudio PCM 24-bit (sem perdas).", "rec_saving": "A guardar…", "rec_saved": "Gravação guardada: {name}", "rec_saved_open": "Gravação guardada em:\n{path}\n\nAbrir a pasta?", "rec_failed": "A gravação falhou:\n{err}", "rec_no_ffmpeg": "A gravação precisa do ffmpeg.", "ctx_yt_hw": "Aceleração por hardware", "st_hw_on": "Aceleração por hardware ligada ({n} vídeo(s) do PC)", "st_hw_off": "Aceleração por hardware desligada ({n} vídeo(s) do PC)", "st_yt_hw_on": "Aceleração por hardware ligada ({n} item(s) do YouTube)", "st_yt_hw_off": "Aceleração por hardware desligada ({n} item(s) do YouTube)", "cap_audio_in": "Entrada de áudio:", "cap_audio_none": "(sem áudio)", "api_tip_off": "Controlo pelo Companion", "api_tip_disabled": "API de controlo desligada (api_on = false)", "api_tip_fail": "A API de controlo não arrancou: a porta {port} está ocupada (outra instância do player?)", "api_tip_on": "Companion ligado (porta {port}):", "api_tip_last": "Último comando: {cmd} (há {ago} s)", "api_tip_key": "Pedidos com a chave errada de: {who}", "api_tip_wait": "À espera do Companion (porta {port}) — clica para ver o endereço", "api_info": "Para ligar o Companion a este player:\n\nIP: {ips}  (ou 127.0.0.1 no mesmo PC)\nPorta: {port}\nRede: {lan}\nChave: {akey}\n\nLigados agora:\n{clients}", "api_lan_yes": "aceita ligações da rede", "api_lan_no": "só este computador", "api_key_yes": "sim (api_key)", "api_key_no": "não", "api_bad_key": "chave errada", "api_none": "(ninguém)", "st_ytdlp_updating": "A atualizar o yt-dlp (YouTube)…", "st_ytdlp_ok": "yt-dlp atualizado: o YouTube volta a tocar a partir do próximo item", "st_ytdlp_fail": "Não foi possível atualizar o yt-dlp (ver player.log)", "yt_dl_progress": "A descarregar… {pct}%", "deno_ask": "O YouTube passou a exigir um motor JavaScript (Deno) para o yt-dlp. Sem ele, os vídeos são recusados (erro 403).\n\nDescarregar o Deno agora (cerca de 40 MB, para a pasta tools da app)?", "st_deno_dl": "A descarregar o Deno (YouTube)…", "st_deno_ok": "Deno instalado: o YouTube volta a funcionar a partir do próximo item", "st_deno_fail": "Não foi possível descarregar o Deno (ver player.log)", "st_ffmpeg_dl": "Inputs em direto (live do YouTube, RTMP, capturas) precisam do ffmpeg: a descarregar… {msg}", "st_ffmpeg_ok": "ffmpeg instalado: a iniciar o input", "st_ffmpeg_fail": "Sem ffmpeg ({err}). Lives do YouTube: carrega outra vez em Play (abrem diretamente no mpv)", "btn_audio_routing": "Opções de Áudio", "ar_tab_hw": "Equipamento", "ar_tab_fx": "Efeitos", "fx_items": "Volume dos itens", "fx_agc_master": "Automatic Gain Control geral (todos os outputs)", "fx_hint": "Duplo clique numa barra repõe 0 dB · as alterações aplicam-se logo e ficam guardadas no show", "fx_eq": "Equalizador (12 bandas)", "fx_target": "Aplicar a:", "fx_master": "Geral (todos os outputs)", "fx_flat": "Repor (0 dB)", "fx_no_items": "Não há itens na lista", "ar_output": "Saída:", "ar_no_outputs": "Não há outputs: adiciona um output primeiro",
         "btn_play": "Reproduzir",
         "btn_stop": "Parar",
         "btn_remove": "Remover",
@@ -18659,7 +18704,7 @@ STR = {
         "btn_ndi": "Entrada NDI",
         "btn_ndi_out": "Saída NDI", "vcam_mac14_no_ndi": "No macOS 14 ou mais recente o sistema já não carrega câmaras virtuais do tipo antigo (DAL). Aqui a câmara virtual usa a saída NDI deste output + o «NDI Virtual Input» (NDI Tools, gratuito). Para isso a app precisa do NDI: instala o NDI Tools (https://ndi.video/tools/) e reinicia a app.", "vcam_mac14_ok": "Câmara virtual (macOS 14+): este output está a ser enviado por NDI como «{src}» e o NDI Virtual Input foi aberto.\n\n1. No ícone do NDI Virtual Input na barra de menus, escolhe a fonte «{src}».\n2. No Zoom / Teams / Meet / FaceTime escolhe a câmara do NDI (NDI Virtual Camera).\n\nNa primeira vez o macOS pode pedir para autorizar a extensão de câmara do NDI em Definições do Sistema › Geral › Itens de início e extensões.", "vcam_mac14_status": "Câmara virtual: saída NDI «{src}» ligada · escolhe-a no NDI Virtual Input", "vcam_mac14_get": "No macOS 14 ou mais recente o sistema já não carrega câmaras virtuais do tipo antigo (DAL), e uma câmara moderna exige uma app assinada pela Apple.\n\nA alternativa: este output já está a ser enviado por NDI como «{src}». Instala o NDI Tools (gratuito) e abre o «NDI Virtual Input»: escolhe lá «{src}» e ele aparece como câmara no Zoom / Teams / Meet.\n\nAbrir a página de download do NDI Tools?", "btn_ndi_opts": "⇉ Saída NDI…", "ndi_opts_tip": "Opções da saída NDI: nome da fonte, grupos, formato (High Bandwidth / HX3), cor e qualidade", "depth_label": "Bits", "depth_8": "8 bits", "depth_10": "10 bits ST2110", "depth_tip": "8 bits: normal. 10 bits ST2110: envia também este output na rede em SMPTE ST 2110 (vídeo 4:2:2 10-bit não comprimido + áudio L24). Clique direito: opções ST 2110", "st_need_format": "Para enviar em 10 bits ST 2110, escolhe primeiro a Resolução e a Taxa de frames do output (não podem estar em «Original»): o ST 2110 envia um tamanho e um ritmo fixos.", "st_off_fmt": "{name}: ST 2110 desligado (a resolução ou a taxa de frames passou a «Original»)", "st_dlg_title": "ST 2110 - {name}", "st_dlg_intro": "Envia este output em SMPTE ST 2110: vídeo ST 2110-20 (YCbCr 4:2:2 10-bit, não comprimido, BT.709) e áudio ST 2110-30 (L24 48 kHz estéreo), por RTP multicast. Os recetores abrem o ficheiro SDP. Sem relógio PTP: os streams seguem o relógio deste computador.", "st_dlg_ip": "Destino (IP multicast)", "st_dlg_port": "Porta do vídeo", "st_dlg_aport": "Porta do áudio", "st_dlg_ttl": "TTL", "st_dlg_iface": "IP da placa de rede (vazio = automático)", "st_dlg_audio": "Enviar também o áudio (ST 2110-30)", "st_dlg_start": "Iniciar", "st_dlg_rate": "{w}x{h} a {fps} fps ≈ {mb} Mbit/s{warn}\nSDP: {sdp}", "st_dlg_gbe": "  ⚠ mais do que uma rede de 1 Gbit/s aguenta: use 10 GbE ou uma resolução menor", "st_on": "{name}: a enviar ST 2110 para {ip}:{port}", "st_off": "{name}: ST 2110 desligado", "st_err": "{name}: o envio ST 2110 parou - {err}", "ndi_dlg_title": "Saída NDI - {name}", "ndi_dlg_on": "Enviar este output por NDI", "ndi_dlg_name": "Nome da fonte", "ndi_dlg_seen_as": "Visto na rede como: {full}", "ndi_dlg_groups": "Grupos NDI", "ndi_dlg_groups_hint": "Separados por vírgulas; vazio = público (todos os recetores veem a fonte)", "ndi_dlg_fmt": "Formato", "ndi_fmt_hb": "NDI High Bandwidth (SpeedHQ, ~130-250 Mbit/s em 1080p)", "ndi_fmt_hx3": "NDI HX3 (H.264 / H.265, ~50-110 Mbit/s)", "ndi_hx3_note": "O envio em HX3 só é possível com o NDI Advanced SDK (licença comercial da NDI). Com o runtime NDI normal a app envia em High Bandwidth; os recetores recebem HX3 de outras fontes sem problema.", "ndi_dlg_color": "Cor", "ndi_col_auto": "Automática: UYVY 4:2:2 quando possível (mais leve)", "ndi_col_bgra": "BGRA sempre (4:4:4, mais CPU)", "ndi_quality_hint": "(também para a janela e o monitor)", "ndi_dlg_off": "Desligada.", "ndi_dlg_now": "A enviar «{name}»: {w}x{h} a {fps} fps, {what} · origem {mode} · {lib}", "ndi_dlg_img": "imagem", "ndi_dlg_black": "preto (nada a reproduzir)",
         "tip_collapse": "Recolher / expandir", "tip_transform": "Output Transform: rodar, escalar, espelhar e cortar a imagem deste output", "tip_remove_out": "Remover output", "tip_big_mon": "Monitor grande", "rec_chk_tip": "Marcado: começa já a gravar (com as últimas definições, sem janela); desmarcado: pára a gravação", "tip_prev": "Anterior", "tip_play": "Play / pausa", "tip_stop": "Parar", "tip_next": "Seguinte", "tip_to_in": "Ir para o ponto IN", "tip_to_out": "Ir para o ponto OUT", "tip_frame_back": "Frame anterior", "tip_frame_fwd": "Frame seguinte", "tip_info": "Ajuda e atalhos", "tip_lang": "Idioma", "tip_status_on": "No ar", "ndi_quality": "Qualidade NDI", "btn_lock_kb": "🔒 Bloquear teclado", "btn_lock_kb_on": "🔓 Teclado bloqueado",
-        "quality_label": "Qualidade", "big_title": "Janela maior", "btn_multiview": "Multivista", "btn_composite": "Output Composto", "btn_sync": "Sincronizar", "sy_title": "Sincronização Main / Backup", "sy_role": "Este computador é:", "sy_host": "IP do Main (só no Backup):", "sy_port": "Porta:", "sy_key": "Chave (igual nos dois):", "sy_fail": "Backup assume após (s):", "sy_start": "Iniciar", "sy_stop": "Parar", "sy_promote": "Promover a Main", "sy_hint": "Os dois computadores têm de estar na mesma rede e ter a mesma chave. Abre as portas TCP da porta escolhida e da seguinte na firewall do Main. A ligação não é cifrada (uso em rede local). No Backup, as ações feitas à mão na reprodução são desfeitas pelo Main; os ecrãs, os dispositivos de áudio e o Multiview/Composto ficam os do próprio Backup.", "sy_st_main": "Main ativo na porta {port}. Backups ligados: {n}", "sy_st_denied": "O Main recusou a ligação: chave errada", "sy_st_conn": "Ligado ao Main {host}", "sy_st_wait": "A ligar ao Main {host}… {err}", "sy_st_applied": "Último show recebido às {t} (vezes: {n})", "sy_st_files": "A copiar ficheiros do Main: {done} / {total} MB ({left} em falta)", "ndi_preview": "Pré-visualização", "ndi_preview_pick": "Clica numa fonte da lista para a ver aqui", "ndi_preview_wait": "A ligar à fonte NDI…", "ndi_preview_err": "Não foi possível receber esta fonte", "ndi_ctx_inputs": "Entradas NDI", "ndi_ctx_none": "(sem fontes NDI na rede)", "ndi_ctx_refresh": "Procurar de novo", "ndi_ctx_window": "Janela de importação…", "sy_st_off": "Sincronização desligada", "sy_st_bk_files": "O Backup está a copiar ficheiros: {done} / {total} MB", "sy_st_sent": "Show enviado (versão {n}, {f} ficheiros)", "sy_st_promoted": "Este computador assumiu como Main", "sy_err_listen": "Sync: não foi possível abrir a porta: {err}", "sy_err_host": "Sync: indica o IP do Main", "sy_promoted": "Backup promovido a Main", "sy_promoted_msg": "O Main deixou de responder. Este computador assumiu como Main e continua a reprodução do ponto em que estava.",  "ar_devices": "Dispositivos de áudio (por sistema)", "ar_pa_missing": "Routing PortAudio: dispositivo ou sounddevice/ffmpeg indisponível (o mpv toca normalmente)", "ar_pa_failed": "Routing PortAudio falhou: {err}", "ar_pa_live": "Motor PortAudio ativo: {n} canais a {r} Hz, latência do dispositivo ~{ms} ms", "ar_pa_idle": "Motor PortAudio: carrega em Aplicar para abrir o dispositivo", "ar_asio_nosd": "precisa de «pip install sounddevice»", "ar_asio_nodrv": "nenhum driver ASIO instalado", "ar_asio_reg": "drivers no Windows: {names} — o PortAudio não os lista (abre o programa do dispositivo, ex. Dante Virtual Soundcard, e carrega em Atualizar lista)",  "ar_src_ch": "Canais da fonte:", "ar_dst_ch": "Canais do dispositivo:", "ar_rate": "Frequência:", "ar_bits": "Bits:", "ar_auto": "Auto (dispositivo)", "ar_corner": "Dispositivo ↓  /  Fonte →", "ar_ch": "Canal", "ar_default_dev": "Dispositivo por defeito do sistema", "ar_current": "Dispositivo: {dev}", "ar_live": "A tocar: o dispositivo abriu com {n} canais a {r} Hz", "ar_idle": "(o output não está a tocar: o dispositivo ainda não foi aberto)", "ar_na": "indisponível neste libmpv", "ar_identity": "1:1", "ar_spread": "Repetir", "ar_mono_all": "Mono → todos", "ar_clear": "Limpar", "ar_refresh": "Atualizar lista", "ar_hint": "Clica numa célula para ligar um canal da fonte (coluna) a um canal do dispositivo (linha); vários canais no mesmo destino são misturados. A saída NDI não é afetada.",  "co_title": "Output Composto", "co_res": "Resolução", "co_apply": "Aplicar", "split_none": "Sem Split (output normal)", "split_of": "Divisão {n}", "split_suffix": "Divisão", "st_split_on": "{name}: Split de {src} ativo (indisponível para inputs)", "st_split_off": "{name}: Split desligado", "st_split_blocked": "{name} tem um Split ativo: está indisponível para inputs", "st_split_win_only": "Split Output só funciona no Windows", "btn_rtmp_out": "Transmitir", "rt_title": "Transmissão em direto — {name}", "rt_server": "Servidor:", "rt_url": "URL do servidor:", "rt_key": "Chave da stream:", "rt_show_key": "Mostrar", "rt_res": "Resolução:", "rt_fps": "Imagens/s:", "rt_vbr": "Bitrate vídeo (kbit/s):", "rt_gop": "Imagem-chave (s):", "rt_preset": "Predefinição (x264 / x265):", "rt_profile": "Perfil:", "rt_cbr": "Bitrate constante (CBR)", "rt_zerolat": "Baixa latência (zerolatency)", "rt_adev": "Fonte de áudio:", "rt_abr": "Bitrate áudio (kbit/s):", "rt_asr": "Taxa de amostragem (Hz):", "rt_silence": "(sem áudio: silêncio)", "btn_vcam": "MMP - Câmara virtual",
+        "quality_label": "Qualidade", "big_title": "Janela maior", "btn_multiview": "Multivista", "btn_composite": "Output Composto", "btn_sync": "Sincronizar", "sy_title": "Sincronização Main / Backup", "sy_role": "Este computador é:", "sy_host": "IP do Main (só no Backup):", "sy_port": "Porta:", "sy_key": "Chave (igual nos dois):", "sy_fail": "Backup assume após (s):", "sy_start": "Iniciar", "sy_stop": "Parar", "sy_promote": "Promover a Main", "sy_hint": "Os dois computadores têm de estar na mesma rede e ter a mesma chave. Abre as portas TCP da porta escolhida e da seguinte na firewall do Main. A ligação não é cifrada (uso em rede local). No Backup, as ações feitas à mão na reprodução são desfeitas pelo Main; os ecrãs, os dispositivos de áudio e o Multiview/Composto ficam os do próprio Backup.", "sy_st_main": "Main ativo na porta {port}. Backups ligados: {n}", "sy_st_denied": "O Main recusou a ligação: chave errada", "sy_st_conn": "Ligado ao Main {host}", "sy_st_wait": "A ligar ao Main {host}… {err}", "sy_st_applied": "Último show recebido às {t} (vezes: {n})", "sy_st_files": "A copiar ficheiros do Main: {done} / {total} MB ({left} em falta)", "ndi_preview": "Pré-visualização", "ndi_preview_pick": "Clica numa fonte da lista para a ver aqui", "ndi_preview_wait": "A ligar à fonte NDI…", "ndi_preview_err": "Não foi possível receber esta fonte", "ndi_ctx_inputs": "Entradas NDI", "ndi_ctx_none": "(sem fontes NDI na rede)", "ndi_ctx_refresh": "Procurar de novo", "ndi_ctx_window": "Janela de importação…", "sy_st_off": "Sincronização desligada", "sy_st_bk_files": "O Backup está a copiar ficheiros: {done} / {total} MB", "sy_st_sent": "Show enviado (versão {n}, {f} ficheiros)", "sy_st_promoted": "Este computador assumiu como Main", "sy_err_listen": "Sync: não foi possível abrir a porta: {err}", "sy_err_host": "Sync: indica o IP do Main", "sy_promoted": "Backup promovido a Main", "sy_promoted_msg": "O Main deixou de responder. Este computador assumiu como Main e continua a reprodução do ponto em que estava.",  "ar_devices": "Dispositivos de áudio (por sistema)", "ar_pa_missing": "Routing PortAudio: dispositivo ou sounddevice/ffmpeg indisponível (o mpv toca normalmente)", "ar_pa_failed": "Routing PortAudio falhou: {err}", "ar_pa_live": "Motor PortAudio ativo: {n} canais a {r} Hz, latência do dispositivo ~{ms} ms", "ar_pa_idle": "Motor PortAudio: carrega em Aplicar para abrir o dispositivo", "ar_asio_nosd": "precisa de «pip install sounddevice»", "ar_asio_nodrv": "nenhum driver ASIO instalado", "ar_asio_reg": "drivers no Windows: {names} — o PortAudio não os lista (abre o programa do dispositivo, ex. Dante Virtual Soundcard, e carrega em Atualizar lista)",  "ar_src_ch": "Canais da fonte:", "ar_dst_ch": "Canais do dispositivo:", "ar_rate": "Frequência:", "ar_bits": "Bits:", "ar_auto": "Auto (dispositivo)", "ar_corner": "Dispositivo ↓  /  Fonte →", "ar_ch": "Canal", "ar_default_dev": "Dispositivo por defeito do sistema", "ar_current": "Dispositivo: {dev}", "ar_live": "A tocar: o dispositivo abriu com {n} canais a {r} Hz", "ar_idle": "(o output não está a tocar: o dispositivo ainda não foi aberto)", "ar_na": "indisponível neste libmpv", "ar_identity": "1:1", "ar_spread": "Repetir", "ar_mono_all": "Mono → todos", "ar_clear": "Limpar", "ar_refresh": "Atualizar lista", "ar_hint": "Clica numa célula para ligar um canal da fonte (coluna) a um canal do dispositivo (linha); vários canais no mesmo destino são misturados. A saída NDI não é afetada.",  "co_title": "Output Composto", "co_res": "Resolução", "co_apply": "Aplicar", "split_none": "Sem Split (output normal)", "split_of": "Divisão {n}", "split_suffix": "Divisão", "st_split_on": "{name}: Split de {src} ativo (indisponível para inputs)", "st_split_off": "{name}: Split desligado", "st_split_blocked": "{name} tem um Split ativo: está indisponível para inputs", "st_split_win_only": "Split Output só funciona no Windows", "btn_rtmp_out": "Transmitir", "rt_title": "Transmissão em direto — {name}", "rt_server": "Servidor:", "rt_url": "URL do servidor:", "rt_key": "Chave da stream:", "rt_show_key": "Mostrar", "rt_res": "Resolução:", "rt_fps": "Imagens/s:", "rt_vbr": "Bitrate vídeo (kbit/s):", "rt_gop": "Imagem-chave (s):", "rt_preset": "Preset (x264 / x265):", "rt_profile": "Perfil:", "rt_cbr": "Bitrate constante (CBR)", "rt_zerolat": "Baixa latência (zerolatency)", "rt_adev": "Fonte de áudio:", "rt_abr": "Bitrate áudio (kbit/s):", "rt_asr": "Taxa de amostragem (Hz):", "rt_silence": "(sem áudio: silêncio)", "btn_vcam": "MMP - Câmara virtual",
         "btn_vcall": "Video-call (sala de espera)…", "vc_title": "Videochamada", "vc_link": "Link da sala:",
         "vc_link_wait": "(a preparar o endereço público…)", "vc_send_link": "Enviar link da sala…", "vc_link_title": "Link da sala",
         "vc_link_hint": "Envia este link aos participantes. Ao abri-lo no browser, escrevem o nome, escolhem a câmara e o microfone e entram na sala de espera, onde falam contigo. O endereço muda sempre que a app arranca.",
@@ -20180,7 +20225,7 @@ STR["pt"].update({
     "stm_start_q": "Começa aos (segundos):", "stm_dur_q": "Duração (segundos):", "stm_mute": "Silenciar / esconder",
     "stm_color": "Cor", "stm_up": "Subir", "stm_down": "Descer", "stm_dup": "Duplicar", "stm_remove": "Remover",
     "stm_size": "Resolução da mistura",
-    "view_layers": "Camadas", "ly_hint": "Arrasta os inputs (à esquerda) para os espaços · clique num clip: toca nessa camada (Main = imagem principal, PiP 1-4 = camadas por cima) · ▶ no topo de uma coluna: toca a coluna inteira · ■ pára a camada · arrastar um clip: move (Ctrl: copia) · botão direito: menu", "ly_off": "desligado", "ly_stop_all": "Parar tudo", "ly_col": "Coluna", "ly_clear_cell": "Tirar deste espaço", "ly_out_off": "{name} está desligado: liga-o primeiro", "big_ontop": "Sempre visível", "view_presets": "Predefinições", "ps_title": "Predefinições", "ps_hint": "Arrasta com o botão esquerdo: num output vazio fica como imagem; se já tem uma, entra como PiP 1, PiP 2… · com o direito, por cima de um item: substitui-o (mesma posição e tamanho) · arrasta um PiP para o mover · canto = redimensionar (Shift: mantém a forma) · clique no nome: mudar o nome · ✓: entra nas presets", "ps_inputs": "Entradas", "ps_presets": "Predefinições", "ps_program": "PROGRAM (no ar)", "ps_preview": "PRÉ-VISUALIZAÇÃO", "ps_take": "ENVIAR  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Nova predefinição a partir do Programa", "ps_new_prev": "Nova predefinição a partir da Pré-visualização", "ps_over_prog": "Substituir predefinição pelo Programa", "ps_over_prev": "Substituir predefinição pela Pré-visualização", "ps_to_prev": "→ Pré-visualização", "ps_to_prog": "→ Programa", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome da predefinição:", "ps_default": "Predefinição {n}", "ps_over_q": "Substituir a predefinição «{name}»?", "ps_del_q": "Apagar a predefinição «{name}»?", "ps_saved": "Predefinição «{name}» guardada", "ps_pick": "Escolhe primeiro uma predefinição da lista", "ps_recalled_prev": "Predefinição «{name}» na pré-visualização", "ps_recalled_prog": "Predefinição «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "ps_outputs": "Saídas", "ps_view_all": "Ver todas", "ps_self": "Um output não pode ir para dentro de si próprio", "ps_src_empty": "{name} não tem nada no ecrã", "ps_out_name_q": "Nome do output:", "ps_save_list": "Guardar lista…", "ps_load_list": "Importar lista…", "ps_none": "Não há predefinições para guardar", "ps_exported": "{n} predefinições guardadas em {f}", "ps_bad_file": "Este ficheiro não tem uma lista de predefinições", "ps_merge_q": "Juntar as {n} predefinições importadas às que já existem? (Não = substituir)", "ps_imported": "{n} predefinições importadas", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
+    "view_layers": "Camadas", "ly_hint": "Arrasta os inputs (à esquerda) para os espaços · clique num clip: toca nessa camada (Main = imagem principal, PiP 1-4 = camadas por cima) · ▶ no topo de uma coluna: toca a coluna inteira · ■ pára a camada · arrastar um clip: move (Ctrl: copia) · botão direito: menu", "ly_off": "desligado", "ly_stop_all": "Parar tudo", "ly_col": "Coluna", "ly_clear_cell": "Tirar deste espaço", "ly_out_off": "{name} está desligado: liga-o primeiro", "big_ontop": "Sempre visível", "view_presets": "Presets", "ps_title": "Presets", "ps_hint": "Arrasta com o botão esquerdo: num output vazio fica como imagem; se já tem uma, entra como PiP 1, PiP 2… · com o direito, por cima de um item: substitui-o (mesma posição e tamanho) · arrasta um PiP para o mover · canto = redimensionar (Shift: mantém a forma) · clique no nome: mudar o nome · ✓: entra nas presets", "ps_inputs": "Entradas", "ps_presets": "Presets", "ps_program": "PROGRAM (no ar)", "ps_preview": "PRÉ-VISUALIZAÇÃO", "ps_take": "ENVIAR  ▲", "ps_copy_prog": "Copiar do Program", "ps_new_prog": "Novo preset a partir do Program", "ps_new_prev": "Novo preset a partir da Pré-visualização", "ps_over_prog": "Substituir preset pelo Program", "ps_over_prev": "Substituir preset pela Pré-visualização", "ps_to_prev": "→ Pré-visualização", "ps_to_prog": "→ Programa", "ps_rename": "Mudar nome", "ps_delete": "Apagar", "ps_name_q": "Nome do preset:", "ps_default": "Preset {n}", "ps_over_q": "Substituir o preset «{name}»?", "ps_del_q": "Apagar o preset «{name}»?", "ps_saved": "Preset «{name}» guardado", "ps_pick": "Escolhe primeiro um preset da lista", "ps_recalled_prev": "Preset «{name}» na pré-visualização", "ps_recalled_prog": "Preset «{name}» no ar", "ps_full": "Ecrã inteiro", "ps_half_l": "Metade esquerda", "ps_half_r": "Metade direita", "ps_q_tl": "Quarto superior esquerdo", "ps_q_tr": "Quarto superior direito", "ps_q_bl": "Quarto inferior esquerdo", "ps_q_br": "Quarto inferior direito", "ps_to_main": "Passar a fundo (imagem principal)", "ps_remove": "Remover", "ps_drop_here": "Arrasta um input para aqui", "ps_full_err": "No máximo {n} camadas por output", "ps_outputs": "Saídas", "ps_view_all": "Ver todas", "ps_self": "Um output não pode ir para dentro de si próprio", "ps_src_empty": "{name} não tem nada no ecrã", "ps_out_name_q": "Nome do output:", "ps_save_list": "Guardar lista…", "ps_load_list": "Importar lista…", "ps_none": "Não há presets para guardar", "ps_exported": "{n} presets guardados em {f}", "ps_bad_file": "Este ficheiro não tem uma lista de presets", "ps_merge_q": "Juntar os {n} presets importados aos que já existem? (Não = substituir)", "ps_imported": "{n} presets importados", "yt_subs": "Legendas", "yt_sub_off": "Desligadas", "yt_sub_orig": "Legendas originais",
     "yt_sub_none": "(o vídeo não tem)", "yt_sub_auto": "Traduzidas automaticamente", "st_yt_sub_fail": "YouTube: não foi possível abrir as legendas", "st_yt_sub_get": "YouTube: a obter as legendas…", "yt_browse": "Procurar no YouTube",
     "yt_browse_hint": "Abre o YouTube numa janela: escolhe um vídeo e carrega em «Importar vídeo».",
     "yt_browse_need": "O «Browse YouTube» precisa da biblioteca pywebview. Instalar agora?",
@@ -39715,7 +39760,9 @@ class App:
         groups = [it for it in self.items if it.get("is_group")]
         if self._pp_tab is not None and not any(g["id"] == self._pp_tab for g in groups):
             self._pp_tab = None
-        sig = (tuple((g["id"], g.get("name")) for g in groups), self._pp_tab, self.theme_name)
+        counts = tuple(sum(1 for it in self.items if not it.get("is_group") and (gid is None or it.get("group") == gid))
+                       for gid in [None] + [g["id"] for g in groups])     # (the counts too: «All (0)» stayed with 3 items)
+        sig = (tuple((g["id"], g.get("name")) for g in groups), self._pp_tab, self.theme_name, counts)
         if sig == self._pp_tabs_sig:
             return
         self._pp_tabs_sig = sig
@@ -57855,7 +57902,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.238", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.239", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),

@@ -62,5 +62,50 @@ Name: "{autodesktop}\Multi-Monitor Player"; Filename: "{app}\Multi-Monitor Playe
 Filename: "{app}\Multi-Monitor Player.exe"; Description: "{cm:LaunchProgram,Multi-Monitor Player}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; (files an in-app update added, and the update's leftovers: the user's settings live in the user folder and stay)
+; (files an in-app update added, and the update's leftovers; the user's data in other folders: see [Code], they are asked)
 Type: filesandordirs; Name: "{app}"
+
+[CustomMessages]
+pt.AskDelData=Apagar também os dados guardados pela Multi-Monitor Player noutras pastas do sistema?%n%n%1%nIsto inclui as definições, a cache (miniaturas, YouTube), os logs, as contas e sessões guardadas e as ferramentas que a app transferiu.%n%nEscolha «Não» se for voltar a instalar e quiser manter as definições.
+en.AskDelData=Also delete the data Multi-Monitor Player saved in other folders of this computer?%n%n%1%nThis includes the settings, the cache (thumbnails, YouTube), the logs, saved accounts and sessions, and the tools the app downloaded.%n%nChoose «No» if you will install it again and want to keep the settings.
+
+[Code]
+function UserDataPaths(): TArrayOfString;
+var H: String;
+begin
+  H := GetEnv('USERPROFILE');
+  SetArrayLength(Result, 7);
+  Result[0] := ExpandConstant('{localappdata}\Multi-Monitor Player');
+  Result[1] := H + '\.leitor_multimonitor.json';
+  Result[2] := H + '\.leitor_youtube_cookies.txt';
+  Result[3] := H + '\.leitor_accounts';
+  Result[4] := H + '\.leitor_sync';
+  Result[5] := H + '\.leitor_spotify_browser';
+  Result[6] := H + '\.leitor_multimonitor.json.bak';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var RC, I: Integer; P: TArrayOfString; L: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { while the program is still there: this user's virtual cameras / microphones, then the firewall rule }
+    Exec(ExpandConstant('{app}\Multi-Monitor Player.exe'), '--mmp-uninstall-cleanup', '', SW_HIDE, ewWaitUntilTerminated, RC);
+    Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="MMP Player UDP"', '', SW_HIDE, ewWaitUntilTerminated, RC);
+  end;
+  if CurUninstallStep = usPostUninstall then
+  begin
+    P := UserDataPaths();
+    L := '';
+    for I := 0 to GetArrayLength(P) - 1 do
+      if DirExists(P[I]) or FileExists(P[I]) then
+        L := L + '  • ' + P[I] + #13#10;
+    if (L <> '') and not UninstallSilent then
+      if MsgBox(FmtMessage(CustomMessage('AskDelData'), [L]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        for I := 0 to GetArrayLength(P) - 1 do
+        begin
+          if DirExists(P[I]) then DelTree(P[I], True, True, True)
+          else if FileExists(P[I]) then DeleteFile(P[I]);
+        end;
+  end;
+end;

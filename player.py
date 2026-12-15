@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.237)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.238)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.237":
+            if fh.read().strip() == "v5.38.238":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.237")
+                fh.write("v5.38.238")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.237")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.238")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.237\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.238\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.237\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.238\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.237 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.238 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18201,8 +18201,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.237"
-APP_VERSION = "Beta V0.39"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.238"
+APP_VERSION = "Beta V0.40"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18210,7 +18210,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.237» / «...-build-v5.38.237-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.238» / «...-build-v5.38.238-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -21631,7 +21631,7 @@ class Compositor:
                 except Exception:
                     pass
 
-    def set_mirrors(self, specs):
+    def set_mirrors(self, specs, group="co"):
         """Tk thread. specs: [(screen geometry (x, y, w, h), part of the canvas (x, y, w, h, 0..1), rotation)]. Each screen gets
         an OpenGL window (sharing this one's textures) that shows its part of the ONE picture this compositor draws: the same
         frame on every screen, presented together, nothing decoded twice. Returns the old windows: destroy them a moment later
@@ -21659,10 +21659,12 @@ class Compositor:
             _glfw.set_window_size(win, w, h)
             _glfw.show_window(win)
             new.append({"win": win, "src": tuple(float(v) for v in src), "rot": int(rot) % 360, "init": False, "geo": (x, y, w, h),
-                        "stop": threading.Event()})
+                        "stop": threading.Event(), "grp": group})
         with self.lock:
-            keep = [m for m in self.mirrors if m.get("embed")]      # (the app's own monitor / bigger window: not screens)
-            old = [m for m in self.mirrors if not m.get("embed")]
+            # (the app's own monitors / bigger window, and the screens of OTHER groups - the composite «co», each split
+            #  output «splitN» - are kept: only this group's screens are replaced)
+            keep = [m for m in self.mirrors if m.get("embed") or m.get("grp", "co") != group]
+            old = [m for m in self.mirrors if not m.get("embed") and m.get("grp", "co") == group]
             self.mirrors = new + keep
         for m in old:
             m["stop"].set()
@@ -26972,6 +26974,7 @@ class SplitSession:
     def __init__(self):
         self.feed, self.mpv, self.port = None, None, 0
         self.t_play, self.tries, self.msg = 0.0, 0, ""
+        self.exact_comp, self.exact_win = None, None     # (exact split: the source's compositor, and the screen it is shown on)
 
 
 class Output:
@@ -27289,7 +27292,7 @@ def ss_thumb(ffmpeg, path, cache_dir, size=None, pad=True):
     try:
         st = os.stat(path)
         size = size or SS_THUMB
-        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{size}|{pad}".encode()).hexdigest()[:20]
+        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{size}|{pad}|v2".encode()).hexdigest()[:20]
         folder = os.path.join(cache_dir, "thumbs")
         os.makedirs(folder, exist_ok=True)
         out = os.path.join(folder, key + ".png")
@@ -27298,6 +27301,50 @@ def ss_thumb(ffmpeg, path, cache_dir, size=None, pad=True):
         w, h = size
         vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2" + (f",pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black" if pad else "")
         flags = 0x08000000 if sys.platform == "win32" else 0
+        ext = os.path.splitext(path)[1].lower()
+        if ext in VIDEO_EXT and ext != ".gif":
+            # a video: not its first frame (often black - a fade in, a black leader), but a picture from ~10 % of it
+            # (1 to 20 s in), the most representative of the next frames (ffmpeg's «thumbnail» filter skips black / flat ones)
+            dur = 0.0
+            try:
+                fp = ffprobe_path(ffmpeg)
+                if fp:
+                    r = subprocess.run([fp, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path],
+                                       capture_output=True, text=True, timeout=10, creationflags=flags)
+                    dur = float((r.stdout or "0").strip().splitlines()[0] or 0)
+            except Exception:
+                dur = 0.0
+            # a few points (10 %, 25 %, 50 %, at most 20 s in): the first one that is not dark wins (a black intro longer
+            # than 10 % of a short video gave a black thumbnail again); none bright enough: the brightest of them
+            cands = sorted({round(min(20.0, max(1.0, dur * f)), 2) for f in (0.10, 0.25, 0.50)}) if dur > 2.0 else []
+            best, best_l = None, -1.0
+            for k, at in enumerate(cands):
+                tmp = out + f".{k}.png"
+                subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", f"{at:.2f}", "-i", path, "-frames:v", "1",
+                                "-vf", "thumbnail=12," + vf, "-f", "image2", tmp],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25, creationflags=flags)
+                if not (os.path.isfile(tmp) and os.path.getsize(tmp) > 100):
+                    continue
+                try:
+                    from PIL import Image, ImageStat
+                    with Image.open(tmp) as im_:
+                        lum = ImageStat.Stat(im_.convert("L")).mean[0]
+                except Exception:
+                    lum = 255.0
+                if lum > best_l:
+                    if best:
+                        try:
+                            os.remove(best)
+                        except OSError:
+                            pass
+                    best, best_l = tmp, lum
+                else:
+                    os.remove(tmp)
+                if lum >= 24:
+                    break
+            if best:
+                os.replace(best, out)
+                return out
         subprocess.run([ffmpeg, "-v", "error", "-y", "-i", path, "-frames:v", "1", "-vf", vf, "-f", "image2", out],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25, creationflags=flags)
         return out if os.path.isfile(out) and os.path.getsize(out) > 100 else None
@@ -29539,6 +29586,12 @@ class App:
         out.sw = sess                                                # marks the split as on (button, tick)
         out._mir_key = None
         out._split_win = False                                       # starts without a window (monitor only); «Turn On» gives it its screen
+        sc = getattr(so, "comp", None) if so is not None else None
+        if sc is not None and getattr(sc, "win", None) and so.m is not None:
+            self._split_job()                                        # (2-deck engine: an exact copy - no player of its own)
+            self._split_sync(out)
+            self._set_output_ui(out)
+            return True
         if not self.start_output(out, headless=True):                # an output of its own: it plays what the source plays
             out.sw = None
             return False
@@ -29568,15 +29621,87 @@ class App:
 
     def _split_close(self, out):
         sess, out.sw = out.sw, None
+        if sess is not None:
+            self._split_exact_off(out, sess)
         if sess is not None and out.m is not None:
             try:
                 self.stop_output(out)
             except Exception:
                 pass
+        # the split's item is forgotten: stop_output keeps it (to resume) and the output's monitor then played it on its own -
+        # the output «kept copying» its source after the split was removed
+        out.index, out._mir_key = -1, None
         try:
+            self.stop_preview(out)
+        except Exception:
+            pass
+        try:
+            if out.label is not None:
+                out.label.place(relx=0.5, rely=0.5, anchor="center")
+            self._highlight()
             self._set_output_ui(out)
         except Exception:
             pass
+
+    # ---- exact split (2-deck engine): the split shows the SAME picture the source's compositor draws - its monitor in the
+    #      output card and its window on its screen are copies of that one frame (shared OpenGL textures), presented with the
+    #      source's own screen: no second player, no delay, nothing to keep in sync
+    def _split_exact(self, out, sess, so, comp):
+        key = f"split{out.num}"
+        if out.m is not None:                                    # (it played on its own player before: not needed any more)
+            try:
+                self.stop_output(out)
+            except Exception:
+                pass
+            out.index, out._mir_key = -1, None
+        if getattr(sess, "exact_comp", None) is not comp:
+            self._split_exact_off(out, sess)
+            sess.exact_comp, sess.exact_win = comp, None
+            try:
+                self.stop_preview(out)
+            except Exception:
+                pass
+            emb = False
+            try:
+                fr = out.frame
+                if Compositor.embed_supported() and not IS_MAC:
+                    comp.tk_root = self.root
+                    emb = comp.set_embed(key, fr.winfo_id(), max(16, fr.winfo_width()), max(16, fr.winfo_height()))
+                if emb:
+                    if out.label is not None:
+                        out.label.place_forget()
+                    if not getattr(fr, "_split_bound", False):
+                        fr._split_bound = True
+                        fr.bind("<Configure>", lambda e, o=out, f=fr: (o.sw.exact_comp.embed_resize(f"split{o.num}", e.width, e.height)
+                                                                        if o.sw is not None and getattr(o.sw, "exact_comp", None) is not None
+                                                                        else None), add="+")
+            except Exception as exc:
+                diag_log(f"split {out.num}: monitor copy not attached ({exc})")
+            diag_log(f"split {out.num}: exact copy of {so.name} (its compositor's picture{', monitor inside the app' if emb else ''})")
+        want = None
+        idx = self._screen_index(out)
+        if getattr(out, "_split_win", False) and idx is not None:
+            want = tuple(geo(self.monitors[idx]))
+        if sess.exact_win != want:
+            sess.exact_win = want
+            try:
+                old = comp.set_mirrors([(want, (0.0, 0.0, 1.0, 1.0), 0)] if want else [], group=key)
+                self.root.after(300, lambda w=old, c=comp: Compositor.destroy_windows(w, c, self.root))
+                self._set_output_ui(out)
+            except Exception as exc:
+                diag_log(f"split {out.num}: screen window ({exc})")
+
+    def _split_exact_off(self, out, sess):
+        comp = getattr(sess, "exact_comp", None)
+        if comp is None:
+            return
+        sess.exact_comp, sess.exact_win = None, None
+        try:
+            comp.set_embed(f"split{out.num}", None)
+            old = comp.set_mirrors([], group=f"split{out.num}")
+            self.root.after(300, lambda w=old, c=comp: Compositor.destroy_windows(w, c, self.root))
+        except Exception as exc:
+            diag_log(f"split {out.num}: exact copy off ({exc})")
 
     def _mirrors_of(self, root):
         """The split outputs that are on and copy `root` (directly or through other splits)."""
@@ -29592,6 +29717,14 @@ class App:
             so = self._split_root(out)
             if so is None or so is out:
                 return
+            comp = getattr(so, "comp", None)
+            if comp is not None and getattr(comp, "win", None) and so.m is not None:
+                self._split_exact(out, sess, so, comp)           # (2-deck engine: the same frame, exactly)
+                return
+            if getattr(sess, "exact_comp", None) is not None:   # the source left the 2-deck engine / stopped: back to its own player
+                self._split_exact_off(out, sess)
+                if out.label is not None:
+                    out.label.place(relx=0.5, rely=0.5, anchor="center")
             key = (so.index, getattr(so, "_play_n", 0))
             if so.index < 0 or so.m is None:
                 if out.index >= 0:
@@ -29641,7 +29774,7 @@ class App:
         for o in live:
             self._split_sync(o)
         if live:
-            self.root.after(300, self._split_tick)
+            self.root.after(200, self._split_tick)
         else:
             self._split_ticking = False
 
@@ -32966,6 +33099,14 @@ class App:
         if out.split is not None:                        # Split Output: it mirrors without a window; «Turn On» / «Turn Off» show / hide the window
             if out.sw is None:
                 self._split_open(out)
+                return
+            if getattr(out.sw, "exact_comp", None) is not None:      # exact split: its screen window on / off
+                if not getattr(out, "_split_win", False) and self._screen_index(out) is None:
+                    self.status_t("st_no_screen", THEMES[self.theme_name]["RED"], n=out.num)
+                    return
+                out._split_win = not getattr(out, "_split_win", False)
+                self._split_sync(out)
+                self._set_output_ui(out)
                 return
             if out.m is None:                            # nothing playing yet: the window will open when the source plays
                 if self._screen_index(out) is None:
@@ -37169,7 +37310,7 @@ class App:
         wl = [self._btn(bar, "btn_import", lambda: self._open_import_menu()), self.ly_view_btn,   # («Add Output» only in the
               self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()),
               self._btn(bar, "btn_pip", self.open_pip_settings), self._btn(bar, "btn_triggers", self.open_triggers),
-              self._btn(bar, "btn_about", self._show_hint)]
+              self._btn(bar, "btn_vcall_opts", self.open_vcall_room), self._btn(bar, "btn_about", self._show_hint)]
         self._flow(bar, wl)
         ttk.Label(lm, text=self.t("ly_hint"), style="Hint.TLabel", wraplength=px(900), justify="left").pack(fill="x", padx=10)
         inner = ttk.PanedWindow(lm, orient="horizontal")
@@ -37661,6 +37802,7 @@ class App:
             for i, (key, fn) in enumerate(pair):
                 ttk.Button(row, text=self.t(key), takefocus=False, command=fn).pack(side="left", fill="x", expand=True,
                                                                                    padx=(0, 2) if i == 0 else (2, 0))
+        self._res_bar_make(pr).pack(side="top", fill="x", pady=(6, 0))           # the computer's use, under «Save / Import list»
         # the same two tabs on top of the outputs' panel (only while this view is shown)
         self.ps_out_strip = self._ps_tabstrip(self.out_panel, "outputs")
 
@@ -38309,25 +38451,25 @@ class App:
         pb = self.pp_body = ttk.Frame(root_c)
         bar = ttk.Frame(pb, padding=(8, 6, 8, 2))
         bar.pack(fill="x")
-        self._btn(bar, "btn_import", lambda: self._open_import_menu()).pack(side="left", padx=(0, 4))
+        # (laid out by _flow like the other views: a narrower screen puts the buttons on 2 lines - packed from both sides, the
+        #  last ones on the right («Add Output», «Identify Screens», «Multiview») were hidden under the others)
         self.pp_view_btn = ttk.Button(bar, text="", takefocus=False, command=lambda: self._open_view_menu(self.pp_view_btn))
-        self.pp_view_btn.pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_pip", self.open_pip_settings).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_triggers", self.open_triggers).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_vcall_opts", self.open_vcall_room).pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_about", self._show_hint).pack(side="left", padx=(0, 4))
+        wl = [self._btn(bar, "btn_import", lambda: self._open_import_menu()), self.pp_view_btn,
+              self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()),
+              self._btn(bar, "btn_pip", self.open_pip_settings), self._btn(bar, "btn_triggers", self.open_triggers),
+              self._btn(bar, "btn_vcall_opts", self.open_vcall_room), self._btn(bar, "btn_about", self._show_hint)]
         for text, key, d in (("▲", "btn_up", -1), ("▼", "btn_down", 1)):        # move the selected items (as in the other views)
             mb = self._icon(bar, text, lambda d=d: (self.move_selected(d), self._pp_draw_soon()), key, width=3)
             mb.configure(style="TButton")
-            mb.pack(side="left", padx=(0, 4))
+            wl.append(mb)
+        for key, cmd, st in (("add_output", self.add_output, "Green.TButton"), ("identify", self.identify, "Accent.TButton"),
+                             ("btn_multiview", self.open_multiview, "Accent.TButton"), ("btn_composite", self.open_composite, "Accent.TButton")):
+            wl.append(self._btn(bar, key, cmd, st))
         self.pp_engine_cb = self._tx(ttk.Checkbutton(bar, variable=self.engine_var, takefocus=False, command=self._engine_changed),
                                      "opt_engine")
         self._tip(self.pp_engine_cb, "tip_engine")
-        self.pp_engine_cb.pack(side="right", padx=(6, 0))
-        for key, cmd, st in (("btn_composite", self.open_composite, "Accent.TButton"), ("btn_multiview", self.open_multiview, "Accent.TButton"),
-                             ("identify", self.identify, "Accent.TButton"), ("add_output", self.add_output, "Green.TButton")):
-            self._btn(bar, key, cmd, st).pack(side="right", padx=(4, 0))
+        wl.append(self.pp_engine_cb)
+        self._flow(bar, wl, padx=4)
         hint = ttk.Label(pb, text=self.t("pp_hint"), style="Hint.TLabel")
         hint.pack(fill="x", padx=10)
         # the PROGRAM output's options that the other views show on the right of its monitor: at the bottom, centred
@@ -38800,6 +38942,8 @@ class App:
         # format
         for key, var, vals, ro, fn, tip in (
                 ("res_label", out.res_var, [self.t("opt_original")] + RES_OPTIONS[1:], False, self._on_format_change, None),
+                # Bits (8 / 10 ST 2110), in the same place as beside the monitor in the other views (same variable)
+                ("depth_label", out.depth_var, [self.t("depth_8"), self.t("depth_10")], True, self._on_depth, "depth_tip"),
                 ("rs_label", out.rs_var, [self.t("rs_" + k) for k, _s, _d in OUT_SCALERS], True, self._on_scaler, "rs_tip"),
                 ("fps_label", out.fps_var, [self.t("opt_original")] + FPS_OPTIONS[1:], False, self._on_format_change, None)):
             hint(key)
@@ -38807,6 +38951,8 @@ class App:
             cb.pack(anchor="w", fill="x")
             for seq in (("<<ComboboxSelected>>",) if ro else ("<<ComboboxSelected>>", "<Return>", "<FocusOut>")):
                 cb.bind(seq, lambda e, o=out, fn_=fn: fn_(o))
+            if key == "depth_label":
+                cb.bind("<Button-3>", lambda e, o=out: self._st_dialog(o))
             if tip:
                 self._tip(cb, tip)
         hint("adelay_label")
@@ -39007,9 +39153,12 @@ class App:
             save_config(self.cfg)
         except Exception:
             pass
-        old = [o for o in self.outs if getattr(o, "pp_frame", None) is not None]
-        for o in old:                                        # all of them move: the monitors are rebuilt in their new frames
-            o.pp_frame = None
+        # only the two outputs that move (the old PROGRAM goes to the right, the new one comes to the big screen) get their
+        # monitors rebuilt: before, EVERY output's monitor was stopped and started again - the view took a while to settle
+        new = next((o for o in self.outs if o.num == int(num)), None)
+        for o in self.outs:
+            if o is new or (getattr(o, "pp_frame", None) is self.__dict__.get("pp_prog_frame") and o is not new):
+                o.pp_frame = None
         self._pp_sync_outputs(force=True)
 
     def _pp_cut(self):
@@ -40888,6 +41037,8 @@ class App:
                 if o2 is not None and o2.split is None:
                     self.play_index(i, _partner=True, _out=o2)
             for o2 in self._mirrors_of(out):                   # the splits of this output play it too
+                if getattr(o2.sw, "exact_comp", None) is not None or getattr(out, "comp", None) is not None:
+                    continue                                   # (exact split: it shows the source's own picture - nothing to play)
                 o2._mir_key = (out.index, out._play_n)
                 self.play_index(i, _partner=True, _out=o2)
         if item["wn"] and not _partner:
@@ -49667,11 +49818,7 @@ class App:
         ttk.Button(row, text=self.t("yt_cookies_btn"), takefocus=False, command=open_cookies).pack(side="left")
         ttk.Button(row, text="⚙", width=3, takefocus=False, command=open_adv).pack(side="left", padx=(4, 0))
         ck_lbl.pack(side="left", padx=8)
-        brow = ttk.Frame(win, padding=(14, 8, 14, 0))
-        brow.pack(fill="x")
-        ttk.Button(brow, text="▶  " + self.t("yt_browse"), style="Accent.TButton", takefocus=False,
-                   command=lambda: self.yt_browse(win)).pack(side="left")
-        ttk.Label(brow, text=self.t("yt_browse_hint"), style="Hint.TLabel", wraplength=px(300), justify="left").pack(side="left", padx=8)
+        # («Browse YouTube» removed from this window: a link is pasted / dropped here)
 
         # quality tabs (shown once a link is pasted)
         nb = ttk.Notebook(win)
@@ -54506,7 +54653,7 @@ class App:
         src = self._thumb_src(it) if key is not None else None
         xf = it.get("xf")
         ck = (key, w, h, None if xf_is_default(xf) else json.dumps(xf, sort_keys=True), self.theme_name,
-              src is None and self._src_icon_kind(it), bool(cover))
+              src is None and self._src_icon_kind(it), bool(cover), self._synth_sig(it) if src is None else None)
         ph = self.__dict__.setdefault("_thumb_ph", {})
         if ck in ph:
             return ph[ck]
@@ -54520,7 +54667,9 @@ class App:
                     im.thumbnail((w, h), Image.LANCZOS)
                     bg = Image.new("RGB", (w, h), (0, 0, 0))
                     bg.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
-            else:                                       # no picture (sound, live input, countdown…): the kind's icon on a tile
+            elif it.get("is_countdown") or (it.get("is_capture") and (it.get("cap") or {}).get("kind") == "isf"):
+                bg = self._synth_thumb(it, w, h)          # (countdown / ISF: a picture of their own - the tile was empty)
+            else:                                       # no picture (sound, live input…): the kind's icon on a tile
                 rgb = tuple(v // 257 for v in self.root.winfo_rgb(theme["PANEL"]))
                 bg = Image.new("RGB", (w, h), rgb)
                 kind = self._src_icon_kind(it)
@@ -54537,6 +54686,65 @@ class App:
             ph.clear()
         ph[ck] = img
         return img
+
+    def _synth_sig(self, it):
+        """What a drawn thumbnail depends on (its cache key): the countdown's total / mode, the ISF's name."""
+        if it.get("is_countdown"):
+            cd = it.get("cd") or {}
+            return ("cd", cd.get("total"), cd.get("mode"), it.get("name"))
+        if it.get("is_capture") and (it.get("cap") or {}).get("kind") == "isf":
+            return ("isf", (it.get("cap") or {}).get("lib"), it.get("name"))
+        return None
+
+    def _synth_thumb(self, it, w, h):
+        """A thumbnail drawn by the app for items without a picture file: a countdown (its ring and time, as on its preview)
+        and an ISF effect (a colour field, «ISF» and the effect's name)."""
+        from PIL import Image, ImageDraw, ImageFont
+
+        def font(sz, bold=True):
+            for nm in (("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf") if bold else ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")):
+                try:
+                    return ImageFont.truetype(nm, sz)
+                except OSError:
+                    continue
+            try:
+                return ImageFont.load_default(size=sz)
+            except TypeError:
+                return ImageFont.load_default()
+        S = 2                                                   # drawn at twice the size, then reduced (smooth edges)
+        W_, H_ = w * S, h * S
+        if it.get("is_countdown"):
+            im = Image.new("RGB", (W_, H_), (12, 14, 18))
+            d = ImageDraw.Draw(im)
+            cd = it.get("cd") or {}
+            r = int(min(W_, H_) * 0.40)
+            cx, cy = W_ // 2, H_ // 2
+            th = max(3, r // 7)
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(40, 44, 52), width=th)
+            d.arc((cx - r, cy - r, cx + r, cy + r), start=-90, end=200, fill=(47, 191, 113), width=th)
+            txt = cd_fmt(float(cd.get("total") or 0), float(cd.get("total") or 0)) if cd.get("mode", "down") == "down" else "00:00"
+            f = font(max(8, int(r * 0.55)))
+            bb = d.textbbox((0, 0), txt, font=f)
+            d.text((cx - (bb[2] - bb[0]) / 2 - bb[0], cy - (bb[3] - bb[1]) / 2 - bb[1]), txt, fill=(235, 238, 242), font=f)
+        else:
+            g = Image.new("RGB", (32, 18))                      # a diagonal violet -> teal field (ISF = shaders), drawn small
+            px_ = g.load()
+            for yy in range(18):
+                for xx in range(32):
+                    t = (xx / 31 + yy / 17) / 2
+                    px_[xx, yy] = (int(120 + 30 * (1 - t)), int(40 + 150 * t), int(200 - 20 * t))
+            im = g.resize((W_, H_), Image.BILINEAR)
+            d = ImageDraw.Draw(im)
+            f = font(max(10, H_ // 4))
+            bb = d.textbbox((0, 0), "ISF", font=f)
+            d.text(((W_ - (bb[2] - bb[0])) / 2 - bb[0], H_ * 0.30 - bb[1]), "ISF", fill=(255, 255, 255), font=f)
+            nm = str((it.get("cap") or {}).get("lib") or it.get("name") or "")
+            f2 = font(max(8, H_ // 10), bold=False)
+            while len(nm) > 3 and d.textlength(nm, font=f2) > W_ * 0.9:
+                nm = nm[:-2] + "…"
+            bb = d.textbbox((0, 0), nm, font=f2)
+            d.text(((W_ - (bb[2] - bb[0])) / 2 - bb[0], H_ * 0.66 - bb[1]), nm, fill=(235, 235, 245), font=f2)
+        return im.resize((w, h), Image.LANCZOS)
 
     def _src_icon_kind(self, it):
         if it.get("is_group"):
@@ -57647,7 +57855,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.237", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.238", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -62978,15 +63186,9 @@ class App:
         
         # status bar between the buttons («Add Output» … «2 decks») and the outputs: the whole computer's use
         # (CPU · GPU · RAM · network · disk), once a second
-        resbar = ttk.Frame(self.out_panel, style="Panel.TFrame")
-        resbar.pack(side="top", anchor="w", pady=(0, 6), after=head)
+        resbar = self._res_bar_make(self.out_panel, "Panel.TFrame")
+        resbar.pack(side="top", fill="x", pady=(0, 6), after=head)              # (centred inside)
         self._res_bar = resbar
-        self._res_lbls = {}
-        for k in ("cpu", "gpu", "ram", "net", "disk"):
-            lb = ttk.Label(resbar, text="", style="Hint.TLabel")
-            lb.pack(side="left", padx=6)
-            self._res_lbls[k] = lb
-        self._tip(resbar, "res_tip")
         self._res_mon = ResourceMonitor()
         self.root.after(1200, self._res_update)
         foot = ttk.Frame(self.out_panel, style="Panel.TFrame")
@@ -63018,6 +63220,22 @@ class App:
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.root.bind_all(seq, self._on_outs_wheel, add="+")
 
+    def _res_bar_make(self, parent, style=None):
+        """A resource bar (CPU · GPU · RAM · network · disk); every bar made here is updated once a second (the outputs' panel
+        has one, the Presets view one more under «Save list… / Import list…»)."""
+        bar = ttk.Frame(parent, style=style) if style else ttk.Frame(parent)
+        lbls = {}
+        for k in ("cpu", "gpu", "ram", "net", "disk"):
+            lbls[k] = ttk.Label(bar, text="", style="Hint.TLabel")
+        self._flow(bar, list(lbls.values()), padx=10, pady=2, center=True)    # (a narrow pane: 2 lines, centred)
+        self._tip(bar, "res_tip")
+        sets = self.__dict__.setdefault("_res_sets", [])
+        sets[:] = [x for x in sets if x[0].winfo_exists()]
+        sets.append((bar, lbls))
+        if not self.__dict__.get("_res_lbls"):
+            self._res_lbls = lbls
+        return bar
+
     def _res_update(self):
         """The resource bar: values from the ResourceMonitor thread; green / amber / red by load."""
         if self._closing:
@@ -63025,7 +63243,9 @@ class App:
         try:
             v = self._res_mon.values
             theme = THEMES[self.theme_name]
-            for k, lb in self._res_lbls.items():
+            relay = set()
+            for k, lb in [(k, lb) for bar_, lbls_ in list(self.__dict__.get("_res_sets", [])) if bar_.winfo_exists()
+                          for k, lb in lbls_.items()]:
                 x = v.get(k)
                 if x is None:
                     txt = f"{self.t('res_' + k)} —"
@@ -63039,6 +63259,9 @@ class App:
                 col = theme["MUTED"] if x is None else ("#2fbf71" if x < 60 else ("#e6a700" if x < 85 else "#ef5350"))
                 if lb.cget("text") != txt:
                     lb.configure(text=txt, foreground=col)
+                    relay.add(lb.master)
+            for b in relay:                                  # (a label's width changed: the bar is laid out again)
+                b.event_generate("<Configure>")
         except (tk.TclError, AttributeError, KeyError):
             pass
         self.root.after(1000, self._res_update)
@@ -63068,20 +63291,47 @@ class App:
         except tk.TclError:
             return OUT_PANEL_W + 40
 
-    def _flow(self, frame, widgets, padx=6, pady=4):
+    def _flow(self, frame, widgets, padx=6, pady=4, center=False):
         """Lays the widgets left to right and wraps to a new line when the frame is too narrow (nothing is ever hidden)."""
+        # each widget is placed at its own width: on a shared grid a wrapped line widened the columns above it («Add Output»
+        # took the width of «Multiview» under it - a gap before «Identify Screens»)
+        def pads():
+            try:
+                v = [int(float(str(x))) for x in str(frame.cget("padding")).split()] if str(frame.cget("padding")).strip() else []
+            except (tk.TclError, ValueError):
+                v = []
+            v = (v + [0, 0, 0, 0])[:4] if len(v) != 2 else [v[0], v[1], v[0], v[1]]
+            if len(v) == 4 and str(frame.cget("padding")).strip() and len(str(frame.cget("padding")).split()) == 1:
+                v = [v[0]] * 4
+            return v                                        # left, top, right, bottom
+
         def lay(_e=None):
             try:
-                avail = max(1, frame.winfo_width())
-                x, r, c = 0, 0, 0
-                for w in widgets:
-                    wid = w.winfo_reqwidth() + padx
-                    if c and x + wid > avail:
-                        r, c, x = r + 1, 0, 0
-                    w.grid(row=r, column=c, sticky="w", padx=(0, padx), pady=(0 if r == 0 else pady, 0))
-                    for cc in range(c + 1, len(widgets)):
-                        frame.grid_columnconfigure(cc, weight=0)
-                    c, x = c + 1, x + wid
+                pl, pt, pr_, pb = pads()
+                avail = max(1, frame.winfo_width() - pl - pr_)
+                lines, cur, x = [], [], 0
+                for w in widgets:                           # (lines first: centred lines need their own width)
+                    ww = w.winfo_reqwidth()
+                    if cur and x + ww > avail:
+                        lines.append((cur, x - padx))
+                        cur, x = [], 0
+                    cur.append(w)
+                    x += ww + padx
+                if cur:
+                    lines.append((cur, x - padx))
+                y = 0
+                line_h = 0
+                for k, (ws, lw) in enumerate(lines):
+                    if k:
+                        y += line_h + pady
+                    line_h = max(w.winfo_reqheight() for w in ws)
+                    x = max(0, (avail - lw) // 2) if center else 0
+                    for w in ws:
+                        w.place(x=pl + x, y=pt + y)
+                        x += w.winfo_reqwidth() + padx
+                h = pt + y + line_h + pb
+                if line_h and str(frame.cget("height")) != str(h):
+                    frame.configure(height=h)
             except tk.TclError:
                 pass
         frame.bind("<Configure>", lay, add="+")
@@ -63491,21 +63741,20 @@ class App:
         self.vpane.add(lower, weight=0)
         bar = ttk.Frame(mid)
         bar.pack(fill="x", pady=(0, 4))
+        # (laid out by _flow: each button at its own width, a new line when the column is narrow - with «Videocall options»
+        # added, packing them in one row hid «Triggers», «Videocall options» and «About» on a 1600 px screen)
         self.import_btn = self._btn(bar, "btn_import", self._open_import_menu)
-        self.import_btn.pack(side="left", padx=(0, 4))
-        self._btn(bar, "btn_group", self.add_group).pack(side="left", padx=(0, 4))
         self.view_btn = ttk.Button(bar, text=self.t("btn_view") + " ▾", takefocus=False, command=self._open_view_menu)
-        self.view_btn.pack(side="left", padx=(0, 4))
-        self._vsep(bar).pack(side="left", fill="y", padx=8, pady=3)
-        self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()).pack(side="left")
-        self._btn(bar, "btn_pip", self.open_pip_settings).pack(side="left", padx=(4, 0))
-        self._btn(bar, "btn_triggers", self.open_triggers).pack(side="left", padx=(4, 0))
-        help_btn = self._btn(bar, "btn_about", self._show_hint)
-        help_btn.pack(side="right", padx=(8, 0))
-        for text, key, d in (("▼", "btn_down", 1), ("▲", "btn_up", -1)):       # icon only; the full text is the tooltip
+        wl = [self.import_btn, self._btn(bar, "btn_group", self.add_group), self.view_btn,
+              self._btn(bar, "btn_audio_routing", lambda: self._open_audio_routing()),
+              self._btn(bar, "btn_pip", self.open_pip_settings), self._btn(bar, "btn_triggers", self.open_triggers),
+              self._btn(bar, "btn_vcall_opts", self.open_vcall_room)]
+        for text, key, d in (("▲", "btn_up", -1), ("▼", "btn_down", 1)):       # icon only; the full text is the tooltip
             mb = self._icon(bar, text, lambda d=d: self.move_selected(d), key, width=3)
             mb.configure(style="TButton")
-            mb.pack(side="right", padx=(0, 0 if d == 1 else 4))
+            wl.append(mb)
+        wl.append(self._btn(bar, "btn_about", self._show_hint))
+        self._flow(bar, wl, padx=4)
 
         holder = ttk.Frame(mid)
         holder.pack(fill="both", expand=True)

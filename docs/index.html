@@ -289,7 +289,8 @@ var F=[
 ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18','Controlo remoto','Remote control','Web server no browser de qualquer dispositivo (com escolha da placa de rede) e API para Bitfocus Companion.','A web server for any device\'s browser (with a choice of network card) and a Bitfocus Companion API.']
 ];
 var P=[
-{k:'windows',n:'Windows',r:['Windows 10/11 · x64','Windows 10/11 · x64'],f:'.zip'},
+{k:'windows-x64-installer',n:'Windows',r:['Instalador · Windows 10/11 · x64','Installer · Windows 10/11 · x64'],f:'.zip (setup.exe)'},
+{k:'windows-x64.zip',n:'Windows Portable',r:['Sem instalação · Windows 10/11 · x64','No installation · Windows 10/11 · x64'],f:'.zip'},
 {k:'macos-intel',n:'macOS Intel',r:['macOS 11 Big Sur ou superior','macOS 11 Big Sur or later'],f:'.dmg'},
 {k:'macos-apple-silicon',n:'macOS Apple Silicon',r:['Chips M1, M2, M3, M4…','M1, M2, M3, M4… chips'],f:'.dmg'},
 {k:'ubuntu',n:'Ubuntu',r:['22.04 ou superior · amd64','22.04 or later · amd64'],f:'.deb'},
@@ -300,7 +301,7 @@ try{var s=localStorage.getItem('mmp-lang');if(s==='en'||s==='pt')lang=s;else if(
 
 // detect OS
 (function(){var u=navigator.userAgent||'',p=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||'';
-if(/Win/i.test(p)||/Windows/i.test(u))mine='windows';
+if(/Win/i.test(p)||/Windows/i.test(u))mine='windows-x64-installer';
 else if(/Mac/i.test(p)||/Mac OS X/i.test(u)){mine='macos-apple-silicon';try{var c=document.createElement('canvas').getContext('webgl');var d=c&&c.getExtension('WEBGL_debug_renderer_info');var g=d?c.getParameter(d.UNMASKED_RENDERER_WEBGL):'';if(/Intel|AMD|Radeon/i.test(g))mine='macos-intel'}catch(e){}}
 else if(/Ubuntu/i.test(u))mine='ubuntu';else if(/Linux/i.test(p)&&!/Android/i.test(u))mine='debian';})();
 

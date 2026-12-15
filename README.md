@@ -38,7 +38,8 @@ Ready-to-run builds are compiled automatically by GitHub Actions for every new b
 
 | System | File |
 |---|---|
-| Windows 10/11 x64 | `…-windows-x64.zip` (libmpv, ffmpeg and yt-dlp included) |
+| Windows 10/11 x64 — installer | `…-windows-x64-installer.zip` (setup .exe: Start menu, desktop shortcut, uninstaller) |
+| Windows 10/11 x64 — portable | `Multi-Monitor-Player-Portable-…-windows-x64.zip` (unzip and run; libmpv, ffmpeg and yt-dlp included) |
 | macOS Intel, 11 Big Sur or later | `…-macos-intel.dmg` |
 | macOS Apple Silicon | `…-macos-apple-silicon.dmg` |
 | Ubuntu 22.04 or later | `…-ubuntu-amd64.deb` |
@@ -122,7 +123,8 @@ As versões prontas a usar são compiladas automaticamente pelo GitHub Actions e
 
 | Sistema | Ficheiro |
 |---|---|
-| Windows 10/11 x64 | `…-windows-x64.zip` (inclui libmpv, ffmpeg e yt-dlp) |
+| Windows 10/11 x64 — instalador | `…-windows-x64-installer.zip` (setup .exe: menu Iniciar, atalho no ambiente de trabalho, desinstalador) |
+| Windows 10/11 x64 — portable | `Multi-Monitor-Player-Portable-…-windows-x64.zip` (descompactar e abrir; inclui libmpv, ffmpeg e yt-dlp) |
 | macOS Intel, 11 Big Sur ou mais recente | `…-macos-intel.dmg` |
 | macOS Apple Silicon | `…-macos-apple-silicon.dmg` |
 | Ubuntu 22.04 ou mais recente | `…-ubuntu-amd64.deb` |

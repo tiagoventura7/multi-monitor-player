@@ -6,7 +6,7 @@ name: Build
 on:
   push:
     branches: [main]
-    paths: [player.py, requirements.txt, .github/workflows/build.yml, "release-notes/**"]
+    paths: [player.py, requirements.txt, .github/workflows/build.yml, "release-notes/**", "installer/**"]
   workflow_dispatch:
 
 permissions:
@@ -109,8 +109,26 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          $zip = "out/Multi-Monitor-Player-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64.zip"
+          # «Portable» in the name; it still ends in «-windows-x64.zip», the name «Update app» of older versions looks for
+          $zip = "out/Multi-Monitor-Player-Portable-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64.zip"
           Compress-Archive -Path "dist/$env:APP_NAME" -DestinationPath $zip -CompressionLevel Optimal
+      - name: Instalador (Inno Setup)
+        continue-on-error: true            # (a failed installer never holds back the release)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source }
+          if (-not $iscc) { throw "Inno Setup (ISCC.exe) não encontrado" }
+          $b = "${{ needs.version.outputs.build }}" -replace '^v', ''
+          $name = "Multi-Monitor-Player-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64-setup"
+          New-Item -ItemType Directory -Force setup | Out-Null
+          & $iscc /Q "/DAppVer=${{ needs.version.outputs.version }}" "/DBuild=$b" "/DSrcDir=$PWD\dist\$env:APP_NAME" `
+            "/DIconFile=$PWD\icon.ico" "/DOutDir=$PWD\setup" "/DOutName=$name" installer\windows.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+          Compress-Archive -Path "setup\$name.exe" `
+            -DestinationPath "out/Multi-Monitor-Player-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64-installer.zip" `
+            -CompressionLevel Optimal
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
@@ -404,7 +422,8 @@ jobs:
             for f in art/*; do
               n=$(basename "$f")
               case "$n" in
-                *windows-x64*) s="Windows 10/11 (64 bits) — descompactar e abrir «Multi-Monitor Player.exe»";;
+                *windows-x64-installer*) s="Windows 10/11 (64 bits) — instalador: descompactar e abrir o «…-setup.exe»";;
+                *windows-x64*) s="Windows 10/11 (64 bits) — Portable (sem instalação): descompactar e abrir «Multi-Monitor Player.exe»";;
                 *macos-intel*) s="macOS Intel (11 Big Sur ou mais recente) — abrir o .dmg e arrastar a app; 1.ª vez: botão direito › Abrir";;
                 *macos-apple-silicon*) s="macOS Apple Silicon (M1/M2/M3/M4) — abrir o .dmg e arrastar a app; 1.ª vez: botão direito › Abrir";;
                 *ubuntu*) s="Ubuntu 22.04 ou mais recente — sudo apt install ./ficheiro.deb";;

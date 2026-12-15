@@ -1,0 +1,26 @@
+{
+	"id": "multimonitor-player",
+	"name": "Multi-Monitor Player",
+	"shortname": "mmp",
+	"description": "Control of the Multi-Monitor Player (Windows multi-output media player): playlist, outputs, volume, mute, blackout, recording, NDI",
+	"version": "0.0.0",
+	"license": "MIT",
+	"repository": "git+https://github.com/bitfocus/companion-module-multimonitor-player.git",
+	"bugs": "https://github.com/bitfocus/companion-module-multimonitor-player/issues",
+	"maintainers": [
+		{
+			"name": "Tiago Ventura",
+			"email": ""
+		}
+	],
+	"legacyIds": [],
+	"runtime": {
+		"type": "node22",
+		"api": "nodejs-ipc",
+		"apiVersion": "0.0.0",
+		"entrypoint": "../src/main.js"
+	},
+	"manufacturer": "Multi-Monitor Player",
+	"products": ["Multi-Monitor Player"],
+	"keywords": ["media player", "playback", "video", "playlist", "mpv"]
+}

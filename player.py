@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.236)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.237)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3404,7 +3404,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.236":
+            if fh.read().strip() == "v5.38.237":
                 return
     except OSError:
         pass
@@ -3413,7 +3413,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.236")
+                fh.write("v5.38.237")
         except OSError:
             pass
         try:
@@ -3561,7 +3561,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.236")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.237")}
     except OSError:
         skipped = set()
 
@@ -3605,7 +3605,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.236\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.237\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3688,7 +3688,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.236\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.237\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4049,7 +4049,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.236 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.237 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18201,8 +18201,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.236"
-APP_VERSION = "Beta V0.38"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.237"
+APP_VERSION = "Beta V0.39"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18210,7 +18210,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.236» / «...-build-v5.38.236-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.237» / «...-build-v5.38.237-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -20189,6 +20189,20 @@ STR["pt"].update({
     "st_installing_x": "A instalar {name}…", "nx_ytnext": "Sugestão do YouTube",
     "st_yt_sugg": "A seguir: sugestão do YouTube para «{name}» adicionada à lista", "st_yt_sugg_none": "YouTube: nenhuma sugestão encontrada", "xf_pv_none": "(sem imagem do output: liga-o e reproduz um item)",
 })
+STR["en"].update({"wsrv_play_all": "▶ Play all", "wsrv_stop_all": "■ Stop all", "wsrv_blackout": "Black screen", "wsrv_mute_all": "Mute all",
+                  "wsrv_preview": "Show / hide the output's picture", "wsrv_loop": "Loop the item on air", "wsrv_vcam": "Camera",
+                  "wsrv_sel_up": "Select the previous item", "wsrv_sel_down": "Select the next item", "wsrv_pip_stop": "Click: stop this PiP",
+                  "wsrv_cd_start": "Countdown: start / pause", "wsrv_cd_reset": "Countdown: back to the start", "wsrv_play_item": "Play",
+                  "wsrv_seek": "Click: go to that point", "wsrv_items_hint": "Click = select · double click or ▶ = play · GO plays the selected item"})
+STR["pt"].update({"wsrv_play_all": "▶ Reproduzir tudo", "wsrv_stop_all": "■ Parar tudo", "wsrv_blackout": "Ecrã preto", "wsrv_mute_all": "Silenciar tudo",
+                  "wsrv_preview": "Mostrar / esconder a imagem do output", "wsrv_loop": "Repetir o item no ar", "wsrv_vcam": "Câmara",
+                  "wsrv_sel_up": "Selecionar o item anterior", "wsrv_sel_down": "Selecionar o item seguinte", "wsrv_pip_stop": "Clique: parar este PiP",
+                  "wsrv_cd_start": "Contagem: iniciar / pausar", "wsrv_cd_reset": "Contagem: voltar ao início", "wsrv_play_item": "Reproduzir",
+                  "wsrv_seek": "Clique: ir para esse ponto", "wsrv_items_hint": "Clique = selecionar · duplo clique ou ▶ = reproduzir · GO reproduz o item selecionado"})
+STR["en"].update({"di_gl": "Graphics card: {ren} · OpenGL {ver}. The 2-deck engine needs OpenGL 2.0 or newer from the card's own driver (not Windows' software OpenGL, used when the driver is missing or through some remote desktops).",
+                  "di_cda": "• Countdowns with animated themes (they need OpenGL 3.3)"})
+STR["pt"].update({"di_gl": "Placa gráfica: {ren} · OpenGL {ver}. O motor de 2 decks precisa de OpenGL 2.0 ou mais recente, do próprio driver da placa (não o OpenGL por software do Windows, usado quando falta o driver ou nalguns acessos remotos).",
+                  "di_cda": "• Contagens com temas animados (precisam de OpenGL 3.3)"})
 STR["en"].update({"close_save_title": "Save show", "show_untitled": "untitled",
                   "close_save_q": "The show «{name}» has changes that were not saved.\n\nSave them before closing?\n\nYes: save · No: close without saving · Cancel: keep the app open"})
 STR["pt"].update({"close_save_title": "Guardar espetáculo", "show_untitled": "sem nome",
@@ -23707,7 +23721,7 @@ def web_parse_addr(text):
     return host, max(1, min(65535, port))
 
 
-WEB_INDEX_HTML = '<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>Multi-Monitor Player</title><style>\n:root{--bg:#16181d;--panel:#1f232b;--fg:#e6e8ec;--muted:#8a8f98;--acc:#3d8bfd;--red:#e5484d;--green:#30a46c;--line:#2d323c}\n*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,Segoe UI,Roboto,sans-serif}\nheader{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}header h1{font-size:16px;margin:0;flex:1}\nmain{display:flex;gap:10px;padding:10px;flex-wrap:wrap;align-items:flex-start}\n.out{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;width:340px}\n.out h2{font-size:15px;margin:0 0 6px;display:flex;justify-content:space-between}.item{color:var(--fg);margin:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.bar{height:6px;background:#2a2f39;border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}\n.times{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:3px 0 8px}\nbutton{background:#2a2f39;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:7px 10px;font:inherit;cursor:pointer}button:hover{border-color:var(--acc)}\nbutton.on{background:var(--acc);border-color:var(--acc);color:#fff}button.red{background:var(--red);border-color:var(--red);color:#fff}\n.btns{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}input[type=range]{width:100%}a.b{display:inline-block;text-decoration:none}\n#items{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;flex:1;min-width:300px}\n#items table{width:100%;border-collapse:collapse}#items td{padding:5px 6px;border-bottom:1px solid var(--line)}#items tr.air td{color:var(--green);font-weight:bold}\n#items tr{cursor:pointer}#items tr:hover td{background:#262b34}.muted{color:var(--muted)}\n</style></head><body><header><h1>Multi-Monitor Player</h1><span id="conn" class="muted"></span></header>\n<main><div id="outs" style="display:flex;gap:10px;flex-wrap:wrap"></div><div id="items"><p class="muted" id="ihint"></p><table><tbody id="list"></tbody></table></div></main>\n<script>\nconst KEY=new URLSearchParams(location.search).get("key")||"",K="key="+encodeURIComponent(KEY),Q=s=>document.querySelector(s);let T={};\nconst cmd=(c,p)=>fetch(`/api/${c}?${K}&`+new URLSearchParams(p||{})).then(()=>setTimeout(poll0,100));\nfunction card(o){let d=Q("#o"+o.num);if(!d){d=document.createElement("div");d.className="out";d.id="o"+o.num;Q("#outs").appendChild(d);\nd.innerHTML=`<h2><span class="n"></span><span class="muted sig"></span></h2><div class="item"></div><div class="bar"><i></i></div><div class="times"><span class="pos"></span><span class="tot"></span><span class="rem"></span></div>\n<div class="btns"><button data-c="prev">⏮</button><button data-c="pause">⏯</button><button data-c="stop">⏹</button><button data-c="next">⏭</button><button data-c="mute" class="mute">🔇</button></div>\n<input type="range" min="0" max="100" class="vol"><div class="btns"><button data-c="output" class="pw"></button><button data-c="ndi" class="ndi">NDI</button><button data-c="rec" class="rec">⏺ REC</button><a class="b dmx"><button>◈ DMX</button></a></div>`;\nd.querySelectorAll("button[data-c]").forEach(b=>b.onclick=()=>cmd(b.dataset.c,{output:o.num}));d.querySelector(".vol").onchange=e=>cmd("volume",{output:o.num,value:e.target.value});d.querySelector(".dmx").href=`/dmx?o=${o.num}&${K}`}\nd.querySelector(".n").textContent=o.name;d.querySelector(".sig").textContent=o.playing?"▶":(o.paused?"⏸":"");d.querySelector(".item").textContent=o.item?(o.item_index+". "+o.item):"—";\nd.querySelector(".bar i").style.width=o.pct+"%";d.querySelector(".pos").textContent=o.pos_txt;d.querySelector(".rem").textContent=o.live?"LIVE":o.rem_txt;d.querySelector(".tot").textContent=o.sigma||"";\nconst v=d.querySelector(".vol");if(document.activeElement!==v)v.value=o.volume;d.querySelector(".mute").className="mute"+(o.mute?" red":"");\nd.querySelector(".pw").textContent=o.on?(T.wsrv_off||"Off"):(T.wsrv_on||"On");d.querySelector(".ndi").className="ndi"+(o.ndi?" on":"");d.querySelector(".rec").className="rec"+(o.rec?" red":"")}\nfunction poll0(){return fetch(`/api/state?${K}`).then(r=>r.json()).then(s=>{T=s.t||T;Q("#ihint").textContent=T.wsrv_items_hint||"";const seen=new Set();(s.outputs||[]).forEach(o=>{seen.add("o"+o.num);card(o)});\ndocument.querySelectorAll(".out").forEach(d=>{if(!seen.has(d.id))d.remove()});const tb=Q("#list");tb.innerHTML="";(s.items||[]).forEach(it=>{const tr=document.createElement("tr");if(it.on_air)tr.className="air";\ntr.innerHTML=`<td class="muted">${it.index}</td><td>${it.group?"▸ ":""}${it.name.replace(/</g,"&lt;")}</td><td class="muted">${it.output?("Output "+it.output):""}</td>`;if(!it.group){tr.onclick=()=>cmd("select",{item:it.index});tr.ondblclick=()=>cmd("play",{item:it.index})}tb.appendChild(tr)});\nQ("#conn").textContent="● online"}).catch(()=>{Q("#conn").textContent="○ offline"})}\nfunction poll(){poll0().finally(()=>setTimeout(poll,500))}poll();\n</script></body></html>\n'
+WEB_INDEX_HTML = '<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>Multi-Monitor Player</title><style>\n:root{--bg:#16181d;--panel:#1f232b;--fg:#e6e8ec;--muted:#8a8f98;--acc:#3d8bfd;--red:#e5484d;--green:#30a46c;--amber:#e6a700;--line:#2d323c}\n*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,Segoe UI,Roboto,sans-serif}\nheader{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;z-index:5}\nheader h1{font-size:16px;margin:0 8px 0 0}#gbar{display:flex;gap:6px;flex-wrap:wrap;flex:1}\nmain{display:flex;gap:10px;padding:10px;flex-wrap:wrap;align-items:flex-start}\n.out{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--line);border-radius:8px;padding:10px;width:350px}\n.out h2{font-size:15px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:6px}.out h2 .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.item{margin:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.prev{display:none;width:100%;aspect-ratio:16/9;background:#000;border-radius:4px;margin:4px 0;object-fit:contain}.prev.on{display:block}\n.bar{height:10px;background:#2a2f39;border-radius:5px;overflow:hidden;cursor:pointer}.bar i{display:block;height:100%;background:var(--acc);pointer-events:none}\n.vu{display:flex;flex-direction:column;gap:2px;margin:6px 0}.vu b{display:block;height:4px;background:#2a2f39;border-radius:2px;overflow:hidden}.vu b i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--green) 0 70%,var(--amber) 70% 90%,var(--red) 90%)}\n.times{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:3px 0 6px}\nbutton{background:#2a2f39;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:7px 10px;font:inherit;cursor:pointer;min-width:38px}button:hover{border-color:var(--acc)}\nbutton.on{background:var(--acc);border-color:var(--acc);color:#fff}button.red{background:var(--red);border-color:var(--red);color:#fff}button.grn{background:var(--green);border-color:var(--green);color:#fff}\n.btns{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.vrow{display:flex;align-items:center;gap:8px}.vrow input{flex:1}.vrow span{width:34px;text-align:right;color:var(--muted)}\na.b{display:inline-block;text-decoration:none}.pips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.pip{font-size:12px;background:#2b3442;border-radius:10px;padding:3px 8px;cursor:pointer}.pip:hover{background:var(--red)}\n#items{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;flex:1;min-width:320px}\n#items table{width:100%;border-collapse:collapse}#items td{padding:5px 6px;border-bottom:1px solid var(--line)}#items tr.air td{color:var(--green);font-weight:bold}\n#items tr.sel td{background:#2b4a7a}#items tr{cursor:pointer}#items tr:hover td{background:#262b34}#items td.act{white-space:nowrap;text-align:right}#items td.act button{padding:3px 8px;min-width:30px}\n.muted{color:var(--muted)}#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--red);color:#fff;padding:8px 14px;border-radius:6px;display:none;max-width:90%;z-index:9}\n</style></head><body><header><h1>Multi-Monitor Player</h1><div id="gbar">\n<button id="g_play" class="grn"></button><button id="g_stop" class="red"></button><button id="g_go"></button>\n<button id="g_up">▲</button><button id="g_down">▼</button><button id="g_bo"></button><button id="g_mute"></button></div><span id="conn" class="muted"></span></header>\n<main><div id="outs" style="display:flex;gap:10px;flex-wrap:wrap"></div><div id="items"><p class="muted" id="ihint"></p><table><tbody id="list"></tbody></table></div></main><div id="toast"></div>\n<script>\nconst KEY=new URLSearchParams(location.search).get("key")||"",K="key="+encodeURIComponent(KEY),Q=s=>document.querySelector(s);let T={},S={},items=[],prevOn={};\nconst D={wsrv_play_all:"▶ Play all",wsrv_stop_all:"■ Stop all",wsrv_go:"GO",wsrv_blackout:"Black screen",wsrv_mute_all:"Mute all",wsrv_preview:"Preview",wsrv_loop:"Loop",\nwsrv_vcam:"Camera",wsrv_on:"On",wsrv_off:"Off",wsrv_sel_up:"Select previous item",wsrv_sel_down:"Select next item",wsrv_pip_stop:"Click: stop this PiP",wsrv_cd_start:"Start / pause",wsrv_cd_reset:"Reset",wsrv_play_item:"Play",wsrv_items_hint:"Click = select · double click = play",wsrv_seek:"Click: go to that point"};\nconst t=k=>T[k]||D[k]||k,esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",\'"\':"&quot;"})[c]);\nfunction toast(m){const d=Q("#toast");d.textContent=m;d.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>d.style.display="none",4000)}\nconst cmd=(c,p)=>fetch(`/api/${c}?${K}&`+new URLSearchParams(p||{})).then(r=>r.json()).then(r=>{if(r&&r.ok===false&&r.error)toast(r.error)}).catch(()=>toast("offline")).finally(()=>setTimeout(poll0,80));\nQ("#g_play").onclick=()=>cmd("action",{name:"play_all"});Q("#g_stop").onclick=()=>cmd("action",{name:"stop_all"});Q("#g_go").onclick=()=>cmd("go");\nQ("#g_up").onclick=()=>cmd("select_prev");Q("#g_down").onclick=()=>cmd("select_next");Q("#g_bo").onclick=()=>cmd("blackout");Q("#g_mute").onclick=()=>cmd("mute",{output:"all"});\nfunction card(o){let d=Q("#o"+o.num);if(!d){d=document.createElement("div");d.className="out";d.id="o"+o.num;Q("#outs").appendChild(d);\nd.innerHTML=`<h2><span class="n"></span><span class="muted sig"></span><button class="pv" style="padding:3px 8px">👁</button></h2><img class="prev"><div class="item"></div><div class="bar"><i></i></div>\n<div class="times"><span class="pos"></span><span class="tot"></span><span class="rem"></span></div><div class="vu"><b><i></i></b><b><i></i></b></div>\n<div class="btns"><button data-c="prev">⏮</button><button data-c="play">▶</button><button data-c="pause">⏸</button><button data-c="stop">⏹</button><button data-c="next">⏭</button><button data-c="loop" class="loop">🔁</button><button data-c="mute" class="mute">🔇</button></div>\n<div class="vrow"><input type="range" min="0" max="100" class="vol"><span class="vv"></span></div>\n<div class="btns"><button data-c="output" class="pw"></button><button data-c="ndi" class="ndi">NDI</button><button data-c="vcam" class="vcam"></button><button data-c="rec" class="rec">⏺ REC</button><a class="b dmx"><button>◈ DMX</button></a></div><div class="pips"></div>`;\nd.querySelectorAll("button[data-c]").forEach(b=>b.onclick=()=>cmd(b.dataset.c,{output:o.num}));\nd.querySelector(".vol").oninput=e=>{d.querySelector(".vv").textContent=e.target.value};d.querySelector(".vol").onchange=e=>cmd("volume",{output:o.num,value:e.target.value});\nd.querySelector(".bar").onclick=e=>{const r=e.currentTarget.getBoundingClientRect();cmd("seek",{output:o.num,pct:(100*(e.clientX-r.left)/r.width).toFixed(2)})};\nd.querySelector(".pv").onclick=()=>{prevOn[o.num]=!prevOn[o.num];const im=d.querySelector(".prev");im.classList.toggle("on",prevOn[o.num]);im.src=prevOn[o.num]?`/web/stream/${o.num}.mjpg?w=480&${K}&t=${Date.now()}`:""};\nd.querySelector(".dmx").href=`/dmx?o=${o.num}&${K}`}\nd.style.borderTopColor=o.color||"var(--line)";d.querySelector(".n").textContent=o.num+" · "+o.name;d.querySelector(".sig").textContent=o.playing?"▶":(o.paused?"⏸":"");\nd.querySelector(".item").textContent=o.item?(o.item_index+". "+o.item):"—";d.querySelector(".bar i").style.width=(o.pct||0)+"%";d.querySelector(".bar").title=t("wsrv_seek");\nd.querySelector(".pos").textContent=o.pos_txt||"";d.querySelector(".rem").textContent=o.live?"LIVE":(o.rem_txt||"");d.querySelector(".tot").textContent=o.sigma||o.dur_txt||"";\nconst vu=o.vu||[0,0];d.querySelectorAll(".vu b i").forEach((x,k)=>x.style.width=Math.round(100*Math.min(1,vu[k]||0))+"%");\nconst v=d.querySelector(".vol");if(document.activeElement!==v){v.value=o.volume;d.querySelector(".vv").textContent=o.volume}\nd.querySelector(".mute").className="mute"+(o.mute?" red":"");d.querySelector(".loop").className="loop"+(o.repeat?" on":"");d.querySelector(".loop").title=t("wsrv_loop");\nd.querySelector(".pw").textContent=o.on?t("wsrv_off"):t("wsrv_on");d.querySelector(".ndi").className="ndi"+(o.ndi?" on":"");\nd.querySelector(".vcam").textContent="🎥 "+t("wsrv_vcam");d.querySelector(".vcam").className="vcam"+(o.vcam?" on":"");d.querySelector(".rec").className="rec"+(o.rec?" red":"");\nd.querySelector(".rec").textContent=o.rec?("⏺ "+fmt(o.rec_time)):"⏺ REC";d.querySelector(".pv").className="pv"+(prevOn[o.num]?" on":"");d.querySelector(".pv").title=t("wsrv_preview");\nconst pp=d.querySelector(".pips"),pk=Object.keys(o.pips||{}).sort();const sig=pk.map(k=>k+":"+o.pips[k]).join(",");if(pp.dataset.s!==sig){pp.dataset.s=sig;pp.innerHTML="";\npk.forEach(k=>{const it=items[o.pips[k]-1],s=document.createElement("span");s.className="pip";s.title=t("wsrv_pip_stop");s.textContent=`PiP ${k}: ${it?it.name:o.pips[k]} ✕`;s.onclick=()=>cmd("pip",{output:o.num,pip:k,state:"off"});pp.appendChild(s)})}}\nfunction fmt(s){s=Math.max(0,Math.round(s||0));return `${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`}\nfunction poll0(){return fetch(`/api/state?${K}`).then(r=>r.json()).then(s=>{S=s;T=s.t||T;items=s.items||[];Q("#ihint").textContent=t("wsrv_items_hint");\nQ("#g_play").textContent=t("wsrv_play_all");Q("#g_stop").textContent=t("wsrv_stop_all");Q("#g_go").textContent="GO ▶";Q("#g_up").title=t("wsrv_sel_up");Q("#g_down").title=t("wsrv_sel_down");\nQ("#g_bo").textContent="⬛ "+t("wsrv_blackout");Q("#g_bo").className=s.blackout?"red":"";Q("#g_mute").textContent="🔇 "+t("wsrv_mute_all");Q("#g_mute").className=s.mute_all?"red":"";\nconst seen=new Set();(s.outputs||[]).forEach(o=>{seen.add("o"+o.num);card(o)});document.querySelectorAll(".out").forEach(d=>{if(!seen.has(d.id))d.remove()});\nconst tb=Q("#list");tb.innerHTML="";items.forEach(it=>{const tr=document.createElement("tr");tr.className=(it.on_air?"air ":"")+(it.index===s.selected?"sel":"");\nconst cd=it.cd?`<button data-a="cd" title="${esc(t("wsrv_cd_start"))}">⏯</button><button data-a="cdr" title="${esc(t("wsrv_cd_reset"))}">⟲</button>`:"";\ntr.innerHTML=`<td class="muted">${it.index}</td><td>${it.group?"▸ ":""}${esc(it.name)}${it.repeat?" 🔁":""}${it.pip?` <span class="muted">PiP ${it.pip}</span>`:""}</td><td class="muted">${it.output?("Output "+it.output):""}</td><td class="act">${it.group?"":cd+`<button data-a="play" title="${esc(t("wsrv_play_item"))}">▶</button>`}</td>`;\nif(!it.group){tr.onclick=e=>{const a=e.target.dataset&&e.target.dataset.a;if(a==="play")cmd("play",{item:it.index});else if(a==="cd")cmd("countdown",{item:it.index,do:"toggle"});else if(a==="cdr")cmd("countdown",{item:it.index,do:"reset"});else cmd("select",{item:it.index})};\ntr.ondblclick=e=>{if(!(e.target.dataset&&e.target.dataset.a))cmd("play",{item:it.index})}}tb.appendChild(tr)});\nQ("#conn").textContent="● online"}).catch(()=>{Q("#conn").textContent="○ offline"})}\nfunction poll(){poll0().finally(()=>setTimeout(poll,500))}poll();\n</script></body></html>\n'
 
 WEB_DMX_HTML = '<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n<title>MMP · DMX</title><style>\n:root{--bg:#16181d;--panel:#1f232b;--fg:#e6e8ec;--muted:#8a8f98;--acc:#3d8bfd;--red:#e5484d;--green:#30a46c;--line:#2d323c}\n*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,Segoe UI,Roboto,sans-serif}\nheader{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}\nheader a{color:var(--acc);text-decoration:none}header h1{font-size:16px;margin:0;flex:1}\nmain{display:flex;gap:10px;padding:10px;align-items:flex-start}#left{flex:1;min-width:0}#right{width:400px;flex:none}\n@media(max-width:900px){main{flex-direction:column}#right{width:100%}}\n.hint{color:var(--muted);font-size:12px;margin:0 0 6px}\n#stage{position:relative;background:#000;width:100%;touch-action:none;user-select:none}\n#cv{display:block;width:100%;height:auto;cursor:crosshair}\nfieldset{border:1px solid var(--line);border-radius:6px;margin:0 0 10px;padding:8px 10px}legend{color:var(--muted);padding:0 4px}\n.row{display:flex;align-items:center;gap:8px;margin:4px 0}.row label{min-width:120px;color:var(--fg)}\ninput,select,button{background:#2a2f39;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:5px 7px;font:inherit}\ninput[type=number]{width:80px}input[type=text]{width:150px}input[type=range]{flex:1}\nbutton{cursor:pointer}button:hover{border-color:var(--acc)}button.acc{background:var(--acc);border-color:var(--acc);color:#fff}\ntable{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:center}\nth{color:var(--muted);font-weight:normal}td:first-child,th:first-child{text-align:left}tr.sel td{background:#2b4a7a}tbody tr{cursor:pointer}\n.grid2{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:4px 8px;align-items:center}\n#status{color:var(--muted);font-size:12px;margin-top:6px}.on{color:var(--green)}.err{color:var(--red)}\n</style></head><body>\n<header><a href="/" id="back">◀</a><h1 id="title">DMX</h1><span id="conn" class="hint"></span></header>\n<main><div id="left"><p class="hint" id="hint"></p><div id="stage"><canvas id="cv" width="960" height="540"></canvas></div></div>\n<div id="right">\n<fieldset><legend>Art-Net</legend>\n<div class="row"><label><input type="checkbox" id="on"> <span data-t="dmx_on"></span></label></div>\n<div class="row"><label data-t="dmx_dest"></label><input type="text" id="dest"><button id="bc">Broadcast</button></div>\n<div class="row"><label data-t="dmx_port"></label><input type="number" id="port" min="1" max="65535"></div>\n<div class="row"><label>FPS</label><input type="number" id="fps" min="1" max="60"></div>\n<div class="row"><label data-t="dmx_master"></label><input type="range" id="master" min="0" max="100"><span id="masterv"></span></div>\n<div class="row"><label><input type="checkbox" id="sync"> ArtSync</label><label><input type="checkbox" id="full"> <span data-t="dmx_full"></span></label></div>\n<div class="row"><label data-t="dmx_stop"></label><select id="stop"><option value="black" data-t="dmx_stop_black"></option><option value="hold" data-t="dmx_stop_hold"></option></select></div>\n</fieldset>\n<fieldset><legend data-t="dmx_fixtures"></legend>\n<table><thead><tr><th data-t="dmx_name"></th><th data-t="dmx_univ"></th><th data-t="dmx_addr"></th><th data-t="dmx_mode"></th><th data-t="dmx_cells"></th></tr></thead><tbody id="list"></tbody></table>\n<div class="row"><button id="add" class="acc" data-t="dmx_add"></button><button id="dup" data-t="dmx_dup"></button><button id="del" data-t="dmx_del"></button></div>\n<div id="props" class="grid2">\n<label data-t="dmx_name"></label><input type="text" id="p_name" style="grid-column:span 3">\n<label data-t="dmx_univ"></label><input type="number" id="p_univ" min="0" max="32767"><label data-t="dmx_addr"></label><input type="number" id="p_addr" min="1" max="512">\n<label data-t="dmx_cols"></label><input type="number" id="p_cols" min="1" max="512"><label data-t="dmx_rows"></label><input type="number" id="p_rows" min="1" max="512">\n<label data-t="dmx_gain"></label><input type="number" id="p_gain" min="0" max="400"><label>Gamma</label><input type="number" id="p_gamma" min="0.2" max="4" step="0.1">\n<label data-t="dmx_mode"></label><select id="p_mode" style="grid-column:span 3"></select>\n<label data-t="dmx_order"></label><select id="p_order" style="grid-column:span 3"></select>\n<label data-t="dmx_pix"></label><select id="p_pix" style="grid-column:span 3"></select>\n<span></span><label style="grid-column:span 3"><input type="checkbox" id="p_on"> <span data-t="dmx_fx_on"></span></label>\n</div><p class="hint" id="info"></p></fieldset>\n<div id="status"></div></div></main>\n<script>\nconst N=new URLSearchParams(location.search).get("o")||"1",KEY=new URLSearchParams(location.search).get("key")||"";\nconst Q=s=>document.querySelector(s);let T={},cfg=null,rev=-1,sel=null,colors={},bcast="255.255.255.255",aspect=16/9,drag=null,dirty=0,img=new Image(),imgOk=false,MODES=[],ORDERS=[],PIX=[];\nconst api=(p,o)=>fetch(p+(p.includes("?")?"&":"?")+"key="+encodeURIComponent(KEY),o).then(r=>r.json());\nfunction t(k,a){let s=T[k]||k;for(const x in (a||{}))s=s.replace("{"+x+"}",a[x]);return s}\nfunction chans(f){return f.cols*f.rows*({rgb:3,rgbw:4,drgb:4,drgbw:5,rgba:4,rgbl:4,rgbma:5,rgbwa:5,rgbwauv:6,dim:1,diablo_basic:34,diablo_std:36,diablo_ext:56}[f.mode])}\nfunction layoutEnd(k){let u=null,c=0;for(let i=0;i<=k;i++){const f=cfg.fixtures[i],n=chans(f)/(f.cols*f.rows);u=f.univ;c=f.addr-1;for(let j=0;j<f.cols*f.rows;j++){if(c+n>512){u++;c=0}c+=n}}return [u,c]}\nfunction push(){dirty=Date.now();clearTimeout(push.t);push.t=setTimeout(()=>api("/web/dmx/"+N,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfg)}).then(r=>{if(r.ok){rev=r.rev;cfg=r.cfg;fillList();showProps()}}),150)}\nfunction genUI(){Q("#on").checked=cfg.on;Q("#dest").value=cfg.dest;Q("#port").value=cfg.port;Q("#fps").value=cfg.fps;Q("#master").value=cfg.master;Q("#masterv").textContent=cfg.master+" %";Q("#sync").checked=cfg.sync;Q("#full").checked=cfg.full;Q("#stop").value=cfg.stop}\nfunction fillList(){const tb=Q("#list");tb.innerHTML="";cfg.fixtures.forEach((f,k)=>{const tr=document.createElement("tr");if(k===sel)tr.className="sel";tr.innerHTML=`<td>${f.on?"":"⏸ "}${f.name.replace(/</g,"&lt;")}</td><td>${f.univ}</td><td>${f.addr}</td><td>${f.mode.toUpperCase()}</td><td>${f.cols}×${f.rows}</td>`;tr.onclick=()=>{sel=k;fillList();showProps();draw()};tb.appendChild(tr)})}\nfunction showProps(){const f=sel!=null?cfg.fixtures[sel]:null;Q("#props").style.opacity=f?1:.4;if(!f){Q("#info").textContent=t("dmx_none_sel");return}\nfor(const k of["name","univ","addr","cols","rows","gain","gamma"])if(document.activeElement!==Q("#p_"+k))Q("#p_"+k).value=f[k];Q("#p_mode").value=f.mode;Q("#p_order").value=f.order;Q("#p_pix").value=f.pix;Q("#p_on").checked=f.on!==false;\nconst [eu,ec]=layoutEnd(sel);Q("#info").textContent=t("dmx_uses",{n:chans(f),u:f.univ,a:f.addr,eu:eu,ec:ec})}\nfunction readProps(){const f=cfg.fixtures[sel];if(!f)return;f.name=Q("#p_name").value||f.name;for(const k of["univ","addr","cols","rows","gain"])f[k]=parseInt(Q("#p_"+k).value)||f[k];f.gamma=parseFloat(Q("#p_gamma").value)||f.gamma;f.mode=Q("#p_mode").value;f.order=Q("#p_order").value;f.pix=Q("#p_pix").value;f.on=Q("#p_on").checked;fillList();showProps();draw();push()}\nconst cv=Q("#cv"),cx=cv.getContext("2d");\nfunction geo(){return [0,0,cv.width,cv.height]}\nfunction draw(){const [x0,y0,W,H]=geo();cx.fillStyle="#000";cx.fillRect(0,0,W,H);if(imgOk)cx.drawImage(img,0,0,W,H);if(!cfg)return;\ncfg.fixtures.forEach((f,k)=>{const fx=x0+f.x*W,fy=y0+f.y*H,fw=f.w*W,fh=f.h*H,c=colors[k];\nif(c&&f.cols*f.rows<=600){const cw=fw/f.cols,ch=fh/f.rows;for(let j=0;j<f.rows;j++)for(let i=0;i<f.cols;i++){const v=c[j*f.cols+i];cx.fillStyle=`rgb(${v[0]},${v[1]},${v[2]})`;cx.fillRect(fx+i*cw,fy+j*ch,cw,ch)}}\nconst s=k===sel;cx.strokeStyle=s?"#3d8bfd":(f.on!==false?"#fff":"#777");cx.lineWidth=s?3:1.5;cx.strokeRect(fx,fy,fw,fh);\ncx.fillStyle=cx.strokeStyle;cx.font="bold 13px system-ui";cx.fillText(`${f.name}  ${f.univ}.${f.addr}`,fx+4,fy+15);if(s){cx.fillRect(fx+fw-10,fy+fh-10,12,12)}})}\nfunction pt(e){const r=cv.getBoundingClientRect(),p=e.touches?e.touches[0]:e;return [(p.clientX-r.left)*cv.width/r.width,(p.clientY-r.top)*cv.height/r.height]}\nfunction hit(x,y){const [x0,y0,W,H]=geo();for(let k=cfg.fixtures.length-1;k>=0;k--){const f=cfg.fixtures[k],fx=x0+f.x*W,fy=y0+f.y*H,fx1=fx+f.w*W,fy1=fy+f.h*H;\nif(k===sel&&x>=fx1-16&&x<=fx1+6&&y>=fy1-16&&y<=fy1+6)return[k,"size"];if(x>=fx&&x<=fx1&&y>=fy&&y<=fy1)return[k,"move"]}return[null,null]}\nfunction down(e){if(!cfg)return;const [x,y]=pt(e),[k,w]=hit(x,y);sel=k;drag=k!=null?{w,x,y,f:{...cfg.fixtures[k]}}:null;fillList();showProps();draw();e.preventDefault()}\nfunction move(e){if(!drag)return;const [x,y]=pt(e),[,,W,H]=geo(),dx=(x-drag.x)/W,dy=(y-drag.y)/H,f=cfg.fixtures[sel];\nif(drag.w==="move"){f.x=+(drag.f.x+dx).toFixed(4);f.y=+(drag.f.y+dy).toFixed(4)}else{f.w=Math.max(.005,+(drag.f.w+dx).toFixed(4));f.h=Math.max(.005,+(drag.f.h+dy).toFixed(4))}draw();e.preventDefault()}\nfunction up(){if(drag){drag=null;push()}}\ncv.addEventListener("mousedown",down);addEventListener("mousemove",move);addEventListener("mouseup",up);\ncv.addEventListener("touchstart",down,{passive:false});addEventListener("touchmove",move,{passive:false});addEventListener("touchend",up);\nfunction nextAddr(){if(!cfg.fixtures.length)return[0,1];const [eu,ec]=layoutEnd(cfg.fixtures.length-1);return ec<512?[eu,ec+1]:[eu+1,1]}\nQ("#add").onclick=()=>{const [u,a]=nextAddr(),k=cfg.fixtures.length;cfg.fixtures.push({name:"Fixture "+(k+1),x:.02+.16*(k%6),y:.02+.2*(Math.floor(k/6)%5),w:.14,h:.17,cols:1,rows:1,mode:"rgb",order:"RGB",univ:u,addr:a,gain:100,gamma:1,pix:"lr",on:true});sel=k;fillList();showProps();draw();push()};\nQ("#dup").onclick=()=>{if(sel==null)return;const [u,a]=nextAddr(),f={...cfg.fixtures[sel]};f.name+=" +";f.univ=u;f.addr=a;f.x=Math.min(.95,f.x+.03);f.y=Math.min(.95,f.y+.03);cfg.fixtures.push(f);sel=cfg.fixtures.length-1;fillList();showProps();draw();push()};\nQ("#del").onclick=()=>{if(sel==null)return;cfg.fixtures.splice(sel,1);sel=cfg.fixtures.length?Math.min(sel,cfg.fixtures.length-1):null;fillList();showProps();draw();push()};\naddEventListener("keydown",e=>{if(e.key==="Delete"&&!/INPUT|SELECT/.test(document.activeElement.tagName))Q("#del").onclick()});\nfunction gen(){cfg.on=Q("#on").checked;cfg.dest=Q("#dest").value.trim();cfg.port=parseInt(Q("#port").value)||6454;cfg.fps=parseInt(Q("#fps").value)||30;cfg.master=parseInt(Q("#master").value);Q("#masterv").textContent=cfg.master+" %";cfg.sync=Q("#sync").checked;cfg.full=Q("#full").checked;cfg.stop=Q("#stop").value;push()}\nfor(const id of["on","dest","port","fps","master","sync","full","stop"])Q("#"+id).addEventListener(id==="master"?"input":"change",gen);\nQ("#bc").onclick=()=>{Q("#dest").value=bcast;gen()};\nfor(const id of["name","univ","addr","cols","rows","gain","gamma","mode","order","pix","on"])Q("#p_"+id).addEventListener("change",readProps);\nfunction poll(){api("/web/dmx/"+N).then(r=>{if(!r.ok){Q("#status").innerHTML=`<span class="err">${r.error||"?"}</span>`;return}\nT=r.t;if(!MODES.length){MODES=r.modes;ORDERS=r.orders;PIX=r.pix;Q("#p_mode").innerHTML=MODES.map(m=>`<option value="${m}">${t("dmx_m_"+m)}</option>`).join("");Q("#p_order").innerHTML=ORDERS.map(m=>`<option>${m}</option>`).join("");Q("#p_pix").innerHTML=PIX.map(m=>`<option value="${m}">${t("dmx_p_"+m)}</option>`).join("");\ndocument.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));Q("#hint").textContent=t("dmx_hint");Q("#title").textContent=r.name+" — DMX / Art-Net"}\nbcast=r.bcast||bcast;\nif(r.aspect&&Math.abs(r.aspect-aspect)>.01){aspect=r.aspect;cv.height=Math.round(cv.width/aspect)}\ncolors=r.colors||{};if(r.rev!==rev&&!drag&&Date.now()-dirty>800){rev=r.rev;cfg=r.cfg;if(sel!=null&&sel>=cfg.fixtures.length)sel=null;genUI();fillList();showProps()}\nQ("#status").innerHTML=r.status;Q("#conn").textContent="● online";if(!imgOk)draw()}).catch(()=>{Q("#conn").textContent="○ offline"}).finally(()=>setTimeout(poll,300))}\nfunction frame(){img=new Image();imgOk=false;img.onerror=()=>{imgOk=false;setTimeout(frame,1000)};img.src=`/web/stream/${N}.mjpg?w=${cv.width}&key=${encodeURIComponent(KEY)}&t=${Date.now()}`}\nfunction loop(){imgOk=img.naturalWidth>0;if(imgOk||drag)draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);\nQ("#back").href="/?key="+encodeURIComponent(KEY);poll();frame();\n</script></body></html>\n'
 
@@ -24503,6 +24517,50 @@ class ResourceMonitor:
             per_gpu[key] = per_gpu.get(key, 0.0) + max(0.0, items[i].FmtValue.doubleValue)
         return int(min(100.0, max(per_gpu.values() or [0.0])))
 
+    # -- disk on Windows: PDH «% Idle Time» of each physical disk (psutil's read / write times are often 0 there: the
+    #    resource bar showed «Disk 0%» all the time) -------------------------------------------------------------------------
+    def _pdh_disk_init(self):
+        try:
+            from ctypes import wintypes as wt
+            pdh = ctypes.WinDLL("pdh")
+            q, c = wt.HANDLE(), wt.HANDLE()
+            if pdh.PdhOpenQueryW(None, None, ctypes.byref(q)) != 0:
+                return False
+            if pdh.PdhAddEnglishCounterW(q, "\\PhysicalDisk(*)\\% Idle Time", None, ctypes.byref(c)) != 0:
+                pdh.PdhCloseQuery(q)
+                return False
+            pdh.PdhCollectQueryData(q)
+            self._pdh_disk = (pdh, q, c)
+            return True
+        except (OSError, AttributeError):
+            return False
+
+    def _disk_pdh(self):
+        from ctypes import wintypes as wt
+        pdh, q, c = self._pdh_disk
+
+        class FMT(ctypes.Structure):
+            _fields_ = [("CStatus", wt.DWORD), ("pad", wt.DWORD), ("doubleValue", ctypes.c_double)]
+
+        class ITEM(ctypes.Structure):
+            _fields_ = [("szName", wt.LPWSTR), ("FmtValue", FMT)]
+        if pdh.PdhCollectQueryData(q) != 0:
+            return None
+        size, count = wt.DWORD(0), wt.DWORD(0)
+        pdh.PdhGetFormattedCounterArrayW(c, 0x00000200 | 0x00008000, ctypes.byref(size), ctypes.byref(count), None)  # DOUBLE|NOCAP100
+        if not size.value:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        if pdh.PdhGetFormattedCounterArrayW(c, 0x00000200 | 0x00008000, ctypes.byref(size), ctypes.byref(count), buf) != 0:
+            return None
+        items = ctypes.cast(buf, ctypes.POINTER(ITEM))
+        best = 0.0
+        for i in range(count.value):
+            if (items[i].szName or "") == "_Total":
+                continue
+            best = max(best, 100.0 - min(100.0, max(0.0, items[i].FmtValue.doubleValue)))
+        return int(round(min(100.0, best)))
+
     # -- loop -----------------------------------------------------------------------------------------------------------------
     def _run(self):
         try:
@@ -24510,6 +24568,7 @@ class ResourceMonitor:
         except Exception:
             psutil = None
         gpu_mode = "nvml" if self._nvml_init() else ("pdh" if IS_WIN and self._pdh_init() else "")
+        disk_pdh = IS_WIN and self._pdh_disk_init()
         prev_net = prev_disk = None
         t_prev = time.monotonic()
         if psutil is not None:
@@ -24532,17 +24591,22 @@ class ResourceMonitor:
                     nic = psutil.net_io_counters(pernic=True)
                     st = psutil.net_if_stats()
                     if prev_net is not None:
-                        best = 0.0
+                        best = rate = 0.0
                         for n, c in nic.items():
                             sp = getattr(st.get(n), "speed", 0) or 0
                             if n in prev_net and sp > 0 and getattr(st.get(n), "isup", False):
                                 bits = ((c.bytes_sent - prev_net[n].bytes_sent) + (c.bytes_recv - prev_net[n].bytes_recv)) * 8
                                 best = max(best, 100.0 * bits / dt / (sp * 1e6))
-                        v["net"] = int(round(min(100.0, best)))
+                                rate = max(rate, bits / dt / 1e6)
+                        # (one decimal: 3 Mbit/s on a 1 Gbit/s card is 0.3 % - rounded, «Network 0%» all the time)
+                        v["net"] = round(min(100.0, best), 1)
+                        v["net_mbps"] = round(rate, 1)
                     prev_net = nic
                 except Exception:
                     pass
                 try:                                             # disk: the busiest disk's active time
+                    if disk_pdh:
+                        raise StopIteration                      # (Windows: PDH below)
                     dk = psutil.disk_io_counters(perdisk=True)
                     if prev_disk is not None:
                         best = 0.0
@@ -24557,8 +24621,15 @@ class ResourceMonitor:
                                 best = max(best, 100.0 * ms / (dt * 1000.0))
                         v["disk"] = int(round(min(100.0, best)))
                     prev_disk = dk
+                except StopIteration:
+                    pass
                 except Exception:
                     pass
+            if disk_pdh:
+                try:
+                    v["disk"] = self._disk_pdh()
+                except Exception:
+                    v["disk"] = None
             try:
                 if gpu_mode == "nvml":
                     v["gpu"] = self._gpu_nvml()
@@ -28457,16 +28528,28 @@ class App:
     def _dual_info(self):
         """A computer whose graphics card cannot run the 2-deck engine: at start, the list of what is limited or missing (once
         per reason; «don't show again» keeps it quiet). Only when «2 decks» is chosen (the classic engine chosen by hand: nothing)."""
-        if self.cfg.get("engine", "dual") != "dual" or self.cfg.get("dual_info_off"):
+        if self.cfg.get("engine", "dual") != "dual":
             return
-        if SPLASH_OPEN[0]:
-            self.root.after(500, self._dual_info)
+        if SPLASH_OPEN[0] or self._welcome_open():
+            self.root.after(500, self._dual_info)                 # (after the start-up check and the welcome window)
             return
         ok = GLEngine.available()
-        if ok and not self.cfg.get("dual_failed"):
+        probe = self._gl_probe() if ok else {}
+        if probe.get("bad"):
+            # the OpenGL of this card / driver cannot run the 2 decks: said at the FIRST start (before, only after an output had
+            # failed, and then at the next start) - and the outputs go straight to the classic engine, without a failed try
+            self._dual_failed = True
+        elif ok and not self.cfg.get("dual_failed"):
             return
-        err = str(GLEngine.state) if not ok else (self.cfg.get("dual_failed") if isinstance(self.cfg.get("dual_failed"), str) else
-                                                   "OpenGL 3.3 / render context")
+        if probe.get("ver"):
+            err = self.t("di_gl", ren=probe.get("ren") or "?", ver=probe.get("ver"))
+        else:
+            err = str(GLEngine.state) if not ok else (self.cfg.get("dual_failed") if isinstance(self.cfg.get("dual_failed"), str) else
+                                                       "OpenGL 3.3 / render context")
+        sig = (probe.get("ren") or "") + "|" + (probe.get("ver") or "") if probe.get("ver") else "x"
+        off = self.cfg.get("dual_info_off")
+        if off and (off is True or off == sig):
+            return                                       # («don't show again» - for this card / driver: a new one says it again)
         w = tk.Toplevel(self.root)
         w.title(self.t("di_title"))
         w.transient(self.root)
@@ -28474,8 +28557,9 @@ class App:
         b = ttk.Frame(w, padding=16)
         b.pack(fill="both", expand=True)
         ttk.Label(b, text=self.t("di_head"), wraplength=560, justify="left").pack(anchor="w", pady=(0, 8))
-        ttk.Label(b, text=self.t("di_list"), wraplength=560, justify="left").pack(anchor="w", padx=(8, 0))
-        ttk.Label(b, text=self.t("di_reason", err=err[:200]), style="Hint.TLabel", wraplength=560, justify="left").pack(anchor="w", pady=(10, 0))
+        ttk.Label(b, text=self.t("di_list") + ("\n" + self.t("di_cda") if probe.get("no33") else ""), wraplength=560,
+                  justify="left").pack(anchor="w", padx=(8, 0))
+        ttk.Label(b, text=self.t("di_reason", err=err[:500]), style="Hint.TLabel", wraplength=560, justify="left").pack(anchor="w", pady=(10, 0))
         ttk.Label(b, text=self.t("di_tip"), style="Hint.TLabel", wraplength=560, justify="left").pack(anchor="w", pady=(2, 8))
         v_off = tk.BooleanVar(master=w, value=False)
         row = ttk.Frame(b)
@@ -28484,7 +28568,7 @@ class App:
 
         def close():
             if v_off.get():
-                self.cfg["dual_info_off"] = True
+                self.cfg["dual_info_off"] = sig
                 save_config(self.cfg)
             w.destroy()
         ttk.Button(row, text="OK", command=close, style="Accent.TButton", takefocus=False).pack(side="right")
@@ -28493,6 +28577,54 @@ class App:
         x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - w.winfo_width()) // 2)
         y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - w.winfo_height()) // 3)
         w.geometry(f"+{x}+{y}")
+
+    def _welcome_open(self):
+        w = self.__dict__.get("_welcome_win")
+        try:
+            return w is not None and bool(w.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def _gl_probe(self):
+        """At start: which OpenGL this computer gives (a hidden 64 x 64 window, made and closed at once). bad = the 2-deck engine
+        cannot run (no OpenGL 2, or Windows' own software OpenGL «GDI Generic»: no driver / remote desktop); no33 = no OpenGL 3.3
+        core (the countdown's animated scenes)."""
+        res = {}
+        try:
+            _glfw.default_window_hints()
+            _glfw.window_hint(_glfw.VISIBLE, False)
+            _glfw.window_hint(_glfw.FOCUS_ON_SHOW, False)
+            win = _glfw.create_window(64, 64, "probe", None, None)
+            if not win:
+                return {"bad": True, "ver": "—", "ren": GL_FAIL.get("glfw") or "?"}
+            try:
+                _glfw.make_context_current(win)
+                ver = (_gl.glGetString(_gl.GL_VERSION) or b"").decode("ascii", "replace").strip()
+                ren = (_gl.glGetString(_gl.GL_RENDERER) or b"").decode("ascii", "replace").strip()
+            finally:
+                _glfw.make_context_current(None)
+                _glfw.destroy_window(win)
+            m_ = re.match(r"\s*(\d+)\.(\d+)", ver)
+            major, minor = (int(m_.group(1)), int(m_.group(2))) if m_ else (0, 0)
+            res = {"ver": ver.split(" ")[0] or ver, "ren": ren, "bad": bool(major and (major < 2 or "GDI Generic" in ren))}
+            if not res["bad"] and not IS_MAC:
+                res["no33"] = (major, minor) < (3, 3)
+                if res["no33"]:                                 # (a compatibility context can say less than the card does)
+                    _glfw.default_window_hints()
+                    _glfw.window_hint(_glfw.VISIBLE, False)
+                    _glfw.window_hint(_glfw.CONTEXT_VERSION_MAJOR, 3)
+                    _glfw.window_hint(_glfw.CONTEXT_VERSION_MINOR, 3)
+                    _glfw.window_hint(_glfw.OPENGL_PROFILE, _glfw.OPENGL_CORE_PROFILE)
+                    w2 = _glfw.create_window(64, 64, "probe", None, None)
+                    if w2:
+                        res["no33"] = False
+                        _glfw.destroy_window(w2)
+            _glfw.default_window_hints()
+            diag_log(f"OpenGL check: {ren} · {ver}" + (" -> 2-deck engine NOT possible" if res["bad"] else "")
+                     + (" · no OpenGL 3.3 core" if res.get("no33") else ""))
+        except Exception as exc:
+            diag_log(f"OpenGL check: {exc}")
+        return res
 
     def _win_restore(self):
         """The main window as it was left (size, place, maximised). The first time: maximised (Windows / Linux) or 90 % of the screen
@@ -28536,6 +28668,7 @@ class App:
             self.root.after(300, self._show_welcome)
             return
         w = tk.Toplevel(self.root)
+        self._welcome_win = w                                  # (other start-up notices wait for it: it is on top and grabs)
         w.title(self.t("welcome_title"))
         w.geometry("420x280")
         w.resizable(False, False)
@@ -40433,7 +40566,26 @@ class App:
 
     def _target_index(self, item):
         k = self._target_index_raw(item)
-        return self._first_playable(k, -1 if item.get("next") == "prev" else 1)
+        mode = item.get("next")
+        if k is not None and mode in ("next", "prev", "first", "last") and self._shuf_mode(item.get("output")) == "off":
+            # Next / Previous / First / Last go to the item of THIS output: with an item of another output in between, the list's
+            # next row was taken - playing (it moved to the other output) or already playing there (this output stopped)
+            return self._same_out_playable(k, -1 if mode in ("prev", "last") else 1, item, allow_self=mode in ("first", "last"))
+        return self._first_playable(k, -1 if mode == "prev" else 1)
+
+    def _same_out_playable(self, k, step, item, allow_self=False):
+        """From index k (in `step` direction, wrapping): the first item that is not a group header and plays on the same output
+        as `item`; None if there is none (or only `item` itself, unless allow_self)."""
+        n = len(self.items)
+        if k is None or not n:
+            return None
+        outnum = item.get("output")
+        for _ in range(n):
+            it = self.items[k % n]
+            if not it.get("is_group") and it.get("output") == outnum and (allow_self or it is not item):
+                return k % n
+            k = (k + step) % n
+        return None
 
     def _target_index_raw(self, item):
         mode, n, cur = item["next"], len(self.items), self._find(item["id"])
@@ -57472,7 +57624,7 @@ class App:
                     pos, dur, rem = (max(0.0, tot - left) if cdv["mode"] == "down" else left), tot, (left if cdv["mode"] == "down" else max(0.0, tot - left))
                 r = getattr(o, "_rec", None)
                 outs.append({
-                    "num": o.num, "name": o.name,
+                    "num": o.num, "name": o.name, "color": self._out_color(o),
                     "on": bool(o.m is not None and not o._headless and not getattr(o, "_hidden", False)),
                     "active": o.m is not None,
                     "playing": bool(o.m is not None and item is not None and not self._prop(o, "pause", False)),
@@ -57495,7 +57647,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.236", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.237", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -62824,9 +62976,11 @@ class App:
         hb.append(eng_cb)
         self._flow(head, hb)                            # a narrow area puts the buttons on two lines instead of hiding the last ones
         
-        # status bar under «Play» / «Stop»: the whole computer's use (CPU · GPU · RAM · network · disk), once a second
+        # status bar between the buttons («Add Output» … «2 decks») and the outputs: the whole computer's use
+        # (CPU · GPU · RAM · network · disk), once a second
         resbar = ttk.Frame(self.out_panel, style="Panel.TFrame")
-        resbar.pack(side="bottom", anchor="center", pady=(4, 2))
+        resbar.pack(side="top", anchor="w", pady=(0, 6), after=head)
+        self._res_bar = resbar
         self._res_lbls = {}
         for k in ("cpu", "gpu", "ram", "net", "disk"):
             lb = ttk.Label(resbar, text="", style="Hint.TLabel")
@@ -62873,7 +63027,15 @@ class App:
             theme = THEMES[self.theme_name]
             for k, lb in self._res_lbls.items():
                 x = v.get(k)
-                txt = f"{self.t('res_' + k)} {x}%" if x is not None else f"{self.t('res_' + k)} —"
+                if x is None:
+                    txt = f"{self.t('res_' + k)} —"
+                elif isinstance(x, float) and x < 10:
+                    txt = f"{self.t('res_' + k)} {x:.1f}%"               # (small network use: with its decimal)
+                else:
+                    txt = f"{self.t('res_' + k)} {int(round(x))}%"
+                if k == "net" and v.get("net_mbps") is not None:
+                    mb = v["net_mbps"]
+                    txt += f" · {mb:.1f} Mb/s" if mb < 100 else f" · {mb:.0f} Mb/s"
                 col = theme["MUTED"] if x is None else ("#2fbf71" if x < 60 else ("#e6a700" if x < 85 else "#ef5350"))
                 if lb.cget("text") != txt:
                     lb.configure(text=txt, foreground=col)

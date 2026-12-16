@@ -405,6 +405,7 @@ class OutputEngine(QObject):
         self.testpat = None                           # QImage while the test pattern is on
         self.stats = False
         self.item_alpha = 1.0                         # the item's own opacity (list column «Opacity»)
+        self.aspect = "fit"                           # the item's aspect: fit / fill / stretch / orig / a169 / a43
         self._fade = None                             # (t0, secs, from, to, then)
         self._fade_t = QTimer(self)
         self._fade_t.setInterval(30)
@@ -518,11 +519,15 @@ class OutputEngine(QObject):
             pass
         self.fbo = None
 
-    def play(self, path, loop=False, opts=""):
+    def play(self, path, loop=False, opts="", keep=False, paused=False):
         self._end_synth()
         self.user_stop = False
-        self.m.loop_file = "inf" if loop else "no"
-        self.m.pause = False
+        self.m.loop_file = loop if isinstance(loop, int) and not isinstance(loop, bool) else ("inf" if loop else "no")
+        try:
+            self.m.keep_open = "yes" if keep else "no"
+        except Exception:
+            pass
+        self.m.pause = bool(paused)
         if opts:
             try:
                 self.m.command("loadfile", path, "replace", -1, opts)
@@ -712,8 +717,8 @@ class VideoView(QOpenGLWidget):
         f = self.context().functions()
         f.glClearColor(0, 0, 0, 1)
         f.glClear(0x4000)
-        if self.eng.blackout and self.note == "":
-            return                                      # (blackout: the screens go black, the monitors still show)
+        if self.eng.blackout:
+            return                                      # (blackout: the whole output goes black, its monitors too)
         if self.eng.testpat is not None:
             return                                      # (drawn by paintEvent)
         xf = self.eng.xf if (self.eng.xf and not P.xf_is_default(self.eng.xf) and self.use_xf) else None
@@ -759,11 +764,24 @@ class VideoView(QOpenGLWidget):
         f.glDisable(0x0C11)
 
     def _compose(self, f, W, H, fbo):
-        """The output's picture and its PiP layers, fitted into W x H (the bound framebuffer)."""
+        """The output's picture and its PiP layers, fitted into W x H (the bound framebuffer), with the item's aspect."""
         tex = self.eng.texture()
         tw, th = (tex[1], tex[2]) if tex is not None else (16, 9)
-        sc = min(W / tw, H / th)
-        w, h = tw * sc, th * sc
+        asp = self.eng.aspect if tex is not None else "fit"
+        if asp == "a169":
+            tw, th = th * 16 / 9, th
+        elif asp == "a43":
+            tw, th = th * 4 / 3, th
+        if asp == "stretch":
+            w, h = W, H
+        elif asp == "fill":
+            sc = max(W / tw, H / th)
+            w, h = tw * sc, th * sc
+        elif asp == "orig" and self.note == "":
+            w, h = tw, th                               # (1:1 pixels on the screen)
+        else:
+            sc = min(W / tw, H / th)
+            w, h = tw * sc, th * sc
         canvas = QRectF((W - w) / 2, (H - h) / 2, w, h)
         full = QRect(0, 0, int(W), int(H))
         f.glEnable(0x0BE2)                              # GL_BLEND: the fade goes over the black
@@ -795,7 +813,7 @@ class VideoView(QOpenGLWidget):
 
     def paintEvent(self, e):
         super().paintEvent(e)
-        if self.eng.testpat is not None and not (self.eng.blackout and self.note == ""):
+        if self.eng.testpat is not None and not self.eng.blackout:
             p = QPainter(self)
             p.fillRect(self.rect(), QColor("black"))
             img = self.eng.testpat
@@ -1082,6 +1100,7 @@ class ScreenWindow(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet("background:black")
+        self.windowed = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.view = VideoView(eng)
@@ -1344,7 +1363,7 @@ class OutputCard(QFrame):
         br.addWidget(win.ibtn(None, "small", lambda: self._to_mark("in"), "⇤◆"))
         br.addWidget(win.ibtn(None, "small", lambda: self._to_mark("out"), "◆⇥"))
         br.addSpacing(8)
-        br.addWidget(win.ibtn("fullscreen", "small", self._big_monitor))
+        br.addWidget(win.ibtn("fullscreen", "small", self.toggle_fullscreen))
         br.addStretch(1)
         lay.addLayout(br)
         self.ctl_widgets = [self.seek, self.time, self.rem, self.tot] + list(self.btns.values())
@@ -1421,10 +1440,7 @@ class OutputCard(QFrame):
         ar = dict(spec.get("audio") if isinstance(spec.get("audio"), dict) else P.ar_default())
         ar["dev"], ar["dev_label"] = self.audio_dev, getattr(self, "audio_dev_label", "") or ""
         spec["audio"] = ar
-        if self.src is not None:
-            spec["split"] = self.src.num
-        else:
-            spec.pop("split", None)
+        spec["split"] = self.src.num if self.src is not None else None
         scs = QGuiApplication.screens()
         spec["screen"] = qt_screen_geo(scs[self.screen_idx]) if self.screen_idx is not None and 0 <= self.screen_idx < len(scs) else None
         return spec
@@ -1510,6 +1526,25 @@ class OutputCard(QFrame):
         else:
             t = it.get("out")
             self.eng.seek(float(t) if t else max(0.0, self.eng._pos[1] - 0.05))
+
+    def toggle_fullscreen(self):
+        """⛶: the output's window between full screen on its screen and a normal window (as the classic interface)."""
+        sw = self.screen_win
+        if sw is None:
+            if self.screen_idx is None:
+                self._big_monitor()
+            return
+        if sw.windowed:
+            sw.windowed = False
+            sw.setWindowFlags(Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
+            scs = QGuiApplication.screens()
+            sw.place(scs[self.screen_idx] if self.screen_idx is not None and self.screen_idx < len(scs) else scs[0])
+        else:
+            sw.windowed = True
+            g = sw.geometry()
+            sw.setWindowFlags(Qt.Window)
+            sw.setGeometry(g.x() + g.width() // 6, g.y() + g.height() // 6, g.width() * 2 // 3, g.height() * 2 // 3)
+            sw.show()
 
     def _big_monitor(self):
         w = QWidget(None, Qt.Window)
@@ -1749,7 +1784,18 @@ class ThumbWorker(QObject):
 
 # ---------------------------------------------------------------------------------------------------------------- show file
 NEXT_WORDS = ("none", "prev", "next", "first", "last", "ytnext")
-_INTERNAL = {"id", "is_capture", "cap", "is_countdown", "cd", "is_ndi", "is_rtmp", "is_group", "is_slideshow", "ss"}
+_INTERNAL = {"id", "is_capture", "cap", "is_countdown", "cd", "is_ndi", "is_rtmp", "is_group", "is_slideshow", "ss", "f1", "fl", "wn",
+             "sched", "sched_on", "sched_dow", "dur"}
+
+
+def _num(v, d, lo=None, hi=None):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+        return d
+    if lo is not None:
+        v = max(lo, v)
+    if hi is not None:
+        v = min(hi, v)
+    return v
 
 
 def item_from_raw(raw, it):
@@ -1781,10 +1827,32 @@ def item_from_raw(raw, it):
     o = raw.get("output")
     it["output"] = o if isinstance(o, int) and not isinstance(o, bool) and o >= 1 else 1
     it["repeat"] = raw.get("repeat") is True
+    it["rep_n"] = int(_num(raw.get("rep_n"), 0, 0, 999))
     nx = raw.get("next", "none")
     it["next"] = nx if (nx in NEXT_WORDS or (isinstance(nx, int) and not isinstance(nx, bool))) else "none"
-    if it["repeat"]:                                # (an item that repeats for ever has no «next»: classic interface)
-        it["next"] = "none"
+    it["f1"] = raw.get("freeze_first") is True
+    it["fl"] = raw.get("freeze_last") is True
+    it["wn"] = raw.get("with_next") is True
+    it["ms"] = int(_num(raw.get("ms"), 0, 0, 600000))
+    it["in"] = float(_num(raw.get("in"), 0.0, 0.0))
+    it["out"] = float(_num(raw.get("out"), it["in"] + 0.1, it["in"] + 0.1)) if raw.get("out") is not None else None
+    it["aspect"] = raw.get("aspect") if raw.get("aspect") in P.ASPECTS else "fit"
+    it["opacity"] = int(_num(raw.get("opacity"), 100, 0, 100))
+    it["mute"] = raw.get("mute") is True
+    it["sched"] = raw.get("schedule") if isinstance(raw.get("schedule"), str) else "00:00:00"
+    it["sched_on"] = raw.get("schedule_on") is True
+    it["sched_dow"] = [d for d in (raw.get("schedule_days") or []) if isinstance(d, int) and 0 <= d <= 6]
+    it["dur"] = float(_num(raw.get("duration"), 0.0, 0.0, 86400.0))
+    if it["repeat"]:                                # (the same rules as the classic interface when a show is opened)
+        it["fl"], it["ms"] = False, 0
+        if not P.loop_finite(it):
+            it["next"] = "none"
+    elif it["fl"]:
+        it["next"], it["ms"] = "none", 0
+    elif it["ms"] > 0 and it["next"] == "none":
+        it["next"] = "next"
+    elif it["next"] == "none":
+        it["ms"] = 0
     return it
 
 
@@ -1799,6 +1867,11 @@ def item_to_raw(it, pos):
     raw["group_header"] = bool(it.get("is_group"))
     nx = it.get("next", "none")
     raw["next"] = nx if nx in NEXT_WORDS else pos.get(nx, "next")
+    raw.update({"freeze_first": bool(it.get("f1")), "freeze_last": bool(it.get("fl")), "with_next": bool(it.get("wn")),
+                "ms": int(it.get("ms") or 0), "rep_n": int(it.get("rep_n") or 0), "in": float(it.get("in") or 0.0),
+                "out": it.get("out"), "aspect": it.get("aspect") or "fit", "opacity": int(it.get("opacity", 100)),
+                "mute": bool(it.get("mute")), "schedule": it.get("sched") or "00:00:00", "schedule_on": bool(it.get("sched_on")),
+                "schedule_days": list(it.get("sched_dow") or []), "duration": float(it.get("dur") or 0.0)})
     return raw
 
 
@@ -2404,6 +2477,7 @@ class MainWindow(QMainWindow):
         self.pv_item = None
         self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
         self.shuffle, self.kb_locked, self.mv = False, False, None
+        self.shuffle_cfg, self.history, self.played = {}, [], set()
         self.resize(1320, 780)
         self.setMinimumSize(1200, 720)
         self._build()
@@ -2543,7 +2617,6 @@ class MainWindow(QMainWindow):
                 a.toggled.connect(fn)
             else:
                 a.triggered.connect(fn)
-            a.setShortcut(QKeySequence(sc))
             self.addAction(a)
             self.acts[key] = a
         root = QWidget()
@@ -2759,12 +2832,8 @@ class MainWindow(QMainWindow):
         for w in (self.table, self.icons, self.pv_list):
             w.setContextMenuPolicy(Qt.CustomContextMenu)
             w.customContextMenuRequested.connect(lambda pos, w=w: self._menu(w, pos))
-            QShortcut(QKeySequence(Qt.Key_Delete), w, activated=self.delete_selected)
-            QShortcut(QKeySequence(Qt.Key_F2), w, activated=lambda: self.rename(self.sel))
-        QShortcut(QKeySequence(Qt.Key_Return), self.table, activated=lambda: self.play_row(self.sel))
-        QShortcut(QKeySequence(Qt.Key_Return), self.icons, activated=lambda: self.play_row(self.sel))
-        QShortcut(QKeySequence(Qt.Key_Return), self.pv_list, activated=self.take)
-        QShortcut(QKeySequence(Qt.Key_Space), self, activated=self.toggle_pause_selected)
+        self._sc_objs = []
+        self.bind_shortcuts()
         self.statusBar().hide()
 
     def _decorate_check(self, cb, key):
@@ -3527,38 +3596,160 @@ class MainWindow(QMainWindow):
             self._ip_info(it)
 
     def toggle_shuffle(self):
-        self.shuffle = not self.shuffle
+        """Shuffle, per output (the classic window): each output on / off, with all its items or only its selected items."""
+        d = QDialog(self)
+        d.setWindowTitle(self.T("shuf_win_title"))
+        g = QGridLayout(d)
+        g.addWidget(QLabel(self.T("shuf_head")), 0, 0, 1, 2)
+        rows = []
+        modes = [("own", self.T("shuf_m_own")), ("selected", self.T("shuf_m_sel"))]
+        for r, o in enumerate([o for o in self.outs if o.src is None], start=1):
+            c = QCheckBox(o.name.text())
+            c.setChecked(o.num in self.shuffle_cfg)
+            cb = QComboBox()
+            cb.addItems([t for _k, t in modes])
+            cb.setCurrentIndex(1 if self.shuffle_cfg.get(o.num) == "selected" else 0)
+            cb.setEnabled(c.isChecked())
+            c.toggled.connect(cb.setEnabled)
+            g.addWidget(c, r, 0)
+            g.addWidget(cb, r, 1)
+            rows.append((o.num, c, cb))
+        ok = QPushButton("OK")
+        ok.clicked.connect(d.accept)
+        g.addWidget(ok, len(rows) + 1, 1, Qt.AlignRight)
+        if d.exec():
+            self.shuffle_cfg = {n: modes[cb.currentIndex()][0] for n, c, cb in rows if c.isChecked()}
+            self.played = set()
         th = P.THEMES[self.theme]
-        self.shuffle_btn.setStyleSheet(f"background:{th['ACCENT']}; color:white;" if self.shuffle else "")
+        self.shuffle_btn.setStyleSheet(f"background:{th['RED']}; color:white;" if self.shuffle_cfg else "")
 
     def toggle_lock(self):
         """Lock keyboard: the app's shortcuts stop (typing in boxes still works) until it is unlocked."""
         self.kb_locked = not self.kb_locked
-        for sc in self.findChildren(QShortcut):
-            sc.setEnabled(not self.kb_locked)
-        for a in self.acts.values():
-            a.setEnabled(not self.kb_locked)
+        # (the shortcuts check kb_locked; «Lock / unlock keyboard» itself still works)
         th = P.THEMES[self.theme]
         self.lock_btn.setStyleSheet(f"background:{th['ORANGE']}; color:black;" if self.kb_locked else "")
 
+    # ---- keyboard shortcuts: the same set as the classic interface (saved in the shared settings, «shortcuts»)
+    SC_KEYS = {"Prior": "PgUp", "Next": "PgDown", "comma": ",", "period": ".", "Escape": "Esc", "Return": "Return",
+               "space": "Space", "Space": "Space", "Delete": "Del", "BackSpace": "Backspace", "minus": "-", "plus": "+"}
+
+    def _qt_combo(self, combo):
+        parts = combo.split("+")
+        mods = [{"Cmd": "Meta", "Ctrl": "Ctrl", "Alt": "Alt", "Shift": "Shift"}.get(m, m) for m in parts[:-1]]
+        k = parts[-1]
+        k = self.SC_KEYS.get(k, k.upper() if len(k) == 1 else k)
+        return "+".join(mods + [k])
+
+    def bind_shortcuts(self):
+        for sc in self._sc_objs:
+            sc.setEnabled(False)
+            sc.setParent(None)
+        self._sc_objs = []
+        cfg = load_cfg().get("shortcuts")
+        self.shortcuts = P.sc_clean(cfg) if isinstance(cfg, dict) else {}
+        if not any("Escape" in v for v in self.shortcuts.values()):
+            self.shortcuts["stop_all"] = (list(self.shortcuts.get("stop_all", [])) + ["Escape"])[-3:]
+        for act, combos in self.shortcuts.items():
+            fn = self._sc_fn(act)
+            if fn is None:
+                continue
+            for c in combos:
+                sc = QShortcut(QKeySequence(self._qt_combo(c)), self)
+                sc.setContext(Qt.ApplicationShortcut)
+                sc.activated.connect(lambda fn=fn, act=act: (None if (self.kb_locked and act != "lock_kb") else fn()))
+                self._sc_objs.append(sc)
+
+    def _key_out(self):
+        if 0 <= self.sel < len(self.items):
+            o = self.out_by_num(self.items[self.sel].get("output"))
+            if o is not None:
+                return o
+        return next((o for o in self.outs if o.src is None), None)
+
+    def _sc_fn(self, act):
+        ko = self._key_out
+        seek = lambda d: (lambda: ko() and ko().eng.cur is not None and ko().eng.m.command("seek", d, "relative+exact"))
+        m = {"play_selected": lambda: self.play_row(self.sel), "pause_all": self.pause_all, "stop_all": self.stop_all,
+             "play_all": self.play_all, "next": lambda: ko() and self.step(ko(), 1), "prev": lambda: ko() and self.step(ko(), -1),
+             "sel_down": lambda: self._sel_move(1), "sel_up": lambda: self._sel_move(-1), "seek_back5": seek(-5), "seek_fwd5": seek(5),
+             "seek_back30": seek(-30), "seek_fwd30": seek(30), "frame_back": lambda: self._ip_cmd("frame-back-step"),
+             "frame_fwd": lambda: self._ip_cmd("frame-step"), "mark_in": self.mark_in, "mark_out": self.mark_out,
+             "marks_clear": self.clear_marks, "fullscreen": lambda: ko() and ko().toggle_fullscreen(),
+             "mute": lambda: self.mute_all(not self.acts["mute_all"].isChecked()),
+             "blackout": lambda: self.blackout(not self.acts["blackout"].isChecked()),
+             "sel_ext_up": lambda: self._sel_move(-1, True), "sel_ext_down": lambda: self._sel_move(1, True),
+             "move_up": lambda: self.move_selected(-1), "move_down": lambda: self.move_selected(1), "select_all": self.table.selectAll,
+             "duplicate": self.duplicate_selected, "remove": self.delete_selected, "save": self.save_show, "open": self.ask_open,
+             "lock_kb": self.toggle_lock}
+        return m.get(act)
+
+    def _sel_move(self, d, extend=False):
+        if not self.items:
+            return
+        k = max(0, min(len(self.items) - 1, (self.sel if self.sel >= 0 else 0) + (d if self.sel >= 0 else 0)))
+        if extend:
+            self.table.setSelectionMode(QAbstractItemView.MultiSelection)
+            self.table.selectRow(k)
+            self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+            self.sel = k
+        else:
+            self.table.setCurrentCell(k, 2)
+            self._select(k)
+
+    def pause_all(self):
+        """Pause / resume all (the classic «pause_all»): if any output plays, all pause; otherwise all go on."""
+        playing = [o for o in self.outs if o.src is None and o.eng.cur is not None and o.eng.synth is None and not o.eng.m.pause]
+        for o in self.outs:
+            if o.src is None and o.eng.cur is not None and o.eng.synth is None:
+                o.eng.m.pause = bool(playing)
+
+    def duplicate_selected(self):
+        rows = sorted({i.row() for i in self.table.selectedIndexes()} or ({self.sel} if self.sel >= 0 else set()))
+        for k, r in enumerate(rows):
+            src = self.items[r + k]
+            it = json.loads(json.dumps({a: v for a, v in src.items() if a != "id"}))
+            it = dict(self._new_item(src.get("path") or ""), **it)
+            it["id"] = f"q{self._id}"
+            self.items.insert(r + k + 1, it)
+        if rows:
+            self.mark_dirty()
+            self.refresh_rows()
+
     def show_shortcuts(self):
-        rows = [("Ctrl+O", P._ico_split(self.T("pl_open"))[1]), ("Ctrl+S", P._ico_split(self.T("pl_save"))[1]),
-                ("Ctrl+Shift+S", P._ico_split(self.T("pl_save_as"))[1]), ("Ctrl+N", self.t("new")),
-                ("Ctrl+I", P._ico_split(self.T("btn_add_files"))[1]), ("Enter", self.t("play")),
-                ("Space", self.t("play") + " / " + self.t("pause")), ("Delete", self.t("delete")), ("F2", self.t("rename")),
-                ("Ctrl+B", "Blackout"), ("Ctrl+M", self.t("mute_all"))]
+        """Shortcuts: every action of the classic window with its keys (the same set, shared with the classic interface)."""
         d = QDialog(self)
         d.setWindowTitle(P._ico_split(self.T("btn_shortcuts"))[1])
-        g = QGridLayout(d)
-        for r, (k, txt) in enumerate(rows):
-            kl = QLabel(k)
-            kl.setProperty("kind", "mono")
-            g.addWidget(kl, r, 0)
-            g.addWidget(QLabel(txt), r, 1)
+        v = QVBoxLayout(d)
+        tbl = QTableWidget(len(P.SC_ACTIONS), 2)
+        tbl.verticalHeader().setVisible(False)
+        tbl.horizontalHeader().setVisible(False)
+        tbl.setEditTriggers(QAbstractItemView.DoubleClicked)
+        for r, act in enumerate(P.SC_ACTIONS):
+            a = QTableWidgetItem(self.T("sc_a_" + act))
+            a.setFlags(Qt.ItemIsEnabled)
+            tbl.setItem(r, 0, a)
+            tbl.setItem(r, 1, QTableWidgetItem("  ".join(self.shortcuts.get(act, []))))
+        tbl.setColumnWidth(0, 300)
+        tbl.setColumnWidth(1, 200)
+        v.addWidget(tbl, 1)
+        h = QHBoxLayout()
+        cl = QPushButton(self.T("sc_classic") if self.T("sc_classic") != "sc_classic" else "Classic")
+        cl.clicked.connect(lambda: [tbl.item(r, 1).setText("  ".join(P.sc_classic().get(a_, []))) for r, a_ in enumerate(P.SC_ACTIONS)])
+        h.addWidget(cl)
+        h.addStretch(1)
         ok = QPushButton("OK")
         ok.clicked.connect(d.accept)
-        g.addWidget(ok, len(rows), 1, Qt.AlignRight)
-        d.exec()
+        h.addWidget(ok)
+        v.addLayout(h)
+        d.resize(560, 640)
+        if d.exec():
+            new = {a_: tbl.item(r, 1).text().split() for r, a_ in enumerate(P.SC_ACTIONS) if tbl.item(r, 1).text().strip()}
+            cfg = dict(load_cfg().get("shortcuts") or {})
+            cfg = {k: v_ for k, v_ in cfg.items() if ":" in k}      # (the item / output shortcuts of the classic window stay)
+            cfg.update(P.sc_clean(new))
+            save_cfg({"shortcuts": cfg})
+            self.bind_shortcuts()
 
     def multiview(self):
         if self.mv is None:
@@ -3591,15 +3782,17 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
 
     def play_all(self):
+        """Play on every output (the classic play_all): the selected item if it is that output's, otherwise its first item."""
         for o in self.outs:
             if o.src is None:
-                if o.eng.cur is None:
-                    self.play_selected_on(o)
-                else:
-                    try:
-                        o.eng.m.pause = False
-                    except Exception:
-                        pass
+                it = self._pick_for(o)
+                if it is not None:
+                    self.play_item(it, out=o)
+
+    def _pick_for(self, o):
+        if 0 <= self.sel < len(self.items) and self.items[self.sel].get("output") == o.num:
+            return self.items[self.sel]
+        return next((it for it in self.items if it.get("output") == o.num and not it.get("is_group")), None)
 
     def stop_all(self):
         for o in self.outs:
@@ -3696,6 +3889,10 @@ class MainWindow(QMainWindow):
             m.exec(pos)
         elif cid == "rep":
             it["repeat"] = not it.get("repeat")
+            if it["repeat"]:
+                it["fl"], it["ms"] = False, 0
+                if not P.loop_finite(it):
+                    it["next"] = "none"
             for o in self.outs:
                 if o.eng.cur is it:
                     o.eng.m.loop_file = "inf" if it["repeat"] else "no"
@@ -3703,6 +3900,8 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
         elif cid in ("mute", "f1", "fl"):
             it[cid] = not it.get(cid)
+            if cid == "fl" and it["fl"]:
+                it["repeat"], it["next"], it["ms"] = False, "none", 0
             if cid == "mute":
                 for o in self.outs:
                     if o.eng.cur is it:
@@ -3757,11 +3956,9 @@ class MainWindow(QMainWindow):
         v0 = load_cfg().get("qt_view")
         self.view_cb.setCurrentIndex(k if k >= 0 else (VIEWS.index(v0) if v0 in VIEWS else 0))
         self.view_cb.blockSignals(False)
-        try:
-            self.view_cb.currentIndexChanged.disconnect()
-        except Exception:
-            pass
-        self.view_cb.currentIndexChanged.connect(self._set_view)
+        if not getattr(self, "_view_conn", False):
+            self.view_cb.currentIndexChanged.connect(self._set_view)
+            self._view_conn = True
         self.table.setHorizontalHeaderLabels([""] + [self.T("col_" + c) for c, _w in TCOLS])
         self.ip_view.note = self.T("ip_placeholder")
         self.decks.setText(self.T("opt_engine"))
@@ -3878,7 +4075,9 @@ class MainWindow(QMainWindow):
     def _new_item(self, path, **kw):
         self._id += 1
         it = {"id": f"q{self._id}", "path": path, "name": None, "output": self.outs[0].num if self.outs else 1,
-              "next": "none", "repeat": False}
+              "next": "none", "repeat": False, "rep_n": 0, "fade_in": 0, "fade_out": 0, "fade_in_on": False, "fade_out_on": False,
+              "mute": False, "f1": False, "fl": False, "wn": False, "ms": 0, "in": 0.0, "out": None, "aspect": "fit", "opacity": 100,
+              "gain_db": 0.0, "pip": 0, "also": [], "uid": os.urandom(5).hex(), "group": None, "collapsed": False}
         it.update(kw)
         return it
 
@@ -4151,6 +4350,10 @@ class MainWindow(QMainWindow):
             self._start(o, it)
 
     def _start(self, o, it):
+        if not self.history or self.history[-1] != it["id"]:
+            self.history.append(it["id"])
+            del self.history[:-200]
+        self.played.add(it["id"])
         eng = o.eng
         fi = float(it.get("fade_in") or 0) / 1000.0 if it.get("fade_in_on") else float(it.pop("_xin", 0) or 0)
         eng.item_alpha = max(0.0, min(1.0, float(it.get("opacity", 100) or 0) / 100.0))
@@ -4178,7 +4381,14 @@ class MainWindow(QMainWindow):
                 eng.m.ab_loop_a, eng.m.ab_loop_b = ("no", "no")
             except Exception:
                 pass
-            eng.play(it.get("path") or "", loop=bool(it.get("repeat")))
+            loop = (int(it.get("rep_n")) - 1 if int(it.get("rep_n") or 0) > 1 else False) if P.loop_finite(it) else bool(it.get("repeat"))
+            eng.play(it.get("path") or "", loop=loop, keep=bool(it.get("fl")), paused=bool(it.get("f1")))
+        eng.aspect = it.get("aspect") or "fit"
+        try:
+            eng.m.mute = bool(it.get("mute") or o.mute.isChecked())
+            eng.m.volume_gain = float(it.get("gain_db") or 0.0)
+        except Exception:
+            pass
         eng.opacity = 0.0 if fi > 0 else 1.0
         eng.fade(fi, 1.0)
         name = self.item_name(it)
@@ -4258,6 +4468,9 @@ class MainWindow(QMainWindow):
 
     def stop_output(self, card):
         cur = card.eng.cur
+        cd = (cur or {}).get("cd") if (cur or {}).get("is_countdown") else None
+        if cd and cd.get("auto_start") and cd.get("on_play") == "resume" and cd.get("running"):
+            self.cd_toggle(cur)                         # («On Play: Resume»: the count pauses with the output's Stop)
         fo = float(cur.get("fade_out") or 0) / 1000.0 if (cur is not None and cur.get("fade_out_on")) else 0.0
 
         def done():
@@ -4434,13 +4647,9 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
 
     def play_selected_on(self, card):
-        r = self.sel
-        if 0 <= r < len(self.items) and int(self.items[r].get("output") or 0) == card.num:
-            self.play_item(self.items[r])
-            return
-        own = self.own_items(card.num)
-        if own:
-            self.play_item(own[0])
+        it = self._pick_for(card)
+        if it is not None:
+            self.play_item(it, out=card)
 
     def toggle_pause_selected(self):
         r = self.sel
@@ -4454,42 +4663,103 @@ class MainWindow(QMainWindow):
         if not own:
             return
         cur = card.eng.cur
+        if self.shuffle_cfg.get(card.num, "off") != "off":
+            x = self._shuffle_pick(cur, restrict=own) if d > 0 else (self._history_back(cur) if cur else None)
+            if x is not None:
+                self.play_item(x, out=card)
+            return
         k = next((i for i, it in enumerate(own) if it is cur), -1)
-        k = (k + d) % len(own) if k >= 0 else (0 if d > 0 else len(own) - 1)
-        self.play_item(own[k])
+        j = (k + d) % len(own) if k >= 0 else (0 if d > 0 else len(own) - 1)
+        self.play_item(own[j], out=card)
 
     def on_ended(self, card):
         cur = card.eng.cur
         if cur is None:
             return
-        own = self.own_items(card.num)
-        nxt = cur.get("next")
-        k = next((i for i, it in enumerate(own) if it is cur), -1)
-        target = None
-        if self.shuffle and nxt in ("next", "prev") and len(own) > 1:   # Shuffle: «next» is any other item of the output
-            import random
-            target = random.choice([x for x in own if x is not cur])
-            self.play_item(target)
+        if cur.get("fl") or cur.get("is_countdown"):
+            return                                      # (Freeze last / a countdown: the last picture stays)
+        nxt = self._target(cur)
+        if nxt is not None and any(o is not card and o.eng.cur is nxt for o in self.outs):
+            nxt = None                                  # (already playing on another output)
+        if nxt is None:
+            card.eng.stop()
+            card.stopped()
+            self.refresh_rows()
             return
-        if nxt == "next" and 0 <= k < len(own) - 1:
-            target = own[k + 1]
-        elif nxt == "prev" and k > 0:
-            target = own[k - 1]
-        elif nxt == "first" and own:
-            target = own[0]
-        elif nxt == "last" and own:
-            target = own[-1]
-        elif isinstance(nxt, str) and nxt not in NEXT_WORDS:
-            target = next((it for it in self.items if it.get("id") == nxt), None)
-        if target is not None:
-            self.play_item(target)
-            return
-        card.eng.cur = None
-        card.eng.opacity = 1.0
-        card.stopped()
-        self.refresh_rows()
+        ms = int(cur.get("ms") or 0)
 
-    # ---- the inputs that are not files
+        def go(target=nxt):
+            elsewhere = self.out_by_num(target.get("output")) is not card
+            self.play_item(target)
+            if elsewhere:
+                card.eng.stop()
+                card.stopped()
+                self.refresh_rows()
+        if ms > 0:                                      # the item's pause before the next one (black meanwhile)
+            card.eng.stop()
+            card.stopped()
+            QTimer.singleShot(ms, go)
+        else:
+            go()
+
+    def _target(self, item):
+        """The item that follows `item` (its «Next»), like the classic interface: Next / Previous / First / Last stay on the same
+        output (wrapping), a link goes to that item, Shuffle picks one of the output."""
+        mode, items = item.get("next", "none"), self.items
+        n = len(items)
+        cur = next((k for k, x in enumerate(items) if x is item), None)
+        if mode == "none" or not n or cur is None:
+            return None
+        outnum = item.get("output")
+        shuf = self.shuffle_cfg.get(outnum, "off") if isinstance(outnum, int) else "off"
+        if mode in ("next", "prev") and shuf != "off":
+            return self._shuffle_pick(item) if mode == "next" else self._history_back(item)
+        if mode not in NEXT_WORDS:
+            return self.item_by_id(mode)
+        k = {"prev": cur - 1 if cur > 0 else n - 1, "first": 0, "last": n - 1}.get(mode, cur + 1 if cur + 1 < n else 0)
+        step = -1 if mode in ("prev", "last") else 1
+        allow_self = mode in ("first", "last")
+        for _ in range(n):
+            x = items[k % n]
+            if not x.get("is_group") and x.get("output") == outnum and (allow_self or x is not item):
+                return x
+            k = (k + step) % n
+        return None
+
+    def _shuffle_pick(self, cur, restrict=None):
+        import random
+        outnum = cur.get("output") if cur is not None else None
+        mine = [x for x in self.items if x.get("output") == outnum and not x.get("is_group")]
+        if restrict is not None:
+            mine = [x for x in mine if x in restrict] or list(restrict)
+        if self.shuffle_cfg.get(outnum) == "selected":
+            selected = self._selected_items()
+            mine = [x for x in mine if x in selected] or mine
+        if not mine:
+            return None
+        pool = [x for x in mine if x["id"] not in self.played and x is not cur]
+        if not pool:
+            self.played = {cur["id"]} if cur is not None else set()
+            pool = [x for x in mine if x is not cur] or mine
+        return random.choice(pool)
+
+    def _history_back(self, cur):
+        h = self.history
+        if cur is None or cur["id"] not in h:
+            return None
+        j = len(h) - 1 - h[::-1].index(cur["id"]) - 1
+        while j >= 0:
+            x = self.item_by_id(h[j])
+            if x is not None and x.get("output") == cur.get("output"):
+                self.history = h[:j]
+                return x
+            j -= 1
+        return None
+
+    def _selected_items(self):
+        rows = {i.row() for i in self.table.selectedIndexes()}
+        return [self.items[r] for r in sorted(rows) if 0 <= r < len(self.items)]
+
     def _add_item(self, it):
         self.items.append(it)
         self.sel = len(self.items) - 1
@@ -4805,7 +5075,7 @@ class MainWindow(QMainWindow):
                              "live": live, "pos": round(pos, 2), "dur": round(dur, 2), "rem": round(rem, 2),
                              "pos_txt": fmt_t(pos), "rem_txt": "-" + fmt_t(rem), "dur_txt": fmt_t(dur),
                              "volume": o.vol.value(), "mute": o.mute.isChecked(), "rec": False, "rec_time": 0, "ndi": False,
-                             "engine": "qt", "pips": {}, "vu": [0.0, 0.0], "vcam": False,
+                             "engine": "dual", "pips": {}, "vu": [0.0, 0.0], "vcam": False,
                              "pct": round(100.0 * pos / dur, 1) if dur > 0 else 0.0,
                              "repeat": bool(it.get("repeat")) if it else False, "kind": self._api_kind(it) if it else "",
                              "sigma": ""})
@@ -4905,7 +5175,7 @@ class MainWindow(QMainWindow):
 
     def _write(self, path):
         base = dict(getattr(self, "_raw", None) or {})
-        base.update({"app": "Multi-Monitor Player", "version": P.APP_BUILD})
+        base.update({"app": P.APP_ID, "version": 4})        # (the classic interface's show format)
         outs = []
         for o in self.outs:
             outs.append(o.spec_out())

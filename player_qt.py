@@ -101,6 +101,9 @@ QS = {
 }
 NEXT_KEYS = ["none", "next", "first"]
 VIEWS = ["details", "thumbs", "icons", "pp", "presets", "layers"]
+DOW = {"pt": ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"], "en": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]}
+DOW_LONG = {"pt": ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"],
+            "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]}
 TCOLS = P.COLUMNS
 THUMB_W, THUMB_H = 96, 54
 
@@ -406,6 +409,11 @@ class OutputEngine(QObject):
         self.stats = False
         self.item_alpha = 1.0                         # the item's own opacity (list column «Opacity»)
         self.aspect = "fit"                           # the item's aspect: fit / fill / stretch / orig / a169 / a43
+        self.tr = None                                # transition: {"kind", "t0", "dur", "fbo" (the outgoing picture)}
+        self._tr_t = QTimer(self)
+        self._tr_t.setInterval(16)
+        self._tr_t.timeout.connect(self._tr_tick)
+        self._snap_bl = None
         self._fade = None                             # (t0, secs, from, to, then)
         self._fade_t = QTimer(self)
         self._fade_t.setInterval(30)
@@ -572,6 +580,45 @@ class OutputEngine(QObject):
             pe.set_volume(self.vol)
             pp = self.pips[n] = {"eng": pe, "rect": tuple(P.pip_rect(P.pip_default()[(n - 1) % 4])), "item": None}
         return pp
+
+    def begin_transition(self, kind, ms):
+        """Keeps the picture on air (a copy) and starts `kind` (crossfade, black, wipes, slides) for `ms` ms over the new item."""
+        tex = self.texture()
+        if tex is None or ms <= 0 or kind in (None, "none"):
+            return False
+        try:
+            self.ctx.makeCurrent(self.surf)
+            fbo = QOpenGLFramebufferObject(tex[1], tex[2])
+            if self._snap_bl is None:
+                self._snap_bl = QOpenGLTextureBlitter()
+                self._snap_bl.create()
+            f = self.ctx.functions()
+            fbo.bind()
+            f.glViewport(0, 0, tex[1], tex[2])
+            self._snap_bl.bind()
+            self._snap_bl.blit(tex[0], QOpenGLTextureBlitter.targetTransform(QRectF(0, 0, tex[1], tex[2]), QRect(0, 0, tex[1], tex[2])),
+                               QOpenGLTextureBlitter.OriginTopLeft)
+            self._snap_bl.release()
+            fbo.release()
+            f.glFlush()
+            self.ctx.doneCurrent()
+        except Exception as exc:
+            P.diag_log(f"qt transition: {exc}")
+            return False
+        self.tr = {"kind": kind, "t0": time.monotonic(), "dur": ms / 1000.0, "fbo": fbo, "alpha": self.item_alpha}
+        self._tr_t.start()
+        return True
+
+    def tr_progress(self):
+        if self.tr is None:
+            return None
+        return max(0.0, min(1.0, (time.monotonic() - self.tr["t0"]) / max(0.001, self.tr["dur"])))
+
+    def _tr_tick(self):
+        if self.tr is not None and self.tr_progress() >= 1.0:
+            self.tr = None
+            self._tr_t.stop()
+        self._refresh()
 
     def pip_stop(self, n):
         pp = self.pips.get(n)
@@ -787,7 +834,32 @@ class VideoView(QOpenGLWidget):
         f.glEnable(0x0BE2)                              # GL_BLEND: the fade goes over the black
         f.glBlendFunc(0x0302, 0x0303)                   # SRC_ALPHA, ONE_MINUS_SRC_ALPHA
         self.bl.bind()
-        if tex is not None and self.eng.opacity > 0.001:
+        p = self.eng.tr_progress()
+        if p is not None:                               # a transition: the classic drawing (layers new / old)
+            old = self.eng.tr["fbo"]
+            ow, oh = old.width(), old.height()
+            ok_ = min(W / ow, H / oh)
+            ocanvas = QRectF((W - ow * ok_) / 2, (H - oh * ok_) / 2, ow * ok_, oh * ok_)
+            for layer, alpha, bright, xs, sc_ in P.comp_transition_draw(self.eng.tr["kind"], p):
+                t_ = tex if layer == "new" else (old.texture(), ow, oh)
+                if t_ is None:
+                    continue
+                cv = canvas if layer == "new" else ocanvas
+                cv = cv.translated(xs * cv.width(), 0)
+                a_ = max(0.0, min(1.0, alpha * bright * (self.eng.opacity * self.eng.item_alpha if layer == "new" else self.eng.tr["alpha"])))
+                x0, y0, x1, y1 = sc_
+                clip = (x0, y0, x1, y1) != (0.0, 0.0, 1.0, 1.0)
+                if clip:
+                    f.glEnable(0x0C11)
+                    base = canvas
+                    f.glScissor(int(base.x() + x0 * base.width()), int((H - base.bottom()) + y0 * base.height()),
+                                int((x1 - x0) * base.width()) + 1, int((y1 - y0) * base.height()) + 1)
+                self.bl.setOpacity(a_)
+                self.bl.blit(t_[0], QOpenGLTextureBlitter.targetTransform(cv, full),
+                             QOpenGLTextureBlitter.OriginTopLeft if layer == "new" else QOpenGLTextureBlitter.OriginBottomLeft)
+                if clip:
+                    f.glDisable(0x0C11)
+        elif tex is not None and self.eng.opacity > 0.001:
             self.bl.setOpacity(max(0.0, min(1.0, self.eng.opacity * self.eng.item_alpha)))
             self.bl.blit(tex[0], QOpenGLTextureBlitter.targetTransform(canvas, full), QOpenGLTextureBlitter.OriginTopLeft)
         for n in sorted(self.eng.pips):                 # the PiP layers, over the picture, in their places
@@ -1867,6 +1939,11 @@ def item_to_raw(it, pos):
     raw["group_header"] = bool(it.get("is_group"))
     nx = it.get("next", "none")
     raw["next"] = nx if nx in NEXT_WORDS else pos.get(nx, "next")
+    sm = it.get("sim", "none")
+    raw["sim"] = pos.get(sm, "none") if sm not in (None, "none") else "none"
+    raw["gid"] = it["id"] if it.get("is_group") else None
+    raw["group"] = it.get("group")
+    raw["collapsed"] = bool(it.get("collapsed"))
     raw.update({"freeze_first": bool(it.get("f1")), "freeze_last": bool(it.get("fl")), "with_next": bool(it.get("wn")),
                 "ms": int(it.get("ms") or 0), "rep_n": int(it.get("rep_n") or 0), "in": float(it.get("in") or 0.0),
                 "out": it.get("out"), "aspect": it.get("aspect") or "fit", "opacity": int(it.get("opacity", 100)),
@@ -2671,7 +2748,7 @@ class MainWindow(QMainWindow):
         self.view_btn = QPushButton()
         self.view_btn.clicked.connect(self._view_menu)
         self.pp_extra = [self.kbtn("add_output", lambda: self.add_output(), "green")]
-        self.group_btn = self.kbtn("btn_group", self.todo)
+        self.group_btn = self.kbtn("btn_group", self.add_group)
         self.up_btn = self.ibtn("arrow_upward", "", lambda: self.move_selected(-1), "   ")
         self.down_btn = self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   ")
         for w in [self.import_btn, self.group_btn, self.view_btn,
@@ -3870,6 +3947,10 @@ class MainWindow(QMainWindow):
             return
         cid = TCOLS[c - 1][0]
         it = self.items[r]
+        if it.get("is_group"):
+            if cid in ("nome", "pos"):
+                self._toggle_group(it)
+            return
         rect = self.table.visualRect(self.table.model().index(r, c))
         pos = self.table.viewport().mapToGlobal(rect.bottomLeft())
         if cid == "out":
@@ -3925,8 +4006,42 @@ class MainWindow(QMainWindow):
                 a.setCheckable(True)
                 a.setChecked(int(it.get("opacity", 100)) == v)
             m.exec(pos)
-        elif cid in ("sim", "sched", "dow", "trecho"):
-            self.todo()
+        elif cid == "sim":                              # «Play simultaneously»: an item of another output
+            m = QMenu(self)
+            a = m.addAction(self.T("nx_none"), lambda: (it.__setitem__("sim", "none"), self.mark_dirty(), self.refresh_rows()))
+            a.setCheckable(True)
+            a.setChecked(it.get("sim") in (None, "none"))
+            for k, x in enumerate(self.items):
+                if x is it or x.get("is_group") or x.get("output") == it.get("output"):
+                    continue
+                a = m.addAction(f"{k + 1}. {self.item_name(x)}",
+                                lambda x=x: (it.__setitem__("sim", x["id"]), self.mark_dirty(), self.refresh_rows()))
+                a.setCheckable(True)
+                a.setChecked(it.get("sim") == x["id"])
+            m.exec(pos)
+        elif cid == "sched":                            # «Schedule»: a time of day (on / off)
+            t, ok = QInputDialog.getText(self, self.T("col_sched"), "HH:MM:SS", text=it.get("sched") or "00:00:00")
+            if ok:
+                v = P.parse_clock(t.strip())
+                if v is not None:
+                    it["sched"], it["sched_on"] = P.fmt_clock(v), True
+                    it.pop("sched_day", None)
+                elif not t.strip():
+                    it["sched_on"] = False
+                self.mark_dirty()
+                self.refresh_rows()
+        elif cid == "dow":                              # the days of the week of the schedule (none = every day)
+            m = QMenu(self)
+            for d in range(7):
+                a = m.addAction(DOW_LONG[self.lang][d])
+                a.setCheckable(True)
+                a.setChecked(d in (it.get("sched_dow") or []))
+                a.toggled.connect(lambda v, d=d: (it.__setitem__("sched_dow", sorted((set(it.get("sched_dow") or []) | {d}) if v else
+                                                                                        (set(it.get("sched_dow") or []) - {d}))),
+                                                  self.mark_dirty(), self.refresh_rows()))
+            m.exec(pos)
+        elif cid == "trecho":
+            self._select(r)
 
     def retranslate(self):
         th = P.THEMES[self.theme]
@@ -4237,11 +4352,13 @@ class MainWindow(QMainWindow):
                 "fade_in": "", "fade_out": "",
                 "opacity": f"{int(it.get('opacity', 100))} % ▾",
                 "f1": box(it.get("f1")), "fl": box(it.get("fl")),
-                "sim": self.T("nx_none") + " ▾",
+                "sim": (next((f"→ {k + 1}. {self.item_name(x)}" for k, x in enumerate(self.items) if x.get("id") == it.get("sim")),
+                             self.T("nx_none")) if it.get("sim") not in (None, "none") else self.T("nx_none")) + " ▾",
                 "sched": box(it.get("sched_on")) + " " + (it.get("sched") or "00:00:00"),
-                "dow": "—",
+                "dow": (" ".join(DOW[self.lang][d] for d in sorted(it.get("sched_dow") or [])) or "—") + " ▾",
                 "dur": fmt_t(it.get("dur") or 0) if it.get("dur") else "",
-                "trecho": "",
+                "trecho": (f"{fmt_t(it.get('in') or 0)} → {fmt_t(it['out']) if it.get('out') else '…'}"
+                           if (it.get("in") or it.get("out")) else ""),
             }
             for c, (cid, _w) in enumerate(TCOLS, start=1):
                 cell = QTableWidgetItem(vals.get(cid, ""))
@@ -4286,6 +4403,30 @@ class MainWindow(QMainWindow):
                     w.setBackground(QColor(o.color))
                     w.setForeground(QColor("white"))
                 lst.addItem(w)
+        counts = {}
+        for it in self.items:
+            if it.get("group"):
+                counts[it["group"]] = counts.get(it["group"], 0) + 1
+        heads = {h["id"]: h for h in self.items if h.get("is_group")}
+        for r, it in enumerate(self.items):             # groups: the header row, its members indented, hidden when collapsed
+            if it.get("is_group"):
+                for c in range(1, self.table.columnCount()):
+                    self.table.removeCellWidget(r, c)
+                    cell = self.table.item(r, c)
+                    if cell is not None:
+                        cell.setText("")
+                hd = self.table.item(r, 2)
+                hd.setText(("▸ " if it.get("collapsed") else "▾ ") + (it.get("name") or "") + f"  ({counts.get(it['id'], 0)})")
+                f = hd.font()
+                f.setBold(True)
+                hd.setFont(f)
+                self.table.item(r, 0).setIcon(mat_icon("folder", P.ICON_COLOR.get("folder", th["FG"]), 22))
+                self.table.setRowHidden(r, False)
+            else:
+                g = heads.get(it.get("group"))
+                if g is not None:
+                    self.table.item(r, 2).setText("      " + self.table.item(r, 2).text())
+                self.table.setRowHidden(r, bool(g is not None and g.get("collapsed")))
         if 0 <= sel < len(self.items):
             self.table.setCurrentCell(sel, 2)
             self.icons.setCurrentRow(sel)
@@ -4326,12 +4467,62 @@ class MainWindow(QMainWindow):
         if 0 <= r < len(self.items):
             self.play_item(self.items[r])
 
+    # ---- groups (header rows, like the classic interface)
+    def _regroup_order(self):
+        heads = {h["id"] for h in self.items if h.get("is_group")}
+        for it in self.items:
+            if it.get("group") not in heads:
+                it["group"] = None
+        out, done = [], set()
+        for it in self.items:
+            if it["id"] in done:
+                continue
+            out.append(it)
+            done.add(it["id"])
+            if it.get("is_group"):
+                for m in self.items:
+                    if m.get("group") == it["id"] and m["id"] not in done:
+                        out.append(m)
+                        done.add(m["id"])
+        self.items = out
+
+    def add_group(self):
+        name, ok = QInputDialog.getText(self, P._ico_split(self.T("btn_group"))[1], self.T("ask_group_name"), text=self.T("grp_default"))
+        if not ok or not name.strip():
+            return
+        head = self._new_item("", is_group=True, name=name.strip()[:60], output=self.outs[0].num if self.outs else 1)
+        head["path"] = "group://" + head["id"]
+        chosen = [it for it in self._selected_items() if not it.get("is_group")]
+        at = min((self.items.index(it) for it in chosen), default=len(self.items))
+        self.items.insert(at, head)
+        for it in chosen:
+            it["group"] = head["id"]
+        self._regroup_order()
+        self.mark_dirty()
+        self.refresh_rows()
+        self.status(self.T("st_group_made").format(name=head["name"], n=len(chosen)))
+
+    def _toggle_group(self, head):
+        head["collapsed"] = not head.get("collapsed")
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _ungroup(self, head):
+        for it in self.items:
+            if it.get("group") == head["id"]:
+                it["group"] = None
+        self.items = [it for it in self.items if it is not head]
+        self.mark_dirty()
+        self.refresh_rows()
+
     def own_items(self, num):
         return [it for it in self.items if int(it.get("output") or 0) == num and not it.get("is_group")]
 
     def play_item(self, it, out=None):
-        if it.get("is_group"):
-            return
+        if it.get("is_group"):                          # (a header plays its first item)
+            it = next((x for x in self.items if x.get("group") == it["id"]), None)
+            if it is None:
+                return
         if it.get("is_slideshow") or it.get("is_youtube"):
             self.status(self.t("classic_only"))
             return
@@ -4341,9 +4532,11 @@ class MainWindow(QMainWindow):
             return
         cur = o.eng.cur
         fo = float(cur.get("fade_out") or 0) / 1000.0 if (cur is not None and cur.get("fade_out_on")) else 0.0
-        if cur is not None and not fo and o.xfade_ms > 0:   # the output's Transition: the change goes through black
-            fo = o.xfade_ms / 2000.0
-            it["_xin"] = fo
+        if cur is not None and not fo and o.xfade_ms > 0:   # the output's Transition (the classic ones), over the picture on air
+            kind = P.XT_TYPES[o.xtype.currentIndex()]
+            if o.eng.begin_transition(kind, o.xfade_ms):
+                self._start(o, it)
+                return
         if fo > 0 and o.eng.opacity > 0.01 and not o.eng.fading_out():
             o.eng.fade(fo, 0.0, then=lambda: self._start(o, it))       # the item on air fades out first
         else:
@@ -4394,8 +4587,36 @@ class MainWindow(QMainWindow):
         name = self.item_name(it)
         o.title.setText(name)
         self.status(self.t("st_playing", out=o.name.text(), name=name))
+        if not getattr(self, "_partner", False):
+            self._partners(o, it)
         self.refresh_rows()
         QTimer.singleShot(1500, self._feeds_gc)
+
+    def _partners(self, o, it):
+        """«Also on» outputs, «With next» and «Play simultaneously» (as the classic play_index)."""
+        self._partner = True
+        try:
+            for n in it.get("also") or []:
+                o2 = self.out_by_num(n)
+                if o2 is not None and o2 is not o and o2.src is None:
+                    self._start(o2, it)
+            k = next((j for j, x in enumerate(self.items) if x is it), None)
+            if it.get("wn") and k is not None and k + 1 < len(self.items):
+                nx = self.items[k + 1]
+                if self.out_by_num(nx.get("output")) is o:
+                    self.status(self.T("st_wn_same_output"))
+                elif not nx.get("is_group"):
+                    self.play_item(nx)
+            sid = it.get("sim", "none")
+            if sid not in (None, "none"):
+                pt = self.item_by_id(sid)
+                if pt is not None:
+                    if self.out_by_num(pt.get("output")) is o:
+                        self.status(self.T("st_wn_same_output"))
+                    elif not any(x.eng.cur is pt for x in self.outs):
+                        self.play_item(pt)
+        finally:
+            self._partner = False
 
     # ---- live inputs
     def _live_on(self, eng, it, slot):
@@ -5146,12 +5367,21 @@ class MainWindow(QMainWindow):
             if it is not None:
                 self.items.append(it)
         ids = [it["id"] for it in self.items]
+        gmap = {str(it.get("gid")): it["id"] for it in self.items if it.get("is_group") and it.get("gid") is not None}
+        for it in self.items:                           # groups: the members point at their header (by the header's own id)
+            if it.get("is_group"):
+                continue
+            g = it.get("group")
+            it["group"] = gmap.get(str(g)) if g is not None else None
+            sm = it.get("sim")
+            it["sim"] = ids[sm - 1] if isinstance(sm, int) and not isinstance(sm, bool) and 1 <= sm <= len(ids) else "none"
         for it in self.items:                           # «next» = another item (its number in the file) -> its id
             nx = it.get("next")
             if isinstance(nx, int) and not isinstance(nx, bool):
                 it["next"] = ids[nx - 1] if 1 <= nx <= len(ids) else "none"
         self.ly_data = ly_from_file(d.get("layers"), self.items)
         self.presets = ps_from_file(d.get("presets"), self.items)
+        self._regroup_order()                           # (after the references by position in the file)
         self.ps_pv = {}
         self.show_path, self.dirty = path, False
         save_cfg({"qt_last_show": path})
@@ -5199,7 +5429,23 @@ class MainWindow(QMainWindow):
         return True
 
     # ---- resources
+    def _check_schedule(self):
+        import datetime
+        now = datetime.datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        secs = now.hour * 3600 + now.minute * 60 + now.second
+        for it in list(self.items):
+            if not it.get("sched_on") or not it.get("sched") or it.get("sched_day") == today:
+                continue
+            if it.get("sched_dow") and now.weekday() not in it["sched_dow"]:
+                continue
+            t = P.parse_clock(it["sched"])
+            if t is not None and 0 <= secs - t < 10:
+                it["sched_day"] = today
+                self.play_item(it)
+
     def _res_tick(self):
+        self._check_schedule()
         for r, it in enumerate(self.items):
             if it.get("is_countdown") and (it.get("cd") or {}).get("running"):
                 self._set_icon(r, self._icon_for(it))

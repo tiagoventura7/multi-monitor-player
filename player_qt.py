@@ -18,16 +18,18 @@ import os
 import queue
 import sys
 import threading
+import time
 
 from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize
 from PySide6.QtGui import (QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
-                           QPixmap, QShortcut)
+                           QPixmap, QShortcut, QImage, QPen, QFont)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
+                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListView, QListWidget,
+                               QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
                                QScrollArea, QSizePolicy, QSlider, QSplitter, QTableWidget, QTableWidgetItem, QToolBar,
                                QToolButton, QVBoxLayout, QWidget)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLTextureBlitter
+from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLTexture, QOpenGLTextureBlitter
 
 QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)        # every OpenGL surface of the app in one share group
 
@@ -45,7 +47,13 @@ QS = {
         "st_added": "{n} itens importados", "st_playing": "{out}: {name}", "st_no_out": "Este item não tem output: adiciona um",
         "ask_save": "Guardar as alterações ao show?", "media": "Ficheiros multimédia", "shows": "Shows",
         "res": "CPU {cpu}% · RAM {ram}%", "delete": "Remover da lista", "play": "Reproduzir", "stop": "Parar",
-        "prev": "Anterior", "next": "Seguinte", "pause": "Pausa", "phase": "Interface Qt6 — fase 1: lista, outputs e reprodução.",
+        "prev": "Anterior", "next": "Seguinte", "pause": "Pausa", "phase": "Interface Qt6 — fase 2: vistas, fades e countdown.",
+        "view": "Vista", "view_details": "Detalhes", "view_icons": "Ícones", "view_pvpg": "Preview / Program",
+        "take": "Program", "preview": "Preview", "add_cd": "Countdown", "cd_minutes": "Duração (minutos):",
+        "cd_name": "Nome:", "cd_default_name": "Intervalo", "cd_toggle": "Iniciar / pausar countdown",
+        "cd_reset": "Reiniciar countdown", "cd_set": "Alterar duração…", "rename": "Mudar o nome", "fade_in": "Fade in",
+        "fade_out": "Fade out", "fade_secs": "Segundos (0 = sem fade):",
+        "cap_classic": "Esta captura ainda só abre na interface clássica (nesta fase: câmaras diretas no Windows)",
         "missing": "Ficheiro em falta", "split_of": "Split Output {n}", "drop": "Larga aqui ficheiros para os importar",
     },
     "en": {
@@ -59,11 +67,18 @@ QS = {
         "st_added": "{n} items imported", "st_playing": "{out}: {name}", "st_no_out": "This item has no output: add one",
         "ask_save": "Save the changes to the show?", "media": "Media files", "shows": "Shows",
         "res": "CPU {cpu}% · RAM {ram}%", "delete": "Remove from list", "play": "Play", "stop": "Stop",
-        "prev": "Previous", "next": "Next", "pause": "Pause", "phase": "Qt6 interface — phase 1: list, outputs and playback.",
+        "prev": "Previous", "next": "Next", "pause": "Pause", "phase": "Qt6 interface — phase 2: views, fades and countdown.",
+        "view": "View", "view_details": "Details", "view_icons": "Icons", "view_pvpg": "Preview / Program",
+        "take": "Program", "preview": "Preview", "add_cd": "Countdown", "cd_minutes": "Duration (minutes):",
+        "cd_name": "Name:", "cd_default_name": "Break", "cd_toggle": "Start / pause countdown",
+        "cd_reset": "Restart countdown", "cd_set": "Change duration…", "rename": "Rename", "fade_in": "Fade in",
+        "fade_out": "Fade out", "fade_secs": "Seconds (0 = no fade):",
+        "cap_classic": "This capture still opens only in the classic interface (in this phase: direct cameras on Windows)",
         "missing": "Missing file", "split_of": "Split Output {n}", "drop": "Drop files here to import them",
     },
 }
 NEXT_KEYS = ["none", "next", "first"]
+VIEWS = ["details", "icons", "pvpg"]
 THUMB_W, THUMB_H = 96, 54
 
 
@@ -98,13 +113,15 @@ def save_cfg(upd):
 
 # ---------------------------------------------------------------------------------------------------------------- engine
 class OutputEngine(QObject):
-    """One output's mpv player, rendered once into an OpenGL texture (shared by every view of the output)."""
+    """One output's picture, made ONCE into an OpenGL texture that every view of the output shows: an mpv player (mpv render
+    API into a framebuffer) or, for the items the app draws itself (countdown…), a picture painted by Qt. It also does the
+    fades: the views draw the texture with self.opacity (over black) and the volume follows it."""
     frame = Signal()
     timepos = Signal(float, float)                    # position, duration
     state = Signal(bool, bool)                        # paused, idle
     ended = Signal()                                  # a file reached its end (not a Stop)
 
-    def __init__(self):
+    def __init__(self, muted=False):
         super().__init__()
         self.surf = QOffscreenSurface()               # each output's renderer: its own OpenGL context, in the app's share group
         self.surf.create()
@@ -117,11 +134,22 @@ class OutputEngine(QObject):
         self._gpa = mpv.MpvGlGetProcAddressFn(lambda _c, name: int(self.ctx.getProcAddress(name) or 0))
         self.rc = mpv.MpvRenderContext(self.m, "opengl", opengl_init_params={"get_proc_address": self._gpa})
         self.ctx.doneCurrent()
+        if muted:
+            self.m.mute = True
         self.fbo = None
+        self.stex = None                              # the painted picture (QOpenGLTexture) while self.synth draws
+        self.synth = None                             # () -> QImage: the item the app draws itself
+        self._synth_t = QTimer(self)
+        self._synth_t.timeout.connect(self._synth_tick)
         self.views = []
         self.user_stop = False
         self.cur = None                               # the item on air (dict) or None
         self._was_playing = False
+        self.opacity, self.vol = 1.0, 80
+        self._fade = None                             # (t0, secs, from, to, then)
+        self._fade_t = QTimer(self)
+        self._fade_t.setInterval(30)
+        self._fade_t.timeout.connect(self._fade_tick)
         self.frame.connect(self._render)
         self.rc.update_cb = self.frame.emit           # (mpv's thread -> queued to the GUI thread)
         self._pos = [0.0, 0.0]
@@ -130,12 +158,26 @@ class OutputEngine(QObject):
         for name in ("pause", "idle-active"):
             self.m.observe_property(name, self._on_state)
 
+    # ---- what the views draw
+    def texture(self):
+        """(texture id, width, height) of the current picture, or None."""
+        if self.synth is not None:
+            t = self.stex
+            return (t.textureId(), t.width(), t.height()) if t is not None else None
+        f = self.fbo
+        return (f.texture(), f.width(), f.height()) if f is not None else None
+
+    def _refresh(self):
+        for v in self.views:
+            v.update()
+
     def _on_time(self, name, value):
         if name == "time-pos":
             self._pos[0] = float(value or 0)
         else:
             self._pos[1] = float(value or 0)
-        self.timepos.emit(self._pos[0], self._pos[1])
+        if self.synth is None:
+            self.timepos.emit(self._pos[0], self._pos[1])
 
     def _on_state(self, name, value):
         try:
@@ -146,15 +188,20 @@ class OutputEngine(QObject):
             if value and self._was_playing and not self.user_stop:
                 self.ended.emit()
             self._was_playing = not value
-        self.state.emit(paused, idle)
+        if self.synth is None:
+            self.state.emit(paused, idle)
 
     def _render(self):
+        if self.synth is not None:
+            self.rc.update()
+            return
         try:
             if not self.rc.update():
                 return
             self.ctx.makeCurrent(self.surf)
             w, h = int(self.m.dwidth or 0), int(self.m.dheight or 0)
             if w < 2 or h < 2:
+                self.ctx.doneCurrent()
                 return
             if self.fbo is None or (self.fbo.width(), self.fbo.height()) != (w, h):
                 self.fbo = QOpenGLFramebufferObject(w, h)
@@ -164,25 +211,81 @@ class OutputEngine(QObject):
         except Exception as exc:
             P.diag_log(f"qt render: {exc}")
             return
-        for v in self.views:
-            v.update()
+        self._refresh()
 
-    def play(self, path, loop=False):
+    # ---- painted items
+    def start_synth(self, fn, fps=10):
+        self._mpv_stop()
+        self.synth = fn
+        self._synth_t.start(int(1000 / fps))
+        self._synth_tick()
+        self.state.emit(False, False)
+
+    def _synth_tick(self):
+        if self.synth is None:
+            return
+        try:
+            img = self.synth()
+            self.ctx.makeCurrent(self.surf)
+            old, self.stex = self.stex, QOpenGLTexture(img.convertToFormat(QImage.Format_RGBA8888))
+            self.stex.setMinMagFilters(QOpenGLTexture.Linear, QOpenGLTexture.Linear)
+            if old is not None:
+                old.destroy()
+            self.ctx.functions().glFlush()
+            self.ctx.doneCurrent()
+        except Exception as exc:
+            P.diag_log(f"qt synth: {exc}")
+            self.synth = None
+            self._synth_t.stop()
+        self._refresh()
+
+    def _end_synth(self):
+        if self.synth is None and self.stex is None:
+            return
+        self.synth = None
+        self._synth_t.stop()
+        if self.stex is not None:
+            self.ctx.makeCurrent(self.surf)
+            self.stex.destroy()
+            self.ctx.doneCurrent()
+            self.stex = None
+
+    # ---- playback
+    def _mpv_stop(self):
+        self.user_stop = True
+        try:
+            self.m.command("stop")
+        except Exception:
+            pass
+        self.fbo = None
+
+    def play(self, path, loop=False, opts=""):
+        self._end_synth()
         self.user_stop = False
         self.m.loop_file = "inf" if loop else "no"
         self.m.pause = False
-        self.m.play(path)
+        if opts:
+            try:
+                self.m.command("loadfile", path, "replace", -1, opts)
+            except Exception:
+                self.m.command("loadfile", path, "replace", opts)      # (mpv before 0.38: no index argument)
+        else:
+            self.m.play(path)
 
     def toggle_pause(self):
-        self.m.pause = not bool(self.m.pause)
+        if self.synth is None:
+            self.m.pause = not bool(self.m.pause)
 
     def stop(self):
-        self.user_stop = True
+        self._end_synth()
+        self._mpv_stop()
         self.cur = None
-        self.m.command("stop")
-        self.fbo = None
-        for v in self.views:
-            v.update()
+        self._fade = None
+        self._fade_t.stop()
+        self.opacity = 1.0
+        self._apply_vol()
+        self._refresh()
+        self.state.emit(False, True)
 
     def seek(self, sec):
         try:
@@ -190,7 +293,48 @@ class OutputEngine(QObject):
         except Exception:
             pass
 
+    # ---- fades (to and from black; the sound follows)
+    def set_volume(self, v):
+        self.vol = int(v)
+        self._apply_vol()
+
+    def _apply_vol(self):
+        try:
+            self.m.volume = self.vol * max(0.0, min(1.0, self.opacity))
+        except Exception:
+            pass
+
+    def fade(self, secs, to, then=None):
+        if secs <= 0:
+            self.opacity = to
+            self._apply_vol()
+            self._refresh()
+            if then:
+                then()
+            return
+        self._fade = (time.monotonic(), float(secs), self.opacity, float(to), then)
+        self._fade_t.start()
+
+    def fading_out(self):
+        return self._fade is not None and self._fade[3] < self._fade[2]
+
+    def _fade_tick(self):
+        if self._fade is None:
+            self._fade_t.stop()
+            return
+        t0, secs, a, b, then = self._fade
+        k = min(1.0, (time.monotonic() - t0) / secs)
+        self.opacity = a + (b - a) * k
+        self._apply_vol()
+        self._refresh()
+        if k >= 1.0:
+            self._fade = None
+            self._fade_t.stop()
+            if then:
+                then()
+
     def close(self):
+        self._end_synth()
         try:
             self.ctx.makeCurrent(self.surf)
             self.rc.free()
@@ -204,8 +348,66 @@ class OutputEngine(QObject):
             pass
 
 
+# ---------------------------------------------------------------------------------------------------------------- countdown
+def draw_countdown(it, W=1280, H=720):
+    """The countdown's picture (the classic look: ring, counter, name, end text, wall clock), painted by Qt."""
+    cd = it.get("cd") or {}
+    now = time.monotonic()
+    left, done = P.cd_value(cd, now)
+    total = max(1.0, float(cd.get("total") or 1))
+    img = QImage(W, H, QImage.Format_RGB32)
+    img.fill(QColor(cd.get("bg_color") or "#000000"))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    k = H / 1080.0 * float(cd.get("scale") or 100) / 100.0
+    cx, cy = W / 2 + float(cd.get("dx") or 0) * W / 100, H / 2 + float(cd.get("dy") or 0) * H / 100
+    warn = float(cd.get("warn") or 0)
+    col = QColor(cd.get("counter_color") or "#FFFFFF")
+    if done and cd.get("zero_red", True):
+        col = QColor("#e5534b")
+    elif cd.get("mode") == "down" and warn > 0 and 0 < left <= warn:
+        col = QColor("#f0a030")
+    if cd.get("ring"):
+        r = 400 * k * float(cd.get("ring_size") or 100) / 100
+        rw = float(cd.get("ring_width") or 38) * k
+        rect = QRectF(cx - r, cy - r, 2 * r, 2 * r)
+        pen = QPen(QColor(cd.get("ring_track") or "#3C3C3C"), rw)
+        pen.setCapStyle(Qt.FlatCap)
+        p.setPen(pen)
+        p.drawEllipse(rect)
+        frac = max(0.0, min(1.0, (left / total) if cd.get("mode") == "down" else (P.cd_elapsed(cd, now) / total)))
+        rc = col if (done or (warn and left <= warn and cd.get("mode") == "down")) else QColor(cd.get("ring_color") or "#50C878")
+        pen.setColor(rc)
+        p.setPen(pen)
+        span = int(-360 * 16 * frac) if cd.get("ring_dir", "cw") == "cw" else int(360 * 16 * frac)
+        p.drawArc(rect, 90 * 16, span)
+    txt = P.cd_fmt(left, total)
+    f = QFont(cd.get("counter_font") or P.UI_FONT)
+    f.setPixelSize(max(8, int(float(cd.get("counter_size") or 150) * 1.2 * k)))
+    f.setBold(True)
+    p.setFont(f)
+    p.setPen(col)
+    p.drawText(QRectF(0, cy - 200 * k, W, 400 * k).translated(cx - W / 2, 0), Qt.AlignCenter, txt)
+    f2 = QFont(cd.get("text_font") or P.UI_FONT)
+    f2.setPixelSize(max(8, int(float(cd.get("text_size") or 34) * 1.6 * k)))
+    p.setFont(f2)
+    p.setPen(QColor(cd.get("text_color") or "#B4B4B4"))
+    if cd.get("show_name", True) and it.get("name"):
+        p.drawText(QRectF(0, cy - 150 * k - 120 * k, W, 100 * k).translated(cx - W / 2, 0), Qt.AlignCenter, it["name"])
+    lines = []
+    if done and cd.get("end_text"):
+        lines.append(P.cda_year_text(cd["end_text"], left) if hasattr(P, "cda_year_text") else cd["end_text"])
+    if cd.get("show_hour"):
+        lines.append(time.strftime("%I:%M %p" if cd.get("hour12") else "%H:%M"))
+    if lines:
+        p.drawText(QRectF(0, cy + 150 * k + 20 * k, W, 100 * k * len(lines)).translated(cx - W / 2, 0), Qt.AlignHCenter | Qt.AlignTop,
+                   "\n".join(lines))
+    p.end()
+    return img
+
+
 class VideoView(QOpenGLWidget):
-    """Draws its output's texture, fitted (black bars); a note when nothing plays."""
+    """Draws its output's texture, fitted (black bars), with the output's fade; a note when nothing plays."""
 
     def __init__(self, eng, note=""):
         super().__init__()
@@ -226,21 +428,26 @@ class VideoView(QOpenGLWidget):
         f = self.context().functions()
         f.glClearColor(0, 0, 0, 1)
         f.glClear(0x4000)
-        fbo = self.eng.fbo
-        if fbo is None:
+        tex = self.eng.texture()
+        if tex is None or self.eng.opacity <= 0.001:
             return
+        tid, tw, th = tex
         dpr = self.devicePixelRatio()
         W, H = self.width() * dpr, self.height() * dpr
-        sc = min(W / fbo.width(), H / fbo.height())
-        w, h = fbo.width() * sc, fbo.height() * sc
+        sc = min(W / tw, H / th)
+        w, h = tw * sc, th * sc
+        f.glEnable(0x0BE2)                              # GL_BLEND: the fade goes over the black
+        f.glBlendFunc(0x0302, 0x0303)                   # SRC_ALPHA, ONE_MINUS_SRC_ALPHA
         self.bl.bind()
+        self.bl.setOpacity(max(0.0, min(1.0, self.eng.opacity)))
         t = QOpenGLTextureBlitter.targetTransform(QRectF((W - w) / 2, (H - h) / 2, w, h), QRect(0, 0, int(W), int(H)))
-        self.bl.blit(fbo.texture(), t, QOpenGLTextureBlitter.OriginTopLeft)
+        self.bl.blit(tid, t, QOpenGLTextureBlitter.OriginTopLeft)
         self.bl.release()
+        f.glDisable(0x0BE2)
 
     def paintEvent(self, e):
         super().paintEvent(e)
-        if self.eng.fbo is None and self.note:
+        if self.eng.texture() is None and self.note:
             p = QPainter(self)
             p.setPen(QColor("#8b919c"))
             p.drawText(self.rect(), Qt.AlignCenter, self.note)
@@ -346,7 +553,8 @@ class OutputCard(QFrame):
         self.vol.setRange(0, 100)
         self.vol.setValue(80)
         self.vol.setMaximumWidth(110)
-        self.vol.valueChanged.connect(lambda v: setattr(self.eng.m, "volume", v))
+        if src is None:
+            self.vol.valueChanged.connect(self.eng.set_volume)
         ctl.addWidget(self.vol)
         self.mute = QCheckBox()
         self.mute.toggled.connect(lambda v: setattr(self.eng.m, "mute", bool(v)))
@@ -357,7 +565,7 @@ class OutputCard(QFrame):
             for w in self.ctl_widgets:
                 w.hide()
         else:
-            self.eng.m.volume = 80
+            self.eng.set_volume(80)
             self.eng.timepos.connect(self._on_time)
             self.eng.state.connect(self._on_state)
             self.eng.ended.connect(lambda: win.on_ended(self))
@@ -407,17 +615,21 @@ class OutputCard(QFrame):
         self.on_btn.setStyleSheet(f"background:{P.THEMES[self.win.theme]['GREEN']}; color:white" if on else "")
 
     def _play_pause(self):
-        if self.eng.cur is None:
+        cur = self.eng.cur
+        if cur is None:
             self.win.play_selected_on(self)
+        elif cur.get("is_countdown"):
+            self.win.cd_toggle(cur)
         else:
             self.eng.toggle_pause()
 
     def _stop(self):
-        self.eng.stop()
+        self.win.stop_output(self)
+
+    def stopped(self):
         self.title.setText("")
         self.seek.setValue(0)
         self.time.setText("00:00 / 00:00")
-        self.win.refresh_rows()
 
     def _seek(self):
         dur = self.eng._pos[1]
@@ -428,6 +640,12 @@ class OutputCard(QFrame):
         if not self.seek.isSliderDown() and dur > 0:
             self.seek.setValue(int(1000 * pos / dur))
         self.time.setText(f"{fmt_t(pos)} / {fmt_t(dur)}")
+        cur = self.eng.cur                              # the fade out before the end of the file
+        if (cur and cur.get("fade_out_on") and not cur.get("repeat") and dur > 0 and not self.eng.fading_out()
+                and self.eng.opacity > 0.01):
+            fo = float(cur.get("fade_out") or 0)
+            if 0 < dur - pos <= fo:
+                self.eng.fade(dur - pos, 0.0)
 
     def _on_state(self, paused, idle):
         self.btns["play"].setText("▶" if (paused or idle) else "⏸")
@@ -479,6 +697,42 @@ class ItemTable(QTableWidget):
             e.acceptProposedAction()
         else:
             super().dropEvent(e)
+
+
+class IconList(QListWidget):
+    """The Icons view (and the compact list of Preview / Program)."""
+    files_dropped = Signal(list)
+
+    def __init__(self, compact=False):
+        super().__init__()
+        self.setViewMode(QListView.IconMode)
+        self.setMovement(QListView.Static)
+        self.setResizeMode(QListView.Adjust)
+        self.setWrapping(True)
+        self.setUniformItemSizes(True)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setAcceptDrops(True)
+        self.setWordWrap(True)
+        if compact:
+            self.setIconSize(QSize(112, 63))
+            self.setGridSize(QSize(150, 92))
+            self.setWordWrap(False)
+            self.setTextElideMode(Qt.ElideRight)
+        else:
+            self.setIconSize(QSize(192, 108))
+            self.setGridSize(QSize(212, 150))
+        self.setSpacing(4)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, e):
+        if e.mimeData().hasUrls():
+            self.files_dropped.emit([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+            e.acceptProposedAction()
 
 
 class ThumbWorker(QObject):
@@ -559,7 +813,8 @@ class MainWindow(QMainWindow):
         self.acts = {}
         for key, fn, sc in (("new", self.new_show, "Ctrl+N"), ("open", self.ask_open, "Ctrl+O"), ("save", self.save_show, "Ctrl+S"),
                             ("save_as", self.ask_save_as, "Ctrl+Shift+S"), (None, None, None),
-                            ("import", self.ask_import, "Ctrl+I"), ("add_out", self.add_output, None),
+                            ("import", self.ask_import, "Ctrl+I"), ("add_cd", self.add_countdown, None),
+                            ("add_out", self.add_output, None),
                             ("identify", self.identify, None), (None, None, None), ("theme", self.toggle_theme, None),
                             ("lang", self.toggle_lang, None)):
             if key is None:
@@ -576,10 +831,54 @@ class MainWindow(QMainWindow):
         left = QWidget()
         ll = QVBoxLayout(left)
         ll.setContentsMargins(6, 6, 6, 6)
+        vrow = QHBoxLayout()
+        self.view_lbl = QLabel()
+        vrow.addWidget(self.view_lbl)
+        self.view_cb = QComboBox()
+        vrow.addWidget(self.view_cb)
+        vrow.addStretch(1)
+        ll.addLayout(vrow)
+        self.stack = QStackedWidget()
         self.table = ItemTable()
         self.table.files_dropped.connect(self.add_files)
         self.table.cellDoubleClicked.connect(lambda r, _c: self.play_row(r))
-        ll.addWidget(self.table, 1)
+        self.table.currentCellChanged.connect(lambda r, *_a: self._select(r))
+        self.stack.addWidget(self.table)
+        self.icons = IconList()
+        self.icons.files_dropped.connect(self.add_files)
+        self.icons.itemDoubleClicked.connect(lambda w: self.play_row(self.icons.row(w)))
+        self.icons.currentRowChanged.connect(self._select)
+        self.stack.addWidget(self.icons)
+        pv = QWidget()                                  # Preview / Program: the item is seen (muted) before it goes on air
+        pl = QVBoxLayout(pv)
+        pl.setContentsMargins(0, 0, 0, 0)
+        self.pv_eng = OutputEngine(muted=True)
+        self.pv_view = VideoView(self.pv_eng, "Preview")
+        sp = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        sp.setHeightForWidth(True)
+        self.pv_view.setSizePolicy(sp)
+        pl.addWidget(self.pv_view)
+        prow = QHBoxLayout()
+        self.pv_name = QLabel("")
+        self.pv_name.setStyleSheet("font-weight:600")
+        prow.addWidget(self.pv_name, 1)
+        self.take_btn = QPushButton()
+        self.take_btn.setMinimumWidth(140)
+        self.take_btn.clicked.connect(self.take)
+        prow.addWidget(self.take_btn)
+        pl.addLayout(prow)
+        self.pv_list = IconList(compact=True)
+        self.pv_list.files_dropped.connect(self.add_files)
+        self.pv_list.currentRowChanged.connect(self._select)
+        self.pv_list.itemDoubleClicked.connect(lambda _w: self.take())
+        pl.addWidget(self.pv_list, 1)
+        self.stack.addWidget(pv)
+        ll.addWidget(self.stack, 1)
+        self.view_cb.currentIndexChanged.connect(self._set_view)
+        for w in (self.table, self.icons, self.pv_list):
+            w.setContextMenuPolicy(Qt.CustomContextMenu)
+            w.customContextMenuRequested.connect(lambda pos, w=w: self._menu(w, pos))
+        self.sel = -1
         self.hint = QLabel()
         self.hint.setStyleSheet("color:#8b919c")
         ll.addWidget(self.hint)
@@ -599,8 +898,12 @@ class MainWindow(QMainWindow):
         split.setSizes([700, 800])
         self.res_lbl = QLabel()
         self.statusBar().addPermanentWidget(self.res_lbl)
-        QShortcut(QKeySequence(Qt.Key_Delete), self.table, activated=self.delete_selected)
-        QShortcut(QKeySequence(Qt.Key_Return), self.table, activated=lambda: self.play_row(self.table.currentRow()))
+        for w in (self.table, self.icons, self.pv_list):
+            QShortcut(QKeySequence(Qt.Key_Delete), w, activated=self.delete_selected)
+            QShortcut(QKeySequence(Qt.Key_F2), w, activated=lambda: self.rename(self.sel))
+        QShortcut(QKeySequence(Qt.Key_Return), self.table, activated=lambda: self.play_row(self.sel))
+        QShortcut(QKeySequence(Qt.Key_Return), self.icons, activated=lambda: self.play_row(self.sel))
+        QShortcut(QKeySequence(Qt.Key_Return), self.pv_list, activated=self.take)
         QShortcut(QKeySequence(Qt.Key_Space), self, activated=self.toggle_pause_selected)
 
     def retranslate(self):
@@ -609,6 +912,18 @@ class MainWindow(QMainWindow):
         self.table.setHorizontalHeaderLabels([self.t("col_n"), self.t("col_thumb"), self.t("col_file"), self.t("col_out"),
                                               self.t("col_next")])
         self.hint.setText(self.t("drop"))
+        self.view_lbl.setText(self.t("view"))
+        k = self.view_cb.currentIndex()
+        self.view_cb.blockSignals(True)
+        self.view_cb.clear()
+        for key in VIEWS:
+            self.view_cb.addItem(self.t("view_" + key), key)
+        self.view_cb.setCurrentIndex(k if k >= 0 else max(0, VIEWS.index(load_cfg().get("qt_view", "details"))
+                                                             if load_cfg().get("qt_view") in VIEWS else 0))
+        self.view_cb.blockSignals(False)
+        self.stack.setCurrentIndex(self.view_cb.currentIndex())
+        self.take_btn.setText("⏵  " + self.t("take"))
+        self.pv_view.note = self.t("preview")
         for o in self.outs:
             o.retranslate()
         self.refresh_rows()
@@ -747,7 +1062,13 @@ class MainWindow(QMainWindow):
             self.add_files(files)
 
     def delete_selected(self):
-        rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
+        if self.stack.currentIndex() == 0:
+            rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
+        else:
+            lst = self.icons if self.stack.currentIndex() == 1 else self.pv_list
+            rows = sorted({lst.row(w) for w in lst.selectedItems()}, reverse=True)
+        on_air = {id(o.eng.cur) for o in self.outs if o.eng.cur is not None}
+        rows = [r for r in rows if 0 <= r < len(self.items) and id(self.items[r]) not in on_air]   # (not the items on air)
         for r in rows:
             if 0 <= r < len(self.items):
                 del self.items[r]
@@ -756,37 +1077,95 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
 
     def _thumb_ready(self, path, png):
-        self._thumbs[path] = QIcon(QPixmap(png).scaled(THUMB_W, THUMB_H, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self._thumbs[path] = QIcon(QPixmap(png))
         for r, it in enumerate(self.items):
             if it.get("path") == path:
-                cell = self.table.item(r, 1)
-                if cell is not None:
-                    cell.setIcon(self._thumbs[path])
+                self._set_icon(r, self._thumbs[path])
+
+    def _set_icon(self, r, icon):
+        cell = self.table.item(r, 1)
+        if cell is not None:
+            cell.setIcon(icon)
+        for lst in (self.icons, self.pv_list):
+            w = lst.item(r)
+            if w is not None:
+                w.setIcon(icon)
+
+    def _icon_for(self, it):
+        if it.get("is_countdown"):
+            return QIcon(QPixmap.fromImage(draw_countdown(it, 256, 144)))
+        if it.get("is_capture"):
+            return self._badge_icon("🎥", P.cap_label(it.get("cap") or {}) if hasattr(P, "cap_label") else "")
+        path = it.get("path") or ""
+        if path in self._thumbs:
+            return self._thumbs[path]
+        if path and "://" not in path and os.path.isfile(path):
+            self._thumbs[path] = QIcon()
+            self.tw.want(path)
+        return QIcon()
+
+    def _badge_icon(self, sym, sub=""):
+        img = QImage(256, 144, QImage.Format_RGB32)
+        img.fill(QColor("#262a33"))
+        p = QPainter(img)
+        f = QFont(P.UI_FONT)
+        f.setPixelSize(56)
+        p.setFont(f)
+        p.setPen(QColor("#e8eaed"))
+        p.drawText(QRectF(0, 0, 256, 110), Qt.AlignCenter, sym)
+        f.setPixelSize(18)
+        p.setFont(f)
+        p.drawText(QRectF(4, 104, 248, 36), Qt.AlignCenter, str(sub)[:28])
+        p.end()
+        return QIcon(QPixmap.fromImage(img))
+
+    def item_name(self, it):
+        if it.get("name"):
+            return it["name"]
+        if it.get("is_countdown"):
+            return "Countdown"
+        if it.get("is_capture"):
+            try:
+                return P.cap_label(it.get("cap") or {})
+            except Exception:
+                return "Capture"
+        return os.path.basename(it.get("path") or "")
 
     def refresh_rows(self):
         on_air = {id(o.eng.cur): o for o in self.outs if o.eng.cur is not None and o.src is None}
+        sel = self.sel
+        self.table.blockSignals(True)
         self.table.setRowCount(len(self.items))
+        for lst in (self.icons, self.pv_list):
+            lst.blockSignals(True)
+            lst.clear()
         for r, it in enumerate(self.items):
             path = it.get("path") or ""
-            name = it.get("name") or os.path.basename(path)
-            missing = path and "://" not in path and not os.path.isfile(path)
+            name = self.item_name(it)
+            special = it.get("is_countdown") or it.get("is_capture")
+            missing = (not special) and path and "://" not in path and not os.path.isfile(path)
+            fades = ("  ◢" if it.get("fade_in_on") else "") + ("  ◣" if it.get("fade_out_on") else "")
+            icon = self._icon_for(it)
             c0 = QTableWidgetItem(str(r + 1))
             c0.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(r, 0, c0)
             c1 = QTableWidgetItem()
-            if path in self._thumbs:
-                c1.setIcon(self._thumbs[path])
-            elif not missing and path:
-                self._thumbs[path] = QIcon()
-                self.tw.want(path)
+            c1.setIcon(icon)
             self.table.setItem(r, 1, c1)
-            c2 = QTableWidgetItem(name + (f"   ⚠ {self.t('missing')}" if missing else ""))
+            c2 = QTableWidgetItem(name + fades + (f"   ⚠ {self.t('missing')}" if missing else ""))
             o = on_air.get(id(it))
             if o is not None:
                 c2.setForeground(QColor("white"))
                 for c in (c0, c1, c2):
                     c.setBackground(QColor(o.color))
             self.table.setItem(r, 2, c2)
+            for lst in (self.icons, self.pv_list):
+                w = QListWidgetItem(icon, f"{r + 1}. {name}")
+                w.setToolTip(name)
+                if o is not None:
+                    w.setBackground(QColor(o.color))
+                    w.setForeground(QColor("white"))
+                lst.addItem(w)
             cb = QComboBox()
             for out in self.outs:
                 if out.src is None:
@@ -812,6 +1191,13 @@ class MainWindow(QMainWindow):
             self.table.setCellWidget(r, 4, nx)
         self.table.resizeColumnToContents(3)
         self.table.resizeColumnToContents(4)
+        if 0 <= sel < len(self.items):
+            self.table.setCurrentCell(sel, 2)
+            self.icons.setCurrentRow(sel)
+            self.pv_list.setCurrentRow(sel)
+        self.table.blockSignals(False)
+        for lst in (self.icons, self.pv_list):
+            lst.blockSignals(False)
 
     # ---- playback
     def play_row(self, r):
@@ -823,16 +1209,169 @@ class MainWindow(QMainWindow):
         if o is None:
             self.status(self.t("st_no_out"))
             return
-        path = it.get("path") or ""
-        o.eng.cur = it
-        o.eng.play(path, loop=bool(it.get("repeat")))
-        name = it.get("name") or os.path.basename(path)
+        cur = o.eng.cur
+        fo = float(cur.get("fade_out") or 0) if (cur is not None and cur.get("fade_out_on")) else 0.0
+        if fo > 0 and o.eng.opacity > 0.01 and not o.eng.fading_out():
+            o.eng.fade(fo, 0.0, then=lambda: self._start(o, it))       # the item on air fades out first
+        else:
+            self._start(o, it)
+
+    def _start(self, o, it):
+        eng = o.eng
+        fi = float(it.get("fade_in") or 0) if it.get("fade_in_on") else 0.0
+        if it.get("is_countdown"):
+            cd = it.setdefault("cd", P.cd_default())
+            if cd.get("auto_start", True) and (cd.get("on_play", "restart") == "restart" or not cd.get("running")):
+                if cd.get("on_play", "restart") == "restart":
+                    cd["acc"] = 0.0
+                cd["running"], cd["t0"] = True, time.monotonic()
+            eng.cur = it
+            eng.start_synth(lambda it=it: draw_countdown(it, 1920, 1080))
+        elif it.get("is_capture"):
+            if not P.cap_is_direct(it):
+                self.status(self.t("cap_classic"))
+                return
+            url, opts = P.cap_direct_load(it["cap"])
+            eng.cur = it
+            eng.play(url, opts=opts)
+        else:
+            eng.cur = it
+            eng.play(it.get("path") or "", loop=bool(it.get("repeat")))
+        eng.opacity = 0.0 if fi > 0 else 1.0
+        eng.fade(fi, 1.0)
+        name = self.item_name(it)
         o.title.setText(name)
         self.status(self.t("st_playing", out=o.name.text(), name=name))
         self.refresh_rows()
 
+    def stop_output(self, card):
+        cur = card.eng.cur
+        fo = float(cur.get("fade_out") or 0) if (cur is not None and cur.get("fade_out_on")) else 0.0
+
+        def done():
+            card.eng.stop()
+            card.stopped()
+            self.refresh_rows()
+        if fo > 0 and card.eng.opacity > 0.01:
+            card.eng.fade(fo, 0.0, then=done)
+        else:
+            done()
+
+    # ---- countdown
+    def add_countdown(self):
+        mins, ok = QInputDialog.getDouble(self, self.t("add_cd"), self.t("cd_minutes"), 5.0, 0.1, 6000.0, 1)
+        if not ok:
+            return
+        name, ok = QInputDialog.getText(self, self.t("add_cd"), self.t("cd_name"), text=self.t("cd_default_name"))
+        if not ok:
+            return
+        cd = P.cd_default()
+        cd["total"] = float(mins) * 60.0
+        it = self._new_item("", name=name.strip() or None, is_countdown=True, cd=cd, repeat=False)
+        self.items.append(it)
+        self.sel = len(self.items) - 1
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def cd_toggle(self, it):
+        cd = it.get("cd") or {}
+        now = time.monotonic()
+        if cd.get("running"):
+            cd["acc"], cd["running"] = P.cd_elapsed(cd, now), False
+        else:
+            cd["running"], cd["t0"] = True, now
+
+    def cd_reset(self, it):
+        cd = it.get("cd") or {}
+        cd["acc"], cd["t0"] = 0.0, time.monotonic()
+
+    def cd_set_time(self, it):
+        cd = it.get("cd") or {}
+        mins, ok = QInputDialog.getDouble(self, self.item_name(it), self.t("cd_minutes"), float(cd.get("total") or 300) / 60.0,
+                                          0.1, 6000.0, 1)
+        if ok:
+            cd["total"] = float(mins) * 60.0
+            self.mark_dirty()
+            self.refresh_rows()
+
+    # ---- selection, views, menu
+    def _select(self, r):
+        if r is None or r < 0:
+            return
+        changed = r != self.sel
+        self.sel = r
+        if changed and self.stack.currentIndex() == 2:
+            self._preview(r)
+
+    def _set_view(self, k):
+        self.stack.setCurrentIndex(k)
+        save_cfg({"qt_view": VIEWS[k]})
+        if k == 2:
+            self._preview(self.sel)
+        else:
+            self.pv_eng.stop()
+
+    def _preview(self, r):
+        if not (0 <= r < len(self.items)):
+            return
+        it = self.items[r]
+        self.pv_name.setText(self.item_name(it))
+        if it.get("is_countdown"):
+            self.pv_eng.start_synth(lambda it=it: draw_countdown(it, 960, 540), fps=5)
+        elif it.get("is_capture"):
+            self.pv_eng.stop()                          # (a device belongs to one player: it is seen on its output)
+        else:
+            self.pv_eng.play(it.get("path") or "", loop=True)
+
+    def take(self):
+        if 0 <= self.sel < len(self.items):
+            self.play_item(self.items[self.sel])
+
+    def _menu(self, w, pos):
+        if w is self.table:
+            r = self.table.rowAt(pos.y())
+        else:
+            wi = w.itemAt(pos)
+            r = w.row(wi) if wi is not None else -1
+        if not (0 <= r < len(self.items)):
+            return
+        self.sel = r
+        it = self.items[r]
+        m = QMenu(self)
+        m.addAction("▶  " + self.t("play"), lambda: self.play_row(r))
+        m.addAction("✎  " + self.t("rename"), lambda: self.rename(r))
+        m.addSeparator()
+        m.addAction(("✓ " if it.get("fade_in_on") else "") + self.t("fade_in") + "…", lambda: self.ask_fade(it, "fade_in"))
+        m.addAction(("✓ " if it.get("fade_out_on") else "") + self.t("fade_out") + "…", lambda: self.ask_fade(it, "fade_out"))
+        if it.get("is_countdown"):
+            m.addSeparator()
+            m.addAction("⏯  " + self.t("cd_toggle"), lambda: self.cd_toggle(it))
+            m.addAction("↺  " + self.t("cd_reset"), lambda: self.cd_reset(it))
+            m.addAction("⏱  " + self.t("cd_set"), lambda: self.cd_set_time(it))
+        m.addSeparator()
+        m.addAction("✕  " + self.t("delete"), self.delete_selected)
+        m.exec(w.viewport().mapToGlobal(pos))
+
+    def rename(self, r):
+        if not (0 <= r < len(self.items)):
+            return
+        it = self.items[r]
+        name, ok = QInputDialog.getText(self, self.t("rename"), self.t("cd_name"), text=self.item_name(it))
+        if ok:
+            it["name"] = name.strip() or None
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def ask_fade(self, it, key):
+        cur = float(it.get(key) or 0) if it.get(key + "_on") else 0.0
+        secs, ok = QInputDialog.getDouble(self, self.t(key), self.t("fade_secs"), cur or 1.0, 0.0, 30.0, 1)
+        if ok:
+            it[key], it[key + "_on"] = float(secs), secs > 0
+            self.mark_dirty()
+            self.refresh_rows()
+
     def play_selected_on(self, card):
-        r = self.table.currentRow()
+        r = self.sel
         if 0 <= r < len(self.items) and int(self.items[r].get("output") or 0) == card.num:
             self.play_item(self.items[r])
             return
@@ -841,7 +1380,7 @@ class MainWindow(QMainWindow):
             self.play_item(own[0])
 
     def toggle_pause_selected(self):
-        r = self.table.currentRow()
+        r = self.sel
         if 0 <= r < len(self.items):
             o = self.out_by_num(self.items[r].get("output"))
             if o is not None and o.eng.cur is not None:
@@ -871,7 +1410,8 @@ class MainWindow(QMainWindow):
             self.play_item(own[0])
             return
         card.eng.cur = None
-        card.title.setText("")
+        card.eng.opacity = 1.0
+        card.stopped()
         self.refresh_rows()
 
     # ---- show files
@@ -928,6 +1468,9 @@ class MainWindow(QMainWindow):
             it = self._new_item(raw.get("path") or "")
             it.update(raw)
             it["id"] = f"q{self._id}"
+            if it.get("is_countdown"):
+                it["cd"] = P.cd_clean(it.get("cd"))
+                it["cd"]["running"] = False             # (its clock does not survive a restart: it starts again from play)
             self.items.append(it)
         self.show_path, self.dirty = path, False
         save_cfg({"qt_last_show": path})
@@ -982,6 +1525,9 @@ class MainWindow(QMainWindow):
 
     # ---- resources
     def _res_tick(self):
+        for r, it in enumerate(self.items):
+            if it.get("is_countdown") and (it.get("cd") or {}).get("running"):
+                self._set_icon(r, self._icon_for(it))
         try:
             import psutil
             self.res_lbl.setText(self.t("res", cpu=f"{psutil.cpu_percent():.0f}", ram=f"{psutil.virtual_memory().percent:.0f}"))
@@ -994,6 +1540,7 @@ class MainWindow(QMainWindow):
             return
         for o in self.outs:
             o.close_()
+        self.pv_eng.close()
         e.accept()
 
 

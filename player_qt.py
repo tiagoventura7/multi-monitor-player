@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize
+from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF
 from PySide6.QtGui import (QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
                            QPixmap, QShortcut, QImage, QPen, QFont)
 from PySide6.QtWidgets import (QLayout, QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
@@ -400,6 +400,7 @@ class OutputEngine(QObject):
         self.opacity, self.vol = 1.0, 80
         self.live_gen = -1
         self.blackout = False
+        self.pips = {}                                # PiP layers over the picture: n -> {"eng", "rect" (x, y, w, h), "item"}
         self._fade = None                             # (t0, secs, from, to, then)
         self._fade_t = QTimer(self)
         self._fade_t.setInterval(30)
@@ -551,6 +552,27 @@ class OutputEngine(QObject):
     def set_volume(self, v):
         self.vol = int(v)
         self._apply_vol()
+        for pp in self.pips.values():
+            pp["eng"].set_volume(v)
+
+    def pip_engine(self, n):
+        pp = self.pips.get(n)
+        if pp is None:
+            pe = OutputEngine()
+            pe.views = self.views                     # (a PiP's new frame redraws the output's views)
+            pe.set_volume(self.vol)
+            pp = self.pips[n] = {"eng": pe, "rect": tuple(P.pip_rect(P.pip_default()[(n - 1) % 4])), "item": None}
+        return pp
+
+    def pip_stop(self, n):
+        pp = self.pips.get(n)
+        if pp is not None:
+            pp["item"] = None
+            pp["eng"].stop()
+            self._refresh()
+
+    def pip_items(self):
+        return {n: pp["item"] for n, pp in self.pips.items() if pp["item"] is not None}
 
     def _apply_vol(self):
         try:
@@ -588,6 +610,9 @@ class OutputEngine(QObject):
                 then()
 
     def close(self):
+        for pp in self.pips.values():
+            pp["eng"].close()
+        self.pips = {}
         self._end_synth()
         try:
             self.ctx.makeCurrent(self.surf)
@@ -682,26 +707,46 @@ class VideoView(QOpenGLWidget):
         f = self.context().functions()
         f.glClearColor(0, 0, 0, 1)
         f.glClear(0x4000)
-        tex = self.eng.texture()
-        if tex is None or self.eng.opacity <= 0.001 or (self.eng.blackout and self.note == ""):
+        if self.eng.blackout and self.note == "":
             return                                      # (blackout: the screens go black, the monitors still show)
-        tid, tw, th = tex
+        tex = self.eng.texture()
         dpr = self.devicePixelRatio()
         W, H = self.width() * dpr, self.height() * dpr
+        tw, th = (tex[1], tex[2]) if tex is not None else (16, 9)
         sc = min(W / tw, H / th)
         w, h = tw * sc, th * sc
+        canvas = QRectF((W - w) / 2, (H - h) / 2, w, h)
+        full = QRect(0, 0, int(W), int(H))
         f.glEnable(0x0BE2)                              # GL_BLEND: the fade goes over the black
         f.glBlendFunc(0x0302, 0x0303)                   # SRC_ALPHA, ONE_MINUS_SRC_ALPHA
         self.bl.bind()
-        self.bl.setOpacity(max(0.0, min(1.0, self.eng.opacity)))
-        t = QOpenGLTextureBlitter.targetTransform(QRectF((W - w) / 2, (H - h) / 2, w, h), QRect(0, 0, int(W), int(H)))
-        self.bl.blit(tid, t, QOpenGLTextureBlitter.OriginTopLeft)
+        if tex is not None and self.eng.opacity > 0.001:
+            self.bl.setOpacity(max(0.0, min(1.0, self.eng.opacity)))
+            self.bl.blit(tex[0], QOpenGLTextureBlitter.targetTransform(canvas, full), QOpenGLTextureBlitter.OriginTopLeft)
+        for n in sorted(self.eng.pips):                 # the PiP layers, over the picture, in their places
+            pp = self.eng.pips[n]
+            pt = pp["eng"].texture() if pp["item"] is not None else None
+            if pt is None or pp["eng"].opacity <= 0.001:
+                continue
+            x, y, rw, rh = pp["rect"]
+            box = QRectF(canvas.x() + x * canvas.width(), canvas.y() + y * canvas.height(), rw * canvas.width(), rh * canvas.height())
+            k = min(box.width() / pt[1], box.height() / pt[2])
+            r = QRectF(box.center().x() - pt[1] * k / 2, box.center().y() - pt[2] * k / 2, pt[1] * k, pt[2] * k)
+            self.bl.setOpacity(max(0.0, min(1.0, pp["eng"].opacity)))
+            self.bl.blit(pt[0], QOpenGLTextureBlitter.targetTransform(r, full), QOpenGLTextureBlitter.OriginTopLeft)
         self.bl.release()
         f.glDisable(0x0BE2)
 
+    def set_engine(self, eng):
+        if self in self.eng.views:
+            self.eng.views.remove(self)
+        self.eng = eng
+        eng.views.append(self)
+        self.update()
+
     def paintEvent(self, e):
         super().paintEvent(e)
-        if self.eng.texture() is None and self.note:
+        if self.eng.texture() is None and not self.eng.pip_items() and self.note:
             p = QPainter(self)
             p.setPen(QColor("#8b919c"))
             p.drawText(self.rect(), Qt.AlignCenter, self.note)
@@ -985,7 +1030,7 @@ class OutputCard(QFrame):
             self.title.setText(win.t("split_of", n=src.num))
         else:
             self.vol.valueChanged.connect(self.eng.set_volume)
-            self.mute.toggled.connect(lambda v: setattr(self.eng.m, "mute", bool(v)))
+            self.mute.toggled.connect(self._mute)
             self.eng.set_volume(80)
             self.eng.timepos.connect(self._on_time)
             self.eng.state.connect(self._on_state)
@@ -993,6 +1038,13 @@ class OutputCard(QFrame):
         self.xtype.currentIndexChanged.connect(self._xfade)
         self.xms.valueChanged.connect(self._xfade)
         self.retranslate()
+
+    def _mute(self, v):
+        for e in [self.eng] + [pp["eng"] for pp in self.eng.pips.values()]:
+            try:
+                e.m.mute = bool(v)
+            except Exception:
+                pass
 
     def _xfade(self, *_a):
         self.xfade_ms = self.xms.value() if self.xtype.currentIndex() > 0 else 0
@@ -1265,6 +1317,464 @@ def item_to_raw(it, pos):
     return raw
 
 
+# ---------------------------------------------------------------------------------------------------------------- Layers / Presets
+MIME_ITEM = "application/x-mmp-item"
+LY_ROWS = ("main", 1, 2, 3, 4)
+LY_COLS = 8
+PS_MAX_LAYERS = 4
+
+
+class SourceList(QListWidget):
+    """The inputs on the left of Layers / Presets: one column of 16:9 pictures with the name over the bottom; dragged onto
+    the slots."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.setViewMode(QListView.IconMode)
+        self.setFlow(QListView.TopToBottom)
+        self.setWrapping(False)
+        self.setMovement(QListView.Static)
+        self.setResizeMode(QListView.Adjust)
+        self.setDragEnabled(True)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setSpacing(4)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def fill(self, items, picture):
+        self.clear()
+        w = max(120, self.viewport().width() - 16)
+        h = int(w * 9 / 16)
+        self.setIconSize(QSize(w, h))
+        for k, it in enumerate(items):
+            if it.get("is_group"):
+                continue
+            pm = picture(it, w, h)
+            p = QPainter(pm)
+            p.fillRect(QRectF(0, h - 16, w, 16), QColor(0, 0, 0, 150))
+            p.setPen(QColor("white"))
+            f = QFont(P.UI_FONT)
+            f.setPointSize(8)
+            p.setFont(f)
+            p.drawText(QRectF(4, h - 16, w - 8, 16), Qt.AlignLeft | Qt.AlignVCenter, self.win.item_name(it)[:40])
+            p.end()
+            wi = QListWidgetItem(QIcon(pm), "")
+            wi.setData(Qt.UserRole, k)
+            wi.setSizeHint(QSize(w + 4, h + 6))
+            self.addItem(wi)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self.win._src_fill)
+
+    def mimeData(self, items):
+        from PySide6.QtCore import QMimeData
+        md = QMimeData()
+        if items:
+            md.setData(MIME_ITEM, str(items[0].data(Qt.UserRole)).encode())
+        return md
+
+    def mimeTypes(self):
+        return [MIME_ITEM]
+
+
+def dropped_index(e):
+    md = e.mimeData()
+    if md.hasFormat(MIME_ITEM):
+        try:
+            return int(bytes(md.data(MIME_ITEM)).decode())
+        except ValueError:
+            return None
+    return None
+
+
+class LayerGrid(QWidget):
+    """One output in the Layers view: the header (number, name, state, Stop all, − Column, + Column) over a grid of clip
+    slots: rows Main / PiP 1-4, columns 1..n; ▶ on a column plays the whole column; ■ on a row stops that layer."""
+    CW, CH, LW, HH = 132, 84, 86, 26
+
+    def __init__(self, win, o):
+        super().__init__()
+        self.win, self.o = win, o
+        self.setAcceptDrops(True)
+        self.setMouseTracking(True)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.head = QFrame()
+        self.head.setStyleSheet(f"QFrame {{ border:2px solid {o.color}; }} QLabel, QPushButton {{ border:0; }}")
+        hl = QHBoxLayout(self.head)
+        hl.setContentsMargins(8, 2, 4, 2)
+        self.title = QLabel()
+        self.title.setStyleSheet("font-weight:bold; font-size:11pt;")
+        hl.addWidget(self.title)
+        hl.addStretch(1)
+        hl.addWidget(win.kbtn("ly_stop_all", lambda: win.ly_stop_all(o), "smalltext"))
+        hl.addWidget(win.ibtn("remove", "smalltext", lambda: win.ly_cols(o, -1), win.T("ly_col")))
+        hl.addWidget(win.ibtn("add", "smalltext", lambda: win.ly_cols(o, 1), win.T("ly_col")))
+        v.addWidget(self.head)
+        self.canvas = QWidget()
+        self.canvas.paintEvent = self._paint
+        self.canvas.mousePressEvent = self._press
+        self.canvas.contextMenuEvent = self._menu
+        v.addWidget(self.canvas)
+        self.sync()
+
+    def st(self):
+        return self.win.ly(self.o)
+
+    def sync(self):
+        cols = self.st()["cols"]
+        self.canvas.setFixedSize(self.LW + cols * self.CW, self.HH + len(LY_ROWS) * self.CH)
+        self.setFixedWidth(self.LW + cols * self.CW)
+        vw = self.win.ly_scroll.viewport().width() - 4   # (the header spans what is visible, its buttons at its right end)
+        self.head.setFixedWidth(max(300, min(self.LW + cols * self.CW, vw)))
+        on = self.o.on_btn.isChecked() or self.o.eng.cur is not None
+        self.title.setText(f"{self.o.num}   {self.o.name.text()}" + ("" if on else f"   ({self.win.T('ly_off')})"))
+        self.canvas.update()
+
+    def _cell(self, x, y):
+        if y < self.HH:
+            return ("col", None, (x - self.LW) // self.CW) if x >= self.LW else (None, None, None)
+        r = (y - self.HH) // self.CH
+        if not (0 <= r < len(LY_ROWS)):
+            return (None, None, None)
+        if x < self.LW:
+            return ("row", r, None)
+        return ("cell", r, (x - self.LW) // self.CW)
+
+    def _paint(self, _e):
+        win, th = self.win, P.THEMES[self.win.theme]
+        p = QPainter(self.canvas)
+        p.fillRect(self.canvas.rect(), QColor(th["PANEL"]))
+        st = self.st()
+        f = QFont(P.UI_FONT)
+        f.setPointSize(9)
+        f.setBold(True)
+        p.setFont(f)
+        for c in range(st["cols"]):
+            x = self.LW + c * self.CW
+            p.fillRect(QRectF(x + 1, 1, self.CW - 2, self.HH - 2), QColor(th["PICKER_BG"]))
+            p.setPen(QColor(th["FG"]))
+            p.drawText(QRectF(x, 0, self.CW, self.HH), Qt.AlignCenter, f"▶  {c + 1}")
+        playing = {"main": self.o.eng.cur}
+        playing.update(self.o.eng.pip_items())
+        for r, row in enumerate(LY_ROWS):
+            y = self.HH + r * self.CH
+            p.fillRect(QRectF(1, y + 1, self.LW - 2, self.CH - 2), QColor(th["BG"]))
+            p.setPen(QColor(th["FG"]))
+            p.drawText(QRectF(10, y + 8, self.LW - 12, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                       "Main" if row == "main" else f"PiP {row}")
+            p.fillRect(QRectF(10, y + self.CH - 26, 40, 18), QColor(th["PICKER_BG"]))
+            p.fillRect(QRectF(26, y + self.CH - 21, 8, 8), QColor(th["FG"]))
+            cur = playing.get(row)
+            for c in range(st["cols"]):
+                x = self.LW + c * self.CW
+                cell = QRectF(x + 1, y + 1, self.CW - 2, self.CH - 2)
+                p.fillRect(cell, QColor(th["BG"]))
+                iid = st["cells"].get(f"{r},{c}")
+                it = win.item_by_id(iid)
+                if it is not None:
+                    pm = win.picture(it, self.CW - 8, self.CH - 24)
+                    p.drawPixmap(int(x + 4), int(y + 4), pm)
+                    f2 = QFont(P.UI_FONT)
+                    f2.setPointSize(8)
+                    p.setFont(f2)
+                    p.setPen(QColor(th["FG"]))
+                    p.drawText(QRectF(x + 4, y + self.CH - 20, self.CW - 8, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                               win.item_name(it)[:22])
+                    p.setFont(f)
+                    if cur is it:
+                        p.setPen(QPen(QColor(self.o.color), 3))
+                        p.setBrush(Qt.NoBrush)
+                        p.drawRect(cell.adjusted(1, 1, -1, -1))
+                else:
+                    pen = QPen(QColor(th["LINE"]), 1, Qt.DashLine)
+                    p.setPen(pen)
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRect(cell)
+                    p.setPen(QColor(th["MUTED"]))
+                    f3 = QFont(P.UI_FONT)
+                    f3.setPointSize(14)
+                    p.setFont(f3)
+                    p.drawText(cell, Qt.AlignCenter, "+")
+                    p.setFont(f)
+        p.end()
+
+    def _press(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        kind, r, c = self._cell(int(e.position().x()), int(e.position().y()))
+        st = self.st()
+        if kind == "col" and c is not None and c < st["cols"]:
+            self.win.ly_play_col(self.o, c)
+        elif kind == "row":
+            y = int(e.position().y()) - self.HH - r * self.CH
+            if y >= self.CH - 28:
+                self.win.ly_stop(self.o, LY_ROWS[r])
+        elif kind == "cell" and c < st["cols"]:
+            iid = st["cells"].get(f"{r},{c}")
+            if iid:
+                self.win.ly_play(self.o, LY_ROWS[r], iid)
+
+    def _menu(self, e):
+        kind, r, c = self._cell(e.pos().x(), e.pos().y())
+        if kind != "cell":
+            return
+        st = self.st()
+        key = f"{r},{c}"
+        if key in st["cells"]:
+            m = QMenu(self)
+            m.addAction("▶  " + self.win.t("play"), lambda: self.win.ly_play(self.o, LY_ROWS[r], st["cells"][key]))
+            m.addAction("✕  " + self.win.t("delete"), lambda: (st["cells"].pop(key, None), self.win.mark_dirty(), self.canvas.update()))
+            m.exec(e.globalPos())
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(MIME_ITEM):
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        k = dropped_index(e)
+        pos = self.canvas.mapFrom(self, e.position().toPoint())
+        kind, r, c = self._cell(pos.x(), pos.y())
+        if k is None or kind != "cell" or not (0 <= k < len(self.win.items)) or c >= self.st()["cols"]:
+            return
+        self.st()["cells"][f"{r},{c}"] = self.win.items[k]["id"]
+        self.win.mark_dirty()
+        self.canvas.update()
+        e.acceptProposedAction()
+
+
+class PsBox(QWidget):
+    """An output in the Presets view: the header (✓, number, name, ✎) over its PROGRAM (the output itself) or its
+    PREVIEW (the state that ENVIAR sends: a picture and up to 4 PiP layers, dragged in, moved and resized here)."""
+
+    def __init__(self, win, o, preview):
+        super().__init__()
+        self.win, self.o, self.preview = win, o, preview
+        self.setAcceptDrops(preview)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        h = QHBoxLayout()
+        h.setSpacing(6)
+        self.chk = QCheckBox()
+        self.chk.setChecked(win.ps_checked.get(o.num, True))
+        self.chk.toggled.connect(lambda v_: win.ps_checked.__setitem__(o.num, bool(v_)))
+        h.addWidget(self.chk)
+        lb = QLabel(f"{o.num}   {o.name.text()}")
+        lb.setStyleSheet(f"color:{o.color}; font-weight:bold; font-size:10pt;")
+        h.addWidget(lb)
+        ed = win.ibtn("edit", "icon", lambda: o.name.setFocus(), "")
+        h.addWidget(ed)
+        h.addStretch(1)
+        v.addLayout(h)
+        self.frame = QFrame()
+        self.frame.setStyleSheet(f"QFrame {{ border:2px solid {o.color}; background:black; }}")
+        fl = QVBoxLayout(self.frame)
+        fl.setContentsMargins(2, 2, 2, 2)
+        if preview:
+            self.pane = QWidget()
+            self.pane.setStyleSheet("background:black; border:0;")
+            self.pane.paintEvent = self._paint
+            self.pane.mousePressEvent = self._press
+            self.pane.mouseMoveEvent = self._move
+            self.pane.mouseReleaseEvent = lambda _e: setattr(self, "_drag", None)
+            self.pane.contextMenuEvent = self._menu
+            self.pane.setMouseTracking(True)
+            fl.addWidget(self.pane)
+        else:
+            self.pane = VideoView(o.eng, win.T("ps_drop_here"))
+            fl.addWidget(self.pane)
+        self.pane.setMinimumSize(200, 113)
+        v.addWidget(self.frame, 1)
+        self._drag = None
+
+    def close_(self):
+        if isinstance(self.pane, VideoView) and self.pane in self.pane.eng.views:
+            self.pane.eng.views.remove(self.pane)
+
+    def state(self):
+        return self.win.ps_pv.setdefault(str(self.o.num), {"main": None, "layers": []})
+
+    def _canvas(self):
+        W, H = self.pane.width(), self.pane.height()
+        w = min(W, H * 16 / 9)
+        h = w * 9 / 16
+        return QRectF((W - w) / 2, (H - h) / 2, w, h)
+
+    def _lrect(self, l_):
+        c = self._canvas()
+        x, y, w, h = l_["rect"]
+        return QRectF(c.x() + x * c.width(), c.y() + y * c.height(), w * c.width(), h * c.height())
+
+    def _paint(self, _e):
+        th = P.THEMES[self.win.theme]
+        p = QPainter(self.pane)
+        p.fillRect(self.pane.rect(), QColor("black"))
+        st = self.state()
+        c = self._canvas()
+        main = self.win.item_by_id(st.get("main"))
+        if main is not None:
+            p.drawPixmap(c.toRect(), self.win.picture(main, int(c.width()), int(c.height())))
+        for n, l_ in enumerate(st.get("layers") or [], start=1):
+            it = self.win.item_by_id(l_["item"])
+            if it is None:
+                continue
+            r = self._lrect(l_)
+            p.drawPixmap(r.toRect(), self.win.picture(it, max(8, int(r.width())), max(8, int(r.height()))))
+            p.setPen(QPen(QColor(th["ACCENT"]), 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(r)
+            p.fillRect(QRectF(r.right() - 7, r.bottom() - 7, 7, 7), QColor(th["ACCENT"]))
+            p.setPen(QColor("white"))
+            p.drawText(r.adjusted(4, 2, 0, 0), Qt.AlignLeft | Qt.AlignTop, f"PiP {n}")
+        if main is None and not st.get("layers"):
+            p.setPen(QColor(th["MUTED"]))
+            p.drawText(self.pane.rect(), Qt.AlignCenter, self.win.T("ps_drop_here"))
+        p.end()
+
+    def _hit(self, pos):
+        st = self.state()
+        for k in range(len(st.get("layers") or []) - 1, -1, -1):
+            r = self._lrect(st["layers"][k])
+            if r.contains(pos):
+                corner = pos.x() > r.right() - 10 and pos.y() > r.bottom() - 10
+                return k, corner
+        return None, False
+
+    def _press(self, e):
+        k, corner = self._hit(e.position())
+        if k is not None:
+            self._drag = (k, corner, e.position(), tuple(self.state()["layers"][k]["rect"]))
+
+    def _move(self, e):
+        if self._drag is None:
+            k, corner = self._hit(e.position())
+            self.pane.setCursor(Qt.SizeFDiagCursor if corner else (Qt.SizeAllCursor if k is not None else Qt.ArrowCursor))
+            return
+        k, corner, p0, r0 = self._drag
+        c = self._canvas()
+        dx, dy = (e.position().x() - p0.x()) / c.width(), (e.position().y() - p0.y()) / c.height()
+        x, y, w, h = r0
+        if corner:
+            if e.modifiers() & Qt.ShiftModifier:
+                s_ = max(dx / max(w, 1e-3), dy / max(h, 1e-3))
+                w, h = w * (1 + s_), h * (1 + s_)
+            else:
+                w, h = w + dx, h + dy
+            w, h = max(0.05, min(1.0 - x, w)), max(0.05, min(1.0 - y, h))
+        else:
+            x, y = max(0.0, min(1.0 - w, x + dx)), max(0.0, min(1.0 - h, y + dy))
+        self.state()["layers"][k]["rect"] = [x, y, w, h]
+        self.pane.update()
+
+    def _menu(self, e):
+        k, _c = self._hit(e.pos())
+        st = self.state()
+        m = QMenu(self)
+        if k is not None:
+            m.addAction("✕  " + self.win.t("delete") + f" (PiP {k + 1})", lambda: (st["layers"].pop(k), self.pane.update()))
+        if st.get("main"):
+            m.addAction("✕  " + self.win.t("delete") + " (Main)", lambda: (st.__setitem__("main", None), self.pane.update()))
+        m.addAction(self.win.T("vc_lay_clear"), lambda: (st.__setitem__("main", None), st.__setitem__("layers", []), self.pane.update()))
+        m.exec(e.globalPos())
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(MIME_ITEM):
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        k = dropped_index(e)
+        if k is None or not (0 <= k < len(self.win.items)):
+            return
+        iid = self.win.items[k]["id"]
+        st = self.state()
+        pos = self.pane.mapFrom(self, e.position().toPoint())
+        hit, _c = self._hit(QPointF(pos))
+        if e.buttons() & Qt.RightButton and hit is not None:
+            st["layers"][hit]["item"] = iid             # (right button over an item: replaces it, same place and size)
+        elif not st.get("main"):
+            st["main"] = iid
+        elif len(st.setdefault("layers", [])) < PS_MAX_LAYERS:
+            n = len(st["layers"])
+            st["layers"].append({"item": iid, "rect": list(P.pip_rect(P.pip_default()[n % 4]))})
+        self.pane.update()
+        e.acceptProposedAction()
+
+
+def ps_to_file(presets, pos):
+    res = []
+    for p in presets:
+        outs = {}
+        for num, st in (p.get("outs") or {}).items():
+            outs[str(num)] = {"main": pos.get(st.get("main")),
+                              "layers": [{"item": pos[l_["item"]], "rect": [round(float(v), 5) for v in l_["rect"]]}
+                                         for l_ in st.get("layers") or [] if l_["item"] in pos]}
+        res.append({"name": p.get("name") or "", "outs": outs})
+    return res
+
+
+def ps_from_file(raw, items):
+    res = []
+    if not isinstance(raw, list):
+        return res
+
+    def ref(v):
+        return items[v - 1]["id"] if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= len(items) else None
+    for p in raw:
+        if not isinstance(p, dict):
+            continue
+        outs = {}
+        for num, st in (p.get("outs") or {}).items():
+            if not isinstance(st, dict):
+                continue
+            lay = []
+            for l_ in st.get("layers") or []:
+                try:
+                    r = [max(0.0, min(1.0, float(v))) for v in l_["rect"]][:4]
+                except (TypeError, ValueError, KeyError):
+                    continue
+                if len(r) == 4 and ref(l_.get("item")):
+                    lay.append({"item": ref(l_.get("item")), "rect": r})
+            outs[str(num)] = {"main": ref(st.get("main")), "layers": lay[:PS_MAX_LAYERS]}
+        res.append({"name": str(p.get("name") or "")[:60], "outs": outs})
+    return res
+
+
+def ly_to_file(data, pos):
+    res = {}
+    for num, st in (data or {}).items():
+        cells = {k: pos[v] for k, v in (st.get("cells") or {}).items() if v in pos}
+        res[str(num)] = {"cols": int(st.get("cols") or LY_COLS), "cells": cells}
+    return res
+
+
+def ly_from_file(raw, items):
+    import re
+    res = {}
+    if not isinstance(raw, dict):
+        return res
+    for num, st in raw.items():
+        if not isinstance(st, dict):
+            continue
+        cols = st.get("cols")
+        cols = max(1, min(64, int(cols))) if isinstance(cols, int) and not isinstance(cols, bool) else LY_COLS
+        cells = {}
+        for k, v in (st.get("cells") or {}).items():
+            if (isinstance(k, str) and re.fullmatch(r"[0-4],\d{1,2}", k) and isinstance(v, int) and not isinstance(v, bool)
+                    and 1 <= v <= len(items)):
+                cells[k] = items[v - 1]["id"]
+        res[str(num)] = {"cols": cols, "cells": cells}
+    return res
+
+
 # ---------------------------------------------------------------------------------------------------------------- live inputs
 def find_ffmpeg():
     exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
@@ -1407,6 +1917,7 @@ class MainWindow(QMainWindow):
         self.feeds = Feeds()
         self.feeds.changed.connect(self._feed_changed)
         self.pv_item = None
+        self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
         self.resize(1320, 780)
         self.setMinimumSize(1200, 720)
         self._build()
@@ -1602,10 +2113,11 @@ class MainWindow(QMainWindow):
         self.view_btn.clicked.connect(self._view_menu)
         self.pp_extra = [self.kbtn("add_output", lambda: self.add_output(), "green")]
         self.group_btn = self.kbtn("btn_group", self.todo)
+        self.up_btn = self.ibtn("arrow_upward", "", lambda: self.move_selected(-1), "   ")
+        self.down_btn = self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   ")
         for w in [self.import_btn, self.group_btn, self.view_btn,
                   self.kbtn("btn_audio_routing", self.todo), self.kbtn("btn_pip", self.todo), self.kbtn("btn_triggers", self.todo),
-                  self.kbtn("btn_vcall_opts", self.todo), self.ibtn("arrow_upward", "", lambda: self.move_selected(-1), "   "),
-                  self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   "), self.kbtn("btn_about", self._about)] \
+                  self.kbtn("btn_vcall_opts", self.todo), self.up_btn, self.down_btn, self.kbtn("btn_about", self._about)] \
                 + self.pp_extra:
             bar.addWidget(w)
         ml.addWidget(barw)
@@ -1636,10 +2148,8 @@ class MainWindow(QMainWindow):
         self.icons.currentRowChanged.connect(self._select)
         self.stack.addWidget(self.icons)
         self.stack.addWidget(self._build_pp())
-        self.na_page = QLabel()
-        self.na_page.setAlignment(Qt.AlignCenter)
-        self.na_page.setProperty("kind", "status")
-        self.stack.addWidget(self.na_page)
+        self.stack.addWidget(self._ps_build_page())
+        self.stack.addWidget(self._ly_build_page())
         ml.addWidget(self.stack, 1)
         self.vsplit.addWidget(mid)
         # under the list: Shuffle · Blackout, the selected item's preview, its progress bar and buttons
@@ -1703,7 +2213,7 @@ class MainWindow(QMainWindow):
         # outputs: Add Output · Identify · Multiview · Composite · 2 decks, the resources, the cards, Play / Stop
         self.out_panel = QWidget()
         self.out_panel.setObjectName("panel")
-        ol = QVBoxLayout(self.out_panel)
+        ol = self._ol = QVBoxLayout(self.out_panel)
         ol.setContentsMargins(8, 6, 8, 6)
         ol.setSpacing(6)
         hw = QWidget()
@@ -1748,8 +2258,13 @@ class MainWindow(QMainWindow):
         ft.addStretch(1)
         ol.addLayout(ft)
         self.hsplit.addWidget(self.out_panel)
+        self.ps_right = self._ps_build_right()
+        self.ps_right.setMinimumWidth(320)
+        self.hsplit.addWidget(self.ps_right)
+        self.ps_right.hide()
         self.hsplit.setStretchFactor(0, 1)
         self.hsplit.setStretchFactor(1, 0)
+        self.hsplit.setStretchFactor(2, 0)
         self.hsplit.setSizes([970, 470])
         self.vsplit.setSizes([440, 305])
         self.hint = QLabel()                            # (older code)
@@ -2019,6 +2534,427 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
             self._preview(self.sel)
 
+    # ---- pictures of items (thumbnails, painted countdowns, badges)
+    def item_by_id(self, iid):
+        if not iid:
+            return None
+        return next((it for it in self.items if it.get("id") == iid), None)
+
+    def picture(self, it, w, h):
+        w, h = max(8, int(w)), max(8, int(h))
+        pm = QPixmap(w, h)
+        pm.fill(QColor("black"))
+        if it.get("is_countdown"):
+            return QPixmap.fromImage(draw_countdown(it, w, h))
+        icon = self._icon_for(it)
+        src = icon.pixmap(QSize(256, 144)) if not icon.isNull() else QPixmap()
+        if not src.isNull():
+            p = QPainter(pm)
+            sc = src.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            p.drawPixmap((w - sc.width()) // 2, (h - sc.height()) // 2, sc)
+            p.end()
+        return pm
+
+    def _src_fill(self):
+        for lst in (self.ly_src, self.ps_src):
+            if lst.isVisible():
+                lst.fill(self.items, self.picture)
+
+    # ---- Layers
+    def ly(self, o):
+        st = self.ly_data.setdefault(str(o.num), {})
+        st.setdefault("cols", LY_COLS)
+        st.setdefault("cells", {})
+        return st
+
+    def ly_play(self, o, row, iid):
+        it = self.item_by_id(iid)
+        if it is None:
+            return
+        if row == "main":
+            self.play_item(it, out=o)
+        else:
+            self.pip_play(o, it, row)
+        QTimer.singleShot(300, self._ly_redraw)
+
+    def ly_stop(self, o, row):
+        if row == "main":
+            self.stop_output(o)
+        else:
+            self.pip_stop(o, row)
+        QTimer.singleShot(300, self._ly_redraw)
+
+    def ly_stop_all(self, o):
+        for n in list(o.eng.pip_items()):
+            o.eng.pip_stop(n)
+        self.stop_output(o)
+        QTimer.singleShot(300, self._ly_redraw)
+
+    def ly_cols(self, o, d):
+        st = self.ly(o)
+        st["cols"] = max(1, min(64, st["cols"] + d))
+        st["cells"] = {k: v for k, v in st["cells"].items() if int(k.split(",")[1]) < st["cols"]}
+        self.mark_dirty()
+        self._ly_redraw()
+
+    def ly_play_col(self, o, c):
+        cells = self.ly(o)["cells"]
+        for r, row in enumerate(LY_ROWS):
+            iid = cells.get(f"{r},{c}")
+            if iid:
+                self.ly_play(o, row, iid)
+
+    def _ly_build_page(self):
+        page = QWidget()
+        h = QHBoxLayout(page)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        left = QVBoxLayout()
+        left.addWidget(self.lbl("ps_inputs"))
+        self.ly_src = SourceList(self)
+        self.ly_src.setFixedWidth(175)
+        left.addWidget(self.ly_src, 1)
+        h.addLayout(left)
+        sc = self.ly_scroll = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.viewport().installEventFilter(self)
+        self.ly_box = QWidget()
+        self.ly_lay = QVBoxLayout(self.ly_box)
+        self.ly_lay.setContentsMargins(0, 0, 0, 0)
+        self.ly_lay.setSpacing(12)
+        sc.setWidget(self.ly_box)
+        h.addWidget(sc, 1)
+        self.ly_grids = []
+        return page
+
+    def _ly_rebuild(self):
+        for g in self.ly_grids:
+            g.setParent(None)
+            g.deleteLater()
+        self.ly_grids = []
+        while self.ly_lay.count():
+            self.ly_lay.takeAt(0)
+        for o in self.outs:
+            if o.src is None:
+                g = LayerGrid(self, o)
+                self.ly_lay.addWidget(g, 0, Qt.AlignLeft)
+                self.ly_grids.append(g)
+        self.ly_lay.addStretch(1)
+
+    def _ly_redraw(self):
+        if self.stack.currentIndex() != 4:
+            return
+        if [g.o for g in self.ly_grids] != [o for o in self.outs if o.src is None]:
+            self._ly_rebuild()
+        for g in self.ly_grids:
+            g.sync()
+
+    # ---- Presets
+    def _ps_build_page(self):
+        th = P.THEMES[self.theme]
+        page = QWidget()
+        h = QHBoxLayout(page)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        left = QVBoxLayout()
+        lt = QHBoxLayout()
+        lt.setSpacing(0)
+        b1 = self.kbtn("ps_inputs", None, "")
+        b1.setStyleSheet(f"border:1px solid {th['LINE']}; border-bottom:0; background:{th['BG']};")
+        b1.setMinimumWidth(0)
+        lt.addWidget(b1)
+        b2 = self.kbtn("ps_outputs", self.todo, "")
+        b2.setMinimumWidth(0)
+        b2.setStyleSheet(f"color:{th['MUTED']};")
+        lt.addWidget(b2)
+        lt.addStretch(1)
+        left.addLayout(lt)
+        self.ps_src = SourceList(self)
+        self.ps_src.setFixedWidth(210)
+        left.addWidget(self.ps_src, 1)
+        h.addLayout(left)
+        right = QVBoxLayout()
+        right.setSpacing(4)
+        self.ps_tabs = QHBoxLayout()
+        self.ps_tabs.setSpacing(4)
+        right.addLayout(self.ps_tabs)
+        hd = QLabel(self.T("ps_program"))
+        self._tx.append((hd, "ps_program", None))
+        hd.setStyleSheet("background:#b52a24; color:white; font-weight:bold; font-size:10pt; padding:3px 8px;")
+        right.addWidget(hd)
+        self.ps_prog_box = QGridLayout()
+        self.ps_prog_box.setSpacing(8)
+        right.addLayout(self.ps_prog_box, 1)
+        hp = QWidget()
+        hp.setStyleSheet("background:#2a7a3a;")
+        hpl = QHBoxLayout(hp)
+        hpl.setContentsMargins(8, 2, 4, 2)
+        l2 = QLabel(self.T("ps_preview"))
+        self._tx.append((l2, "ps_preview", None))
+        l2.setStyleSheet("color:white; font-weight:bold; font-size:10pt; background:transparent;")
+        hpl.addWidget(l2)
+        hpl.addStretch(1)
+        cp = self.ibtn("content_copy", "", self.ps_copy_prog, self.T("ps_copy_prog"))
+        cp.setStyleSheet(f"background:{th['PANEL']};")
+        hpl.addWidget(cp)
+        tk = QPushButton(self.T("ps_take"))
+        tk.setProperty("kind", "accent")
+        tk.clicked.connect(self.ps_take)
+        hpl.addWidget(tk)
+        right.addWidget(hp)
+        self.ps_prev_box = QGridLayout()
+        self.ps_prev_box.setSpacing(8)
+        right.addLayout(self.ps_prev_box, 1)
+        h.addLayout(right, 1)
+        self.ps_boxes = []
+        self.ps_filter = None
+        return page
+
+    def _ps_build_right(self):
+        """The right pane of Presets: Add Output · Identify · Multiview · Composite · 2 decks, the tabs Presets | Outputs, the
+        list of presets with its buttons and the resource line."""
+        w = QWidget()
+        w.setObjectName("panel")
+        v = QVBoxLayout(w)
+        v.setContentsMargins(8, 6, 8, 6)
+        v.setSpacing(6)
+        hw = QWidget()
+        hw.setObjectName("panel")
+        hb = FlowLayout(hw, 4, 4)
+        for b in (self.kbtn("add_output", lambda: self.add_output(), "green"), self.kbtn("identify", self.identify, "accent"),
+                  self.kbtn("btn_multiview", self.todo, "accent"), self.kbtn("btn_composite", self.todo, "accent")):
+            hb.addWidget(b)
+        dk = QCheckBox(self.T("opt_engine"))
+        dk.setChecked(True)
+        hb.addWidget(dk)
+        v.addWidget(hw)
+        tabs = QHBoxLayout()
+        tabs.setSpacing(4)
+        self.ps_tab_list = QPushButton(self.T("ps_presets"))
+        self.ps_tab_outs = QPushButton(self.T("ps_outputs"))
+        for b, k in ((self.ps_tab_list, 0), (self.ps_tab_outs, 1)):
+            b.setStyleSheet("font-size:10pt; padding:4px 14px;")
+            b.clicked.connect(lambda _c=False, k=k: self._ps_right_tab(k))
+            tabs.addWidget(b)
+        tabs.addStretch(1)
+        v.addLayout(tabs)
+        self.ps_rstack = QStackedWidget()
+        lw = QWidget()
+        lw.setObjectName("panel")
+        ll = QVBoxLayout(lw)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(4)
+        self.ps_list = QListWidget()
+        self.ps_list.itemDoubleClicked.connect(lambda _w: self.ps_to_prog())
+        ll.addWidget(self.ps_list, 1)
+        for key, fn, ic in (("ps_new_prog", lambda: self.ps_new(True), "add"), ("ps_new_prev", lambda: self.ps_new(False), "add"),
+                            ("ps_over_prog", lambda: self.ps_over(True), "save"), ("ps_over_prev", lambda: self.ps_over(False), "save")):
+            b = self.ibtn(ic, "", fn, self.T(key))
+            ll.addWidget(b)
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background:{P.THEMES[self.theme]['LINE']};")
+        ll.addWidget(line)
+        g = QGridLayout()
+        g.setSpacing(4)
+        for k, (key, fn, ic) in enumerate((("ps_to_prev", self.ps_to_prev, None), ("ps_to_prog", self.ps_to_prog, None),
+                                           ("ps_rename", self.ps_rename, None), ("ps_delete", self.ps_delete, None),
+                                           ("ps_save_list", self.ps_export, "save"), ("ps_load_list", self.ps_import, "file_open"))):
+            g.addWidget(self.ibtn(ic, "", fn, self.T(key)), k // 2, k % 2)
+        ll.addLayout(g)
+        self.ps_rstack.addWidget(lw)
+        self.ps_outs_holder = QWidget()
+        self.ps_outs_lay = QVBoxLayout(self.ps_outs_holder)
+        self.ps_outs_lay.setContentsMargins(0, 0, 0, 0)
+        self.ps_rstack.addWidget(self.ps_outs_holder)
+        v.addWidget(self.ps_rstack, 1)
+        rw = QWidget()
+        rw.setObjectName("panel")
+        rb = FlowLayout(rw, 10, 2, center=True)
+        self.ps_res = {}
+        for k in ("cpu", "gpu", "ram", "net", "disk"):
+            lb = QLabel(self.T("res_" + k) + " —")
+            rb.addWidget(lb)
+            self.ps_res[k] = lb
+        v.addWidget(rw)
+        self._ps_right_tab(0)
+        return w
+
+    def _ps_right_tab(self, k):
+        th = P.THEMES[self.theme]
+        self.ps_rstack.setCurrentIndex(k)
+        for b, kk in ((self.ps_tab_list, 0), (self.ps_tab_outs, 1)):
+            on = kk == k
+            b.setStyleSheet(f"font-size:10pt; font-weight:{'bold' if on else 'normal'}; padding:4px 14px; "
+                            f"background:{th['ACCENT'] if on else th['PANEL']}; color:{'white' if on else th['FG']};")
+        if k == 1:                                      # «Outputs»: the outputs' own cards (the same as in the other views)
+            self.ps_outs_lay.addWidget(self.out_scroll)
+        else:
+            self._ol.insertWidget(2, self.out_scroll, 1)
+
+    def _ps_rebuild(self):
+        th = P.THEMES[self.theme]
+        while self.ps_tabs.count():
+            w = self.ps_tabs.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+        outs = [o for o in self.outs if o.src is None]
+        for num, text in [(None, self.T("ps_view_all"))] + [(o.num, o.name.text()) for o in outs]:
+            b = QPushButton(text)
+            on = self.ps_filter == num
+            if num is None:
+                b.setIcon(mat_icon("grid_view", "white" if on else P.ICON_COLOR.get("grid_view", th["FG"])))
+            b.setStyleSheet(f"padding:5px 22px; background:{th['ACCENT'] if on else th['PANEL']}; color:{'white' if on else th['FG']};")
+            b.clicked.connect(lambda _c=False, n=num: (setattr(self, "ps_filter", n), self._ps_rebuild()))
+            self.ps_tabs.addWidget(b)
+        self.ps_tabs.addStretch(1)
+        for b in self.ps_boxes:
+            b.close_()
+            b.setParent(None)
+            b.deleteLater()
+        self.ps_boxes = []
+        shown = [o for o in outs if self.ps_filter in (None, o.num)]
+        cols = 1 if len(shown) == 1 else 2
+        for k, o in enumerate(shown):
+            for grid, prev in ((self.ps_prog_box, False), (self.ps_prev_box, True)):
+                b = PsBox(self, o, prev)
+                grid.addWidget(b, k // cols, k % cols)
+                self.ps_boxes.append(b)
+        self._ps_fill_list()
+
+    def _ps_redraw(self):
+        if self.stack.currentIndex() != 3:
+            return
+        if sorted({b.o.num for b in self.ps_boxes}) != sorted(o.num for o in self.outs if o.src is None and
+                                                                 self.ps_filter in (None, o.num)):
+            self._ps_rebuild()
+        for b in self.ps_boxes:
+            b.pane.update()
+
+    def ps_prog_state(self, o):
+        cur = o.eng.cur
+        lay = [{"item": it["id"], "rect": list(o.eng.pips[n]["rect"])} for n, it in sorted(o.eng.pip_items().items())]
+        return {"main": cur["id"] if cur is not None else None, "layers": lay}
+
+    def ps_copy_prog(self):
+        for o in self.outs:
+            if o.src is None and self.ps_checked.get(o.num, True):
+                self.ps_pv[str(o.num)] = self.ps_prog_state(o)
+        self._ps_redraw()
+
+    def ps_apply(self, o, target):
+        """An output's PROGRAM becomes `target` (picture + PiP layers): only what changes is touched."""
+        main = self.item_by_id(target.get("main"))
+        if (o.eng.cur.get("id") if o.eng.cur else None) != target.get("main"):
+            if main is None:
+                self.stop_output(o)
+            else:
+                self.play_item(main, out=o)
+        want = {}
+        for n, l_ in enumerate(target.get("layers") or [], start=1):
+            if self.item_by_id(l_["item"]) is not None and n <= PS_MAX_LAYERS:
+                want[n] = l_
+        for n in list(o.eng.pip_items()):
+            if n not in want:
+                o.eng.pip_stop(n)
+        for n, l_ in want.items():
+            have = o.eng.pip_items().get(n)
+            if have is not None and have.get("id") == l_["item"]:
+                o.eng.pips[n]["rect"] = tuple(l_["rect"])
+                o.eng._refresh()
+            else:
+                self.pip_play(o, self.item_by_id(l_["item"]), n, rect=l_["rect"])
+        self.refresh_rows()
+
+    def ps_take(self):
+        for o in self.outs:
+            if o.src is None and self.ps_checked.get(o.num, True) and str(o.num) in self.ps_pv:
+                self.ps_apply(o, self.ps_pv[str(o.num)])
+        QTimer.singleShot(400, self._ps_redraw)
+
+    def _ps_fill_list(self):
+        sel = self.ps_list.currentRow()
+        self.ps_list.clear()
+        for p in self.presets:
+            self.ps_list.addItem(p.get("name") or "—")
+        if 0 <= sel < self.ps_list.count():
+            self.ps_list.setCurrentRow(sel)
+
+    def _ps_sel(self):
+        k = self.ps_list.currentRow()
+        return self.presets[k] if 0 <= k < len(self.presets) else None
+
+    def _ps_snapshot(self, from_prog):
+        outs = {}
+        for o in self.outs:
+            if o.src is None:
+                outs[str(o.num)] = self.ps_prog_state(o) if from_prog else json.loads(json.dumps(
+                    self.ps_pv.get(str(o.num)) or {"main": None, "layers": []}))
+        return outs
+
+    def ps_new(self, from_prog):
+        name, ok = QInputDialog.getText(self, self.T("ps_title"), self.t("cd_name"), text=f"Preset {len(self.presets) + 1}")
+        if ok:
+            self.presets.append({"name": name.strip()[:60] or f"Preset {len(self.presets) + 1}", "outs": self._ps_snapshot(from_prog)})
+            self.mark_dirty()
+            self._ps_fill_list()
+            self.ps_list.setCurrentRow(len(self.presets) - 1)
+
+    def ps_over(self, from_prog):
+        p = self._ps_sel()
+        if p is not None:
+            p["outs"] = self._ps_snapshot(from_prog)
+            self.mark_dirty()
+
+    def ps_to_prev(self):
+        p = self._ps_sel()
+        if p is not None:
+            self.ps_pv = json.loads(json.dumps(p.get("outs") or {}))
+            self._ps_redraw()
+
+    def ps_to_prog(self):
+        p = self._ps_sel()
+        if p is not None:
+            for o in self.outs:
+                if o.src is None and str(o.num) in (p.get("outs") or {}):
+                    self.ps_apply(o, p["outs"][str(o.num)])
+
+    def ps_rename(self):
+        p = self._ps_sel()
+        if p is not None:
+            name, ok = QInputDialog.getText(self, self.T("ps_rename"), self.t("cd_name"), text=p.get("name") or "")
+            if ok and name.strip():
+                p["name"] = name.strip()[:60]
+                self.mark_dirty()
+                self._ps_fill_list()
+
+    def ps_delete(self):
+        p = self._ps_sel()
+        if p is not None and QMessageBox.question(self, self.T("ps_delete"), self.T("ps_del_q").format(name=p.get("name"))) \
+                == QMessageBox.Yes:
+            self.presets.remove(p)
+            self.mark_dirty()
+            self._ps_fill_list()
+
+    def ps_export(self):
+        f, _ = QFileDialog.getSaveFileName(self, self.T("ps_save_list"), "presets.json", "JSON (*.json)")
+        if f:
+            pos = {it["id"]: k + 1 for k, it in enumerate(self.items)}
+            with open(f, "w", encoding="utf-8") as fh:
+                json.dump(ps_to_file(self.presets, pos), fh, indent=1, ensure_ascii=False)
+
+    def ps_import(self):
+        f, _ = QFileDialog.getOpenFileName(self, self.T("ps_load_list"), "", "JSON (*.json)")
+        if f:
+            try:
+                with open(f, encoding="utf-8") as fh:
+                    self.presets += ps_from_file(json.load(fh), self.items)
+            except Exception as exc:
+                QMessageBox.warning(self, self.T("ps_load_list"), str(exc))
+                return
+            self.mark_dirty()
+            self._ps_fill_list()
+
     # ---- the selected item's preview (under the list)
     def _ip_it(self):
         return self.items[self.sel] if 0 <= self.sel < len(self.items) else {}
@@ -2231,7 +3167,17 @@ class MainWindow(QMainWindow):
                         o.eng.m.mute = it["mute"] or o.mute.isChecked()
             self.mark_dirty()
             self.refresh_rows()
-        elif cid in ("opacity", "pips", "sim", "sched", "dow", "trecho"):
+        elif cid == "pips":                             # 1 2 3 4: the item as that PiP layer of its output (again: off)
+            from PySide6.QtGui import QCursor
+            x = self.table.viewport().mapFromGlobal(QCursor.pos()).x() - rect.x()
+            n = max(1, min(4, 1 + int(4 * x / max(1, rect.width()))))
+            o = self.out_by_num(it.get("output"))
+            if o is not None:
+                if o.eng.pip_items().get(n) is it:
+                    self.pip_stop(o, n)
+                else:
+                    self.pip_play(o, it, n)
+        elif cid in ("opacity", "sim", "sched", "dow", "trecho"):
             self.todo()
 
     def retranslate(self):
@@ -2268,7 +3214,6 @@ class MainWindow(QMainWindow):
             pass
         self.view_cb.currentIndexChanged.connect(self._set_view)
         self.table.setHorizontalHeaderLabels([""] + [self.T("col_" + c) for c, _w in TCOLS])
-        self.pp_hint.setText(self.T("pp_hint"))
         self.ip_view.note = self.T("ip_placeholder")
         self.decks.setText(self.T("opt_engine"))
         self.pp_decks.setText(self.T("opt_engine"))
@@ -2358,6 +3303,9 @@ class MainWindow(QMainWindow):
             self._pp_fill()
 
     def eventFilter(self, obj, ev):
+        if ev.type() == ev.Type.Resize and getattr(self, "ly_scroll", None) is not None and obj is self.ly_scroll.viewport():
+            for g in getattr(self, "ly_grids", []):
+                g.sync()
         return False
 
     def out_by_num(self, num):
@@ -2532,7 +3480,8 @@ class MainWindow(QMainWindow):
                 "pos": str(r + 1),
                 "nome": ("⚠ " if missing else "") + ("⏱ " if it.get("is_countdown") else "") + name,
                 "out": f"{names.get(int(it.get('output') or 0), 'Output ' + str(it.get('output')))} ▾",
-                "pips": "1   2   3   4",
+                "pips": "   ".join(("●" if any(o_.eng.pip_items().get(n) is it for o_ in self.outs) else "") + str(n)
+                                   for n in range(1, 5)),
                 "next": nx_txt + " ▾",
                 "rep": (box(True) + " ∞" if it.get("repeat") else box(False)) + " ▾",
                 "mute": box(it.get("mute")),
@@ -2598,6 +3547,12 @@ class MainWindow(QMainWindow):
         self.pp_all.setText(f"{self.T('pp_tab_all')} ({len(self.items)})")
         if hasattr(self, "pg_pick") and self.pg_pick.count() != len([o for o in self.outs if o.src is None]):
             self._pp_fill()
+        if hasattr(self, "ly_grids"):
+            self._ly_redraw()
+            self._ps_redraw()
+            if self.stack.currentIndex() in (3, 4) and getattr(self, "_src_n", -1) != len(self.items):
+                self._src_n = len(self.items)
+                QTimer.singleShot(0, self._src_fill)
 
     def _fade_edit(self, it, fk, ed):
         try:
@@ -2616,13 +3571,13 @@ class MainWindow(QMainWindow):
     def own_items(self, num):
         return [it for it in self.items if int(it.get("output") or 0) == num and not it.get("is_group")]
 
-    def play_item(self, it):
+    def play_item(self, it, out=None):
         if it.get("is_group"):
             return
         if it.get("is_slideshow") or it.get("is_youtube"):
             self.status(self.t("classic_only"))
             return
-        o = self.out_by_num(it.get("output"))
+        o = out if out is not None else self.out_by_num(it.get("output"))
         if o is None:
             self.status(self.t("st_no_out"))
             return
@@ -2672,6 +3627,8 @@ class MainWindow(QMainWindow):
 
     def _feed_changed(self, iid):
         pairs = [(o.eng, o.eng.cur, 0) for o in self.outs if o.src is None]
+        for o in self.outs:
+            pairs += [(o.eng.pips[n]["eng"], it_, 1) for n, it_ in o.eng.pip_items().items()]
         if self.stack.currentIndex() == 2 and self.pv_item is not None:
             pairs.append((self.pv_eng, self.pv_item, 2))
         ls = self.feeds.ls.get(iid)
@@ -2686,8 +3643,43 @@ class MainWindow(QMainWindow):
                     else self.t("feed_wait")
                 eng.start_synth(lambda m=msg, n=self.item_name(it): waiting_picture(m, n), fps=1)
 
+    # ---- PiP layers of an output
+    def pip_play(self, o, it, n, rect=None):
+        if o is None or o.src is not None or it is None or it.get("is_group"):
+            return
+        pp = o.eng.pip_engine(n)
+        if rect is not None:
+            pp["rect"] = tuple(float(v) for v in rect)
+        pe = pp["eng"]
+        pp["item"] = it
+        pe.cur = it
+        if it.get("is_countdown"):
+            pe.start_synth(lambda it=it: draw_countdown(it, 960, 540), fps=10)
+        elif it.get("is_capture") and P.cap_is_direct(it):
+            url, opts = P.cap_direct_load(it["cap"])
+            pe.play(url, opts=opts)
+        elif is_live_item(it):
+            self._live_on(pe, it, 1)
+        else:
+            pe.play(it.get("path") or "", loop=True)
+        pe.set_volume(o.vol.value())
+        try:
+            pe.m.mute = bool(o.mute.isChecked() or it.get("mute"))
+        except Exception:
+            pass
+        o.eng._refresh()
+        self.refresh_rows()
+        QTimer.singleShot(1500, self._feeds_gc)
+
+    def pip_stop(self, o, n):
+        o.eng.pip_stop(n)
+        self.refresh_rows()
+        QTimer.singleShot(800, self._feeds_gc)
+
     def _feeds_gc(self):
         keep = {o.eng.cur.get("id") for o in self.outs if o.eng.cur is not None}
+        for o in self.outs:
+            keep |= {it.get("id") for it in o.eng.pip_items().values()}
         if self.stack.currentIndex() == 2 and self.pv_item is not None:
             keep.add(self.pv_item.get("id"))
         self.feeds.gc(keep)
@@ -2757,16 +3749,35 @@ class MainWindow(QMainWindow):
 
     def _set_view(self, k, save=True):
         key = VIEWS[k] if 0 <= k < len(VIEWS) else "details"
-        page = {"details": 0, "thumbs": 0, "icons": 1, "pp": 2}.get(key, 3)
+        page = {"details": 0, "thumbs": 0, "icons": 1, "pp": 2, "presets": 3, "layers": 4}[key]
         self.stack.setCurrentIndex(page)
-        if page == 3:
-            self.na_page.setText(self.T("view_" + key) + "\n\n" + self.t("view_classic"))
-        pp = key == "pp"
-        self.out_panel.setVisible(not pp)
-        self.lower.setVisible(not pp)
-        for w in self.pp_extra + [self.pp_bar2, self.pp_hint]:
+        pp, ps, ly = key == "pp", key == "presets", key == "layers"
+        if not ps:
+            self._ps_right_tab(0)
+            sz = self.hsplit.sizes()
+            if len(sz) == 3 and sz[1] < 200:
+                W = sum(sz)
+                self.hsplit.setSizes([W - 470, 470, 0])
+        self.out_panel.setVisible(not (pp or ps))
+        self.ps_right.setVisible(ps)
+        self.lower.setVisible(not (pp or ps or ly))
+        for w in self.pp_extra + [self.pp_bar2]:
             w.setVisible(pp)
-        self.group_btn.setVisible(not pp)              # (Preview / Program has its own «+ Group» above the tiles)
+        self.pp_hint.setVisible(pp or ps or ly)
+        self.pp_hint.setText(self.T("pp_hint" if pp else ("ps_hint" if ps else "ly_hint")))
+        self.pp_hint.setWordWrap(True)
+        self.up_btn.setVisible(not ly)
+        self.down_btn.setVisible(not ly)
+        if ps:
+            W = sum(self.hsplit.sizes())
+            self.hsplit.setSizes([W - 330, 0, 330])
+            self._ps_rebuild()
+            QTimer.singleShot(0, self._src_fill)
+        if ly:
+            self._ly_rebuild()
+            self._ly_redraw()
+            QTimer.singleShot(0, self._src_fill)
+        self.group_btn.setVisible(not (pp or ps or ly))  # (Preview / Program has its own «+ Group» above the tiles)
         self.view_btn.setText(f"{self.T('btn_view')}: {self.T('view_' + key)} ▾")
         if save:
             save_cfg({"qt_view": key})
@@ -3292,8 +4303,12 @@ class MainWindow(QMainWindow):
             nx = it.get("next")
             if isinstance(nx, int) and not isinstance(nx, bool):
                 it["next"] = ids[nx - 1] if 1 <= nx <= len(ids) else "none"
+        self.ly_data = ly_from_file(d.get("layers"), self.items)
+        self.presets = ps_from_file(d.get("presets"), self.items)
+        self.ps_pv = {}
         self.show_path, self.dirty = path, False
         save_cfg({"qt_last_show": path})
+        self._src_n = -1
         self.refresh_rows()
         self._title()
         self.status(self.t("st_opened", f=os.path.basename(path)))
@@ -3330,6 +4345,8 @@ class MainWindow(QMainWindow):
         base["outputs"] = outs
         pos = {it["id"]: k + 1 for k, it in enumerate(self.items)}
         base["items"] = [item_to_raw(it, pos) for it in self.items]
+        base["layers"] = ly_to_file(self.ly_data, pos)
+        base["presets"] = ps_to_file(self.presets, pos)
         try:
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -3371,8 +4388,10 @@ class MainWindow(QMainWindow):
                 f_ = lambda z: f"{z:.1f}" if z < 100 else f"{z:.0f}"
                 txt += f" · R {f_(v['disk_r'])} · W {f_(v['disk_w'])} MB/s"
             col = th["MUTED"] if x is None else ("#2fbf71" if x < 60 else ("#e6a700" if x < 85 else "#ef5350"))
-            lb.setText(txt)
-            lb.setStyleSheet(f"color:{col}; font-size:8pt;")
+            for lb_ in (lb, getattr(self, "ps_res", {}).get(k)):
+                if lb_ is not None:
+                    lb_.setText(txt)
+                    lb_.setStyleSheet(f"color:{col}; font-size:8pt;")
         on = False
         try:
             now = time.time()

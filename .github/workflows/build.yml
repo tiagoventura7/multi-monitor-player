@@ -301,7 +301,7 @@ jobs:
       matrix:
         include:
           - { distro: ubuntu, runner: ubuntu-22.04, container: "" }
-          - { distro: debian, runner: ubuntu-latest, container: "debian:12" }
+          - { distro: debian, runner: ubuntu-latest, container: "public.ecr.aws/docker/library/debian:12" }
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
     timeout-minutes: 60

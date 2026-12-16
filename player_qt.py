@@ -47,13 +47,23 @@ QS = {
         "st_added": "{n} itens importados", "st_playing": "{out}: {name}", "st_no_out": "Este item não tem output: adiciona um",
         "ask_save": "Guardar as alterações ao show?", "media": "Ficheiros multimédia", "shows": "Shows",
         "res": "CPU {cpu}% · RAM {ram}%", "delete": "Remover da lista", "play": "Reproduzir", "stop": "Parar",
-        "prev": "Anterior", "next": "Seguinte", "pause": "Pausa", "phase": "Interface Qt6 — fase 2: vistas, fades e countdown.",
+        "prev": "Anterior", "next": "Seguinte", "pause": "Pausa", "phase": "Interface Qt6 — fase 3: entradas ao vivo, controlo pelo Companion.",
         "view": "Vista", "view_details": "Detalhes", "view_icons": "Ícones", "view_pvpg": "Preview / Program",
         "take": "Program", "preview": "Preview", "add_cd": "Countdown", "cd_minutes": "Duração (minutos):",
         "cd_name": "Nome:", "cd_default_name": "Intervalo", "cd_toggle": "Iniciar / pausar countdown",
         "cd_reset": "Reiniciar countdown", "cd_set": "Alterar duração…", "rename": "Mudar o nome", "fade_in": "Fade in",
         "fade_out": "Fade out", "fade_secs": "Segundos (0 = sem fade):",
         "cap_classic": "Esta captura ainda só abre na interface clássica (nesta fase: câmaras diretas no Windows)",
+        "add": "Adicionar ▾", "add_cam": "Câmara / dispositivo de vídeo…", "add_screen": "Captura de ecrã…",
+        "add_window": "Captura de janela…", "add_isf_file": "Abrir ficheiro ISF…", "add_stream": "Stream (endereço)…",
+        "add_bad": "Não foi possível adicionar esta entrada", "no_ffmpeg": "O ffmpeg não foi encontrado",
+        "no_cams": "Nenhuma câmara encontrada", "pick_cam": "Câmara:", "pick_mic": "Áudio da câmara:", "none": "Nenhum",
+        "pick_screen": "Ecrã:", "screen_all": "Todos os ecrãs", "pick_window": "Janela:", "no_ndi": "O runtime NDI não está disponível",
+        "ndi_none": "Nenhuma fonte NDI encontrada na rede", "pick_ndi": "Fonte NDI:", "ndi_lowlat": "Low latency",
+        "ndi_lowbw": "Largura de banda reduzida", "feed_wait": "A aguardar sinal…", "feed_none": "Entrada indisponível",
+        "feed_error": "Erro na entrada", "pv_device": "Dispositivo direto: visível no output",
+        "blackout": "Blackout", "mute_all": "Mudo geral",
+        "classic_only": "Este tipo de item (slideshow / YouTube) ainda só toca na interface clássica",
         "missing": "Ficheiro em falta", "split_of": "Split Output {n}", "drop": "Larga aqui ficheiros para os importar",
     },
     "en": {
@@ -67,13 +77,23 @@ QS = {
         "st_added": "{n} items imported", "st_playing": "{out}: {name}", "st_no_out": "This item has no output: add one",
         "ask_save": "Save the changes to the show?", "media": "Media files", "shows": "Shows",
         "res": "CPU {cpu}% · RAM {ram}%", "delete": "Remove from list", "play": "Play", "stop": "Stop",
-        "prev": "Previous", "next": "Next", "pause": "Pause", "phase": "Qt6 interface — phase 2: views, fades and countdown.",
+        "prev": "Previous", "next": "Next", "pause": "Pause", "phase": "Qt6 interface — phase 3: live inputs, Companion control.",
         "view": "View", "view_details": "Details", "view_icons": "Icons", "view_pvpg": "Preview / Program",
         "take": "Program", "preview": "Preview", "add_cd": "Countdown", "cd_minutes": "Duration (minutes):",
         "cd_name": "Name:", "cd_default_name": "Break", "cd_toggle": "Start / pause countdown",
         "cd_reset": "Restart countdown", "cd_set": "Change duration…", "rename": "Rename", "fade_in": "Fade in",
         "fade_out": "Fade out", "fade_secs": "Seconds (0 = no fade):",
         "cap_classic": "This capture still opens only in the classic interface (in this phase: direct cameras on Windows)",
+        "add": "Add ▾", "add_cam": "Camera / video device…", "add_screen": "Screen capture…",
+        "add_window": "Window capture…", "add_isf_file": "Open ISF file…", "add_stream": "Stream (address)…",
+        "add_bad": "This input could not be added", "no_ffmpeg": "ffmpeg was not found",
+        "no_cams": "No camera found", "pick_cam": "Camera:", "pick_mic": "Camera audio:", "none": "None",
+        "pick_screen": "Screen:", "screen_all": "All screens", "pick_window": "Window:", "no_ndi": "The NDI runtime is not available",
+        "ndi_none": "No NDI source found on the network", "pick_ndi": "NDI source:", "ndi_lowlat": "Low latency",
+        "ndi_lowbw": "Low bandwidth", "feed_wait": "Waiting for signal…", "feed_none": "Input not available",
+        "feed_error": "Input error", "pv_device": "Direct device: seen on its output",
+        "blackout": "Blackout", "mute_all": "Mute all",
+        "classic_only": "This kind of item (slideshow / YouTube) still plays only in the classic interface",
         "missing": "Missing file", "split_of": "Split Output {n}", "drop": "Drop files here to import them",
     },
 }
@@ -146,6 +166,8 @@ class OutputEngine(QObject):
         self.cur = None                               # the item on air (dict) or None
         self._was_playing = False
         self.opacity, self.vol = 1.0, 80
+        self.live_gen = -1
+        self.blackout = False
         self._fade = None                             # (t0, secs, from, to, then)
         self._fade_t = QTimer(self)
         self._fade_t.setInterval(30)
@@ -429,8 +451,8 @@ class VideoView(QOpenGLWidget):
         f.glClearColor(0, 0, 0, 1)
         f.glClear(0x4000)
         tex = self.eng.texture()
-        if tex is None or self.eng.opacity <= 0.001:
-            return
+        if tex is None or self.eng.opacity <= 0.001 or (self.eng.blackout and self.note == ""):
+            return                                      # (blackout: the screens go black, the monitors still show)
         tid, tw, th = tex
         dpr = self.devicePixelRatio()
         W, H = self.width() * dpr, self.height() * dpr
@@ -643,7 +665,7 @@ class OutputCard(QFrame):
         cur = self.eng.cur                              # the fade out before the end of the file
         if (cur and cur.get("fade_out_on") and not cur.get("repeat") and dur > 0 and not self.eng.fading_out()
                 and self.eng.opacity > 0.01):
-            fo = float(cur.get("fade_out") or 0)
+            fo = float(cur.get("fade_out") or 0) / 1000.0
             if 0 < dur - pos <= fo:
                 self.eng.fade(dur - pos, 0.0)
 
@@ -770,10 +792,189 @@ class ThumbWorker(QObject):
                 self.ready.emit(path, res)
 
 
+# ---------------------------------------------------------------------------------------------------------------- show file
+NEXT_WORDS = ("none", "prev", "next", "first", "last", "ytnext")
+_INTERNAL = {"id", "is_capture", "cap", "is_countdown", "cd", "is_ndi", "is_rtmp", "is_group", "is_slideshow", "ss"}
+
+
+def item_from_raw(raw, it):
+    """An item of a .mmp file (the classic interface's keys) -> the item in memory. Keys the Qt interface does not use stay,
+    so a show saved from here keeps them."""
+    if not raw.get("path"):
+        return None
+    cap = raw.get("capture")
+    if isinstance(cap, dict) and cap.get("kind") == "output":
+        return None
+    iid = it["id"]
+    it.update({k: v for k, v in raw.items() if k not in ("capture", "countdown", "slideshow")})
+    it["id"] = iid
+    if raw.get("group_header") is True:
+        it["is_group"] = True
+    if raw.get("rtmp") is True:
+        it["is_rtmp"] = True
+    if raw.get("ndi") is True and isinstance(raw.get("ndi_source"), str) and raw["ndi_source"].strip():
+        it["is_ndi"] = True
+        it["name"] = it.get("name") or raw["ndi_source"]
+    c = P.cap_clean(cap)
+    if c is not None:
+        it["is_capture"], it["cap"] = True, c
+    if isinstance(raw.get("countdown"), dict):
+        it["is_countdown"], it["cd"] = True, P.cd_clean(raw["countdown"])
+        it["cd"]["running"] = False
+    if isinstance(raw.get("slideshow"), dict):
+        it["is_slideshow"], it["ss"] = True, raw["slideshow"]
+    o = raw.get("output")
+    it["output"] = o if isinstance(o, int) and not isinstance(o, bool) and o >= 1 else 1
+    it["repeat"] = raw.get("repeat") is True
+    nx = raw.get("next", "none")
+    it["next"] = nx if (nx in NEXT_WORDS or (isinstance(nx, int) and not isinstance(nx, bool))) else "none"
+    return it
+
+
+def item_to_raw(it, pos):
+    raw = {k: v for k, v in it.items() if k not in _INTERNAL and not k.startswith("_")}
+    raw["capture"] = it.get("cap") if it.get("is_capture") else None
+    raw["countdown"] = ({k: v for k, v in it["cd"].items() if k not in ("running", "acc", "t0") and not k.startswith("_")}
+                        if it.get("is_countdown") and it.get("cd") else None)
+    raw["slideshow"] = it.get("ss") if it.get("is_slideshow") else None
+    raw["ndi"] = bool(it.get("is_ndi"))
+    raw["rtmp"] = bool(it.get("is_rtmp"))
+    raw["group_header"] = bool(it.get("is_group"))
+    nx = it.get("next", "none")
+    raw["next"] = nx if nx in NEXT_WORDS else pos.get(nx, "next")
+    return raw
+
+
+# ---------------------------------------------------------------------------------------------------------------- live inputs
+def find_ffmpeg():
+    exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    for d in P._tool_dirs():
+        c = os.path.join(d, exe)
+        if os.path.isfile(c):
+            return c
+    import shutil
+    return shutil.which("ffmpeg") or ""
+
+
+def is_live_item(it):
+    return bool(it.get("is_capture") or it.get("is_ndi") or it.get("is_rtmp"))
+
+
+class Feeds(QObject):
+    """The live inputs (ISF, screen / window, cameras through ffmpeg, streams, NDI, RTMP): the engine's own readers (the same
+    classes as the classic interface), started while something shows them; each output's player reads its local copy."""
+    changed = Signal(str)                             # item id (from the readers' threads -> GUI thread)
+
+    def __init__(self):
+        super().__init__()
+        self.ls = {}
+
+    def start(self, it):
+        iid = it["id"]
+        if iid in self.ls:
+            return self.ls[iid]
+        ff = find_ffmpeg()
+        notify = lambda _l, i=iid: self.changed.emit(i)
+        listener = None
+        try:
+            if it.get("is_ndi"):
+                if P.NDI.available and ff:
+                    listener = P.NdiReceiver(ff, it["ndi_source"], it.get("ndi_low_bw"), P.free_udp_ports(P.UDP_PORTS), notify)
+            elif it.get("is_rtmp"):
+                if ff:
+                    listener = P.RtmpListener(ff, it["name"], it["rtmp_port"], P.free_udp_ports(P.UDP_PORTS), notify)
+            elif it.get("is_capture"):
+                cap = P.cap_clean(it.get("cap"))
+                if cap is None:
+                    return None
+                k = cap["kind"]
+                if k == "isf":
+                    listener = P.IsfSource(cap, notify)
+                elif k in ("screen", "window") and P.IS_WIN and P.np is not None and not cap.get("ffmpeg"):
+                    listener = P.ScreenGrabSource(cap, notify)
+                elif k == "stream" and ff:
+                    listener = P.StreamSource(ff, cap["url"], P.free_udp_ports(P.UDP_PORTS), notify)
+                elif k in ("video", "audio", "screen", "window") and ff:
+                    listener = P.CaptureSource(ff, cap, P.free_udp_ports(P.UDP_PORTS), notify)
+        except Exception as exc:
+            P.diag_log(f"qt feed {it.get('name')}: {exc}")
+            listener = None
+        if listener is None:
+            return None
+        self.ls[iid] = listener
+        listener.start()
+        return listener
+
+    def live(self, it):
+        ls = self.ls.get(it.get("id"))
+        return ls is not None and ls.state == "live"
+
+    def load(self, eng, it, slot=0, audio=True):
+        """The input's local copy on a player (slot 0: output, 2: preview)."""
+        ls = self.ls.get(it.get("id"))
+        if ls is None or ls.state != "live":
+            return False
+        eng.live_gen = getattr(ls, "gen", 0)
+        if getattr(ls, "mf", False):
+            w_, h_ = (getattr(ls, "w", 0) or getattr(ls, "W", 1280)), (getattr(ls, "h", 0) or getattr(ls, "H", 720))
+            port = ls.full_port
+            opts = ["demuxer=rawvideo", f"demuxer-rawvideo-w={w_}", f"demuxer-rawvideo-h={h_}",
+                    "demuxer-rawvideo-mp-format=yuv420p", f"demuxer-rawvideo-fps={float(getattr(ls, 'fps', 30) or 30):g}",
+                    "untimed=yes", "cache=no", "demuxer-readahead-secs=0", "framedrop=no", "hwdec=no"]
+            eng.play(f"tcp://127.0.0.1:{port}", opts=",".join(opts))
+            return True
+        port = ls.udp_ports[min(slot, len(ls.udp_ports) - 1)]
+        url = f"udp://127.0.0.1:{port}?{P.udp_q(it)}"
+        lo = []
+        if it.get("is_ndi") and it.get("ndi_lowlat"):
+            lo = ["cache=no", "demuxer-readahead-secs=0", "untimed=yes", "video-latency-hacks=yes", "vd-lavc-threads=1",
+                  "demuxer-lavf-probesize=32768", "demuxer-lavf-analyzeduration=0", "demuxer-lavf-o=fflags=nobuffer",
+                  "audio-buffer=0.05", "framedrop=no"]
+        elif getattr(ls, "mjpeg", False):
+            cap = it.get("cap") or {}
+            lavf = f"framerate={int(cap.get('fps') or 30)}"
+            lo = [f"demuxer-lavf-o=%{len(lavf)}%{lavf}", "untimed=yes", "cache=no", "demuxer-readahead-secs=0",
+                  "vd-lavc-threads=1", "demuxer-lavf-probesize=32768", "demuxer-lavf-analyzeduration=0", "framedrop=no"]
+        eng.play(url, opts=",".join(lo))
+        return True
+
+    def gc(self, keep_ids):
+        for iid in [i for i in self.ls if i not in keep_ids]:
+            try:
+                self.ls.pop(iid).stop()
+            except Exception:
+                pass
+
+    def stop_all(self):
+        self.gc(set())
+
+
+def waiting_picture(text, sub=""):
+    img = QImage(1280, 720, QImage.Format_RGB32)
+    img.fill(QColor("#101318"))
+    p = QPainter(img)
+    f = QFont(P.UI_FONT)
+    f.setPixelSize(44)
+    p.setFont(f)
+    p.setPen(QColor("#e8eaed"))
+    p.drawText(QRectF(0, 260, 1280, 80), Qt.AlignCenter, text)
+    f.setPixelSize(26)
+    p.setFont(f)
+    p.setPen(QColor("#8b919c"))
+    p.drawText(QRectF(40, 350, 1200, 120), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, sub)
+    p.end()
+    return img
+
+
 # ---------------------------------------------------------------------------------------------------------------- window
 class MainWindow(QMainWindow):
+    api_kick = Signal()
+
     def __init__(self, show=None):
         super().__init__()
+        self._api_q = queue.Queue()
+        self._api_state = {}
+        self.api_kick.connect(self._api_run, Qt.QueuedConnection)
         cfg = load_cfg()
         self.lang = cfg.get("lang") if cfg.get("lang") in QS else "pt"
         self.theme = cfg.get("theme") if cfg.get("theme") in P.THEMES else "dark"
@@ -783,6 +984,9 @@ class MainWindow(QMainWindow):
         self._thumbs = {}
         self.tw = ThumbWorker()
         self.tw.ready.connect(self._thumb_ready)
+        self.feeds = Feeds()
+        self.feeds.changed.connect(self._feed_changed)
+        self.pv_item = None
         self.resize(1500, 900)
         self._build()
         self.apply_theme()
@@ -796,6 +1000,17 @@ class MainWindow(QMainWindow):
         self._res = QTimer(self)
         self._res.timeout.connect(self._res_tick)
         self._res.start(1000)
+        g = cfg.get("qt_geom")
+        if isinstance(g, str) and g:
+            try:
+                from PySide6.QtCore import QByteArray
+                self.restoreGeometry(QByteArray.fromHex(g.encode("ascii")))
+            except Exception:
+                pass
+        self.start_api()
+        self._snap = QTimer(self)
+        self._snap.timeout.connect(self._api_snapshot)
+        self._snap.start(250)
 
     # ---- text
     def t(self, key, **kw):
@@ -813,19 +1028,27 @@ class MainWindow(QMainWindow):
         self.acts = {}
         for key, fn, sc in (("new", self.new_show, "Ctrl+N"), ("open", self.ask_open, "Ctrl+O"), ("save", self.save_show, "Ctrl+S"),
                             ("save_as", self.ask_save_as, "Ctrl+Shift+S"), (None, None, None),
-                            ("import", self.ask_import, "Ctrl+I"), ("add_cd", self.add_countdown, None),
+                            ("import", self.ask_import, "Ctrl+I"), ("add", self.add_menu, None),
                             ("add_out", self.add_output, None),
-                            ("identify", self.identify, None), (None, None, None), ("theme", self.toggle_theme, None),
+                            ("identify", self.identify, None), (None, None, None),
+                            ("blackout", self.blackout, "Ctrl+B"), ("mute_all", self.mute_all, "Ctrl+M"), (None, None, None),
+                            ("theme", self.toggle_theme, None),
                             ("lang", self.toggle_lang, None)):
             if key is None:
                 tb.addSeparator()
                 continue
             a = QAction(self)
-            a.triggered.connect(fn)
+            if key in ("blackout", "mute_all"):
+                a.setCheckable(True)
+                a.toggled.connect(fn)
+            else:
+                a.triggered.connect(fn)
             if sc:
                 a.setShortcut(QKeySequence(sc))
             tb.addAction(a)
             self.acts[key] = a
+            if key == "add":
+                tb.widgetForAction(a).setObjectName("add_btn")
         split = QSplitter(Qt.Horizontal)
         self.setCentralWidget(split)
         left = QWidget()
@@ -1094,8 +1317,18 @@ class MainWindow(QMainWindow):
     def _icon_for(self, it):
         if it.get("is_countdown"):
             return QIcon(QPixmap.fromImage(draw_countdown(it, 256, 144)))
+        if it.get("is_ndi"):
+            return self._badge_icon("NDI", it.get("ndi_source") or "")
+        if it.get("is_rtmp"):
+            return self._badge_icon("RTMP", it.get("name") or "")
         if it.get("is_capture"):
-            return self._badge_icon("🎥", P.cap_label(it.get("cap") or {}) if hasattr(P, "cap_label") else "")
+            k = (it.get("cap") or {}).get("kind")
+            sym = {"isf": "✦ ISF", "screen": "🖥", "window": "🗔", "stream": "📡", "audio": "🎤"}.get(k, "🎥")
+            try:
+                sub = P.cap_label(it.get("cap") or {})
+            except Exception:
+                sub = ""
+            return self._badge_icon(sym, sub)
         path = it.get("path") or ""
         if path in self._thumbs:
             return self._thumbs[path]
@@ -1122,6 +1355,8 @@ class MainWindow(QMainWindow):
     def item_name(self, it):
         if it.get("name"):
             return it["name"]
+        if it.get("is_group"):
+            return "▸ " + (it.get("name") or "Grupo")
         if it.get("is_countdown"):
             return "Countdown"
         if it.get("is_capture"):
@@ -1142,7 +1377,7 @@ class MainWindow(QMainWindow):
         for r, it in enumerate(self.items):
             path = it.get("path") or ""
             name = self.item_name(it)
-            special = it.get("is_countdown") or it.get("is_capture")
+            special = it.get("is_countdown") or is_live_item(it)
             missing = (not special) and path and "://" not in path and not os.path.isfile(path)
             fades = ("  ◢" if it.get("fade_in_on") else "") + ("  ◣" if it.get("fade_out_on") else "")
             icon = self._icon_for(it)
@@ -1204,13 +1439,21 @@ class MainWindow(QMainWindow):
         if 0 <= r < len(self.items):
             self.play_item(self.items[r])
 
+    def own_items(self, num):
+        return [it for it in self.items if int(it.get("output") or 0) == num and not it.get("is_group")]
+
     def play_item(self, it):
+        if it.get("is_group"):
+            return
+        if it.get("is_slideshow") or it.get("is_youtube"):
+            self.status(self.t("classic_only"))
+            return
         o = self.out_by_num(it.get("output"))
         if o is None:
             self.status(self.t("st_no_out"))
             return
         cur = o.eng.cur
-        fo = float(cur.get("fade_out") or 0) if (cur is not None and cur.get("fade_out_on")) else 0.0
+        fo = float(cur.get("fade_out") or 0) / 1000.0 if (cur is not None and cur.get("fade_out_on")) else 0.0
         if fo > 0 and o.eng.opacity > 0.01 and not o.eng.fading_out():
             o.eng.fade(fo, 0.0, then=lambda: self._start(o, it))       # the item on air fades out first
         else:
@@ -1218,7 +1461,7 @@ class MainWindow(QMainWindow):
 
     def _start(self, o, it):
         eng = o.eng
-        fi = float(it.get("fade_in") or 0) if it.get("fade_in_on") else 0.0
+        fi = float(it.get("fade_in") or 0) / 1000.0 if it.get("fade_in_on") else 0.0
         if it.get("is_countdown"):
             cd = it.setdefault("cd", P.cd_default())
             if cd.get("auto_start", True) and (cd.get("on_play", "restart") == "restart" or not cd.get("running")):
@@ -1227,13 +1470,13 @@ class MainWindow(QMainWindow):
                 cd["running"], cd["t0"] = True, time.monotonic()
             eng.cur = it
             eng.start_synth(lambda it=it: draw_countdown(it, 1920, 1080))
-        elif it.get("is_capture"):
-            if not P.cap_is_direct(it):
-                self.status(self.t("cap_classic"))
-                return
+        elif it.get("is_capture") and P.cap_is_direct(it):
             url, opts = P.cap_direct_load(it["cap"])
             eng.cur = it
             eng.play(url, opts=opts)
+        elif is_live_item(it):
+            eng.cur = it
+            self._live_on(eng, it, 0)
         else:
             eng.cur = it
             eng.play(it.get("path") or "", loop=bool(it.get("repeat")))
@@ -1243,15 +1486,47 @@ class MainWindow(QMainWindow):
         o.title.setText(name)
         self.status(self.t("st_playing", out=o.name.text(), name=name))
         self.refresh_rows()
+        QTimer.singleShot(1500, self._feeds_gc)
+
+    # ---- live inputs
+    def _live_on(self, eng, it, slot):
+        name = self.item_name(it)
+        if self.feeds.start(it) is None:
+            eng.start_synth(lambda: waiting_picture(self.t("feed_none"), name), fps=1)
+        elif not self.feeds.load(eng, it, slot):
+            eng.start_synth(lambda: waiting_picture(self.t("feed_wait"), name), fps=1)
+
+    def _feed_changed(self, iid):
+        pairs = [(o.eng, o.eng.cur, 0) for o in self.outs if o.src is None]
+        if self.stack.currentIndex() == 2 and self.pv_item is not None:
+            pairs.append((self.pv_eng, self.pv_item, 2))
+        ls = self.feeds.ls.get(iid)
+        for eng, it, slot in pairs:
+            if it is None or it.get("id") != iid or ls is None:
+                continue
+            if ls.state == "live":
+                if eng.synth is not None or eng.live_gen != getattr(ls, "gen", 0):
+                    self.feeds.load(eng, it, slot)
+            else:
+                msg = self.t("feed_error") + (f" — {ls.error}" if getattr(ls, "error", "") else "") if ls.state == "error" \
+                    else self.t("feed_wait")
+                eng.start_synth(lambda m=msg, n=self.item_name(it): waiting_picture(m, n), fps=1)
+
+    def _feeds_gc(self):
+        keep = {o.eng.cur.get("id") for o in self.outs if o.eng.cur is not None}
+        if self.stack.currentIndex() == 2 and self.pv_item is not None:
+            keep.add(self.pv_item.get("id"))
+        self.feeds.gc(keep)
 
     def stop_output(self, card):
         cur = card.eng.cur
-        fo = float(cur.get("fade_out") or 0) if (cur is not None and cur.get("fade_out_on")) else 0.0
+        fo = float(cur.get("fade_out") or 0) / 1000.0 if (cur is not None and cur.get("fade_out_on")) else 0.0
 
         def done():
             card.eng.stop()
             card.stopped()
             self.refresh_rows()
+            QTimer.singleShot(500, self._feeds_gc)
         if fo > 0 and card.eng.opacity > 0.01:
             card.eng.fade(fo, 0.0, then=done)
         else:
@@ -1268,6 +1543,7 @@ class MainWindow(QMainWindow):
         cd = P.cd_default()
         cd["total"] = float(mins) * 60.0
         it = self._new_item("", name=name.strip() or None, is_countdown=True, cd=cd, repeat=False)
+        it["path"] = "countdown://" + it["id"]
         self.items.append(it)
         self.sel = len(self.items) - 1
         self.mark_dirty()
@@ -1310,18 +1586,24 @@ class MainWindow(QMainWindow):
             self._preview(self.sel)
         else:
             self.pv_eng.stop()
+            self.pv_item = None
+            QTimer.singleShot(500, self._feeds_gc)
 
     def _preview(self, r):
         if not (0 <= r < len(self.items)):
             return
         it = self.items[r]
+        self.pv_item = it
         self.pv_name.setText(self.item_name(it))
         if it.get("is_countdown"):
             self.pv_eng.start_synth(lambda it=it: draw_countdown(it, 960, 540), fps=5)
-        elif it.get("is_capture"):
-            self.pv_eng.stop()                          # (a device belongs to one player: it is seen on its output)
+        elif it.get("is_capture") and P.cap_is_direct(it):
+            self.pv_eng.start_synth(lambda n=self.item_name(it): waiting_picture(self.t("pv_device"), n), fps=1)
+        elif is_live_item(it):
+            self._live_on(self.pv_eng, it, 2)
         else:
             self.pv_eng.play(it.get("path") or "", loop=True)
+        QTimer.singleShot(1500, self._feeds_gc)
 
     def take(self):
         if 0 <= self.sel < len(self.items):
@@ -1343,6 +1625,14 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(("✓ " if it.get("fade_in_on") else "") + self.t("fade_in") + "…", lambda: self.ask_fade(it, "fade_in"))
         m.addAction(("✓ " if it.get("fade_out_on") else "") + self.t("fade_out") + "…", lambda: self.ask_fade(it, "fade_out"))
+        if it.get("is_ndi"):
+            m.addSeparator()
+            a = m.addAction(self.t("ndi_lowlat"), lambda: (it.__setitem__("ndi_lowlat", not it.get("ndi_lowlat")), self.mark_dirty()))
+            a.setCheckable(True)
+            a.setChecked(bool(it.get("ndi_lowlat")))
+            a = m.addAction(self.t("ndi_lowbw"), lambda: (it.__setitem__("ndi_low_bw", not it.get("ndi_low_bw")), self.mark_dirty()))
+            a.setCheckable(True)
+            a.setChecked(bool(it.get("ndi_low_bw")))
         if it.get("is_countdown"):
             m.addSeparator()
             m.addAction("⏯  " + self.t("cd_toggle"), lambda: self.cd_toggle(it))
@@ -1363,10 +1653,10 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
 
     def ask_fade(self, it, key):
-        cur = float(it.get(key) or 0) if it.get(key + "_on") else 0.0
-        secs, ok = QInputDialog.getDouble(self, self.t(key), self.t("fade_secs"), cur or 1.0, 0.0, 30.0, 1)
+        cur = float(it.get(key) or 0) / 1000.0 if it.get(key + "_on") else 0.0
+        secs, ok = QInputDialog.getDouble(self, self.t(key), self.t("fade_secs"), cur or 1.0, 0.0, 60.0, 1)
         if ok:
-            it[key], it[key + "_on"] = float(secs), secs > 0
+            it[key], it[key + "_on"] = int(round(secs * 1000)), secs > 0          # (milliseconds, like the show file)
             self.mark_dirty()
             self.refresh_rows()
 
@@ -1375,7 +1665,7 @@ class MainWindow(QMainWindow):
         if 0 <= r < len(self.items) and int(self.items[r].get("output") or 0) == card.num:
             self.play_item(self.items[r])
             return
-        own = [it for it in self.items if int(it.get("output") or 0) == card.num]
+        own = self.own_items(card.num)
         if own:
             self.play_item(own[0])
 
@@ -1387,7 +1677,7 @@ class MainWindow(QMainWindow):
                 o.eng.toggle_pause()
 
     def step(self, card, d):
-        own = [it for it in self.items if int(it.get("output") or 0) == card.num]
+        own = self.own_items(card.num)
         if not own:
             return
         cur = card.eng.cur
@@ -1399,20 +1689,380 @@ class MainWindow(QMainWindow):
         cur = card.eng.cur
         if cur is None:
             return
-        own = [it for it in self.items if int(it.get("output") or 0) == card.num]
+        own = self.own_items(card.num)
         nxt = cur.get("next")
-        if nxt == "next" and own:
-            k = next((i for i, it in enumerate(own) if it is cur), -1)
-            if 0 <= k < len(own) - 1:
-                self.play_item(own[k + 1])
-                return
+        k = next((i for i, it in enumerate(own) if it is cur), -1)
+        target = None
+        if nxt == "next" and 0 <= k < len(own) - 1:
+            target = own[k + 1]
+        elif nxt == "prev" and k > 0:
+            target = own[k - 1]
         elif nxt == "first" and own:
-            self.play_item(own[0])
+            target = own[0]
+        elif nxt == "last" and own:
+            target = own[-1]
+        elif isinstance(nxt, str) and nxt not in NEXT_WORDS:
+            target = next((it for it in self.items if it.get("id") == nxt), None)
+        if target is not None:
+            self.play_item(target)
             return
         card.eng.cur = None
         card.eng.opacity = 1.0
         card.stopped()
         self.refresh_rows()
+
+    # ---- «Add» menu: the inputs that are not files
+    def add_menu(self):
+        m = QMenu(self)
+        m.addAction("⏱  " + self.t("add_cd"), self.add_countdown)
+        m.addSeparator()
+        if P.IS_WIN or P.IS_MAC:
+            m.addAction("🎥  " + self.t("add_cam"), self.add_camera)
+        m.addAction("🖥  " + self.t("add_screen"), self.add_screen)
+        if P.IS_WIN:
+            m.addAction("🗔  " + self.t("add_window"), self.add_window)
+        isf = m.addMenu("✦  ISF")
+        for name in P.ISF_LIBRARY:
+            isf.addAction(name, lambda n=name: self._add_cap({"kind": "isf", "lib": n, "src": P.ISF_LIBRARY[n],
+                                                                "size": "1280x720", "fps": "30"}, n))
+        isf.addSeparator()
+        isf.addAction(self.t("add_isf_file"), self.add_isf_file)
+        m.addAction("📡  NDI…", self.add_ndi)
+        m.addAction("🔗  " + self.t("add_stream"), self.add_stream)
+        btn = self.findChild(QToolButton, "add_btn")
+        pos = btn.mapToGlobal(btn.rect().bottomLeft()) if btn is not None else self.cursor().pos()
+        m.exec(pos)
+
+    def _add_item(self, it):
+        self.items.append(it)
+        self.sel = len(self.items) - 1
+        self.mark_dirty()
+        self.refresh_rows()
+        self.status(self.t("st_added", n=1))
+        return it
+
+    def _add_cap(self, cap, name=None):
+        cap = P.cap_clean(cap)
+        if cap is None:
+            QMessageBox.warning(self, self.t("title"), self.t("add_bad"))
+            return None
+        label = name or P.cap_label(cap)
+        it = self._new_item(f"capture://{cap['kind']}/{label}", is_capture=True, cap=cap, name=str(label)[:80])
+        return self._add_item(it)
+
+    def add_camera(self):
+        ff = find_ffmpeg()
+        if not ff:
+            QMessageBox.warning(self, self.t("title"), self.t("no_ffmpeg"))
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            devs = P.dshow_devices(ff)
+        finally:
+            QApplication.restoreOverrideCursor()
+        vids = [n for n, k in devs if k == "video"]
+        auds = [n for n, k in devs if k == "audio"]
+        if not vids:
+            QMessageBox.information(self, self.t("title"), self.t("no_cams"))
+            return
+        name, ok = QInputDialog.getItem(self, self.t("add_cam"), self.t("pick_cam"), vids, 0, False)
+        if not ok:
+            return
+        audio = ""
+        if auds:
+            a, ok = QInputDialog.getItem(self, self.t("add_cam"), self.t("pick_mic"), [self.t("none")] + auds, 0, False)
+            if ok and a != self.t("none"):
+                audio = a
+        self._add_cap({"kind": "video", "device": name, "audio": audio}, name)
+
+    def add_screen(self):
+        mons = []
+        try:
+            from screeninfo import get_monitors
+            mons = [(m.x, m.y, m.width, m.height) for m in get_monitors()]
+        except Exception:
+            for sc in QGuiApplication.screens():
+                g, r = sc.geometry(), sc.devicePixelRatio()
+                mons.append((int(g.x() * r), int(g.y() * r), int(g.width() * r), int(g.height() * r)))
+        labels = [self.t("screen_all")] + [self.t("screen_n", n=i + 1, w=w, h=h) for i, (_x, _y, w, h) in enumerate(mons)]
+        lab, ok = QInputDialog.getItem(self, self.t("add_screen"), self.t("pick_screen"), labels, 1 if len(labels) > 1 else 0, False)
+        if not ok:
+            return
+        i = labels.index(lab)
+        cap = {"kind": "screen", "device": lab, "fps": "30", "mouse": True}
+        if i > 0:
+            x, y, w, h = mons[i - 1]
+            cap.update(x=x, y=y, w=w, h=h)
+        self._add_cap(cap, lab)
+
+    def add_window(self):
+        wins = [t for _h, t in P.list_windows() if t.strip() and t != self.windowTitle()]
+        if not wins:
+            return
+        title, ok = QInputDialog.getItem(self, self.t("add_window"), self.t("pick_window"), wins, 0, False)
+        if ok:
+            self._add_cap({"kind": "window", "title": title, "fps": "30", "mouse": True}, title)
+
+    def add_isf_file(self):
+        f, _ = QFileDialog.getOpenFileName(self, "ISF", "", "ISF (*.fs *.frag *.glsl *.txt)")
+        if not f:
+            return
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                src = fh.read()
+            P.isf_parse(src)
+        except Exception as exc:
+            QMessageBox.warning(self, "ISF", str(exc))
+            return
+        self._add_cap({"kind": "isf", "src": src, "path": f, "size": "1280x720", "fps": "30"},
+                      os.path.splitext(os.path.basename(f))[0])
+
+    def add_ndi(self):
+        if not P.NDI.init():
+            QMessageBox.warning(self, "NDI", self.t("no_ndi"))
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            names = [n for n, _s in P.NDI.sources(2500)]
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not names:
+            QMessageBox.information(self, "NDI", self.t("ndi_none"))
+            return
+        name, ok = QInputDialog.getItem(self, "NDI", self.t("pick_ndi"), names, 0, False)
+        if ok:
+            self._add_item(self._new_item("ndi://" + name, is_ndi=True, ndi_source=name, ndi_low_bw=False, ndi_lowlat=False,
+                                          name=name))
+
+    def add_stream(self):
+        url, ok = QInputDialog.getText(self, self.t("add_stream"), "URL (HLS, RTSP, SRT, RTMP…):")
+        if ok and url.strip():
+            self._add_cap({"kind": "stream", "url": url.strip()})
+
+    # ---- all outputs
+    def blackout(self, on):
+        for o in self.outs:
+            if o.src is None:
+                o.eng.blackout = bool(on)
+                o.eng._refresh()
+        self.acts["blackout"].setChecked(bool(on))
+
+    def mute_all(self, on):
+        for o in self.outs:
+            if o.src is None:
+                o.mute.setChecked(bool(on))
+        self.acts["mute_all"].setChecked(bool(on))
+
+    # ---- control API (Companion module «Multi-Monitor Player», scripts): same port and commands as the classic interface
+    def start_api(self):
+        c = load_cfg()
+        self.api = None
+        if c.get("api_on") is False:
+            return
+        port = c.get("api_port") if isinstance(c.get("api_port"), int) and 1024 <= c.get("api_port") <= 65535 else P.API_PORT
+        try:
+            self.api = P.ApiServer(port, c.get("api_lan") is not False, str(c.get("api_key") or ""), lambda: self._api_state,
+                                   self._api_cmd)
+            P.diag_log(f"qt: control API on port {port}")
+        except OSError as exc:
+            P.diag_log(f"qt: control API port {port} not available ({exc})")
+        self._api_state = {}
+        self._api_snapshot()
+
+    def _api_item(self, q):
+        name = str(q.get("name") or "").strip().lower()
+        if name:
+            names = [(k, self.item_name(it).lower()) for k, it in enumerate(self.items)]
+            k = next((k for k, n in names if n == name), None)
+            return k if k is not None else next((k for k, n in names if n.startswith(name)), None)
+        try:
+            i = int(float(q.get("item")))
+        except (TypeError, ValueError):
+            return None
+        return i - 1 if 1 <= i <= len(self.items) else None
+
+    def _api_cmd(self, cmd, q):
+        """(HTTP thread) checks the request, runs it on the GUI thread. (ok, error)"""
+        known = {"play", "next", "prev", "pause", "stop", "output", "volume", "mute", "blackout", "select", "go",
+                 "select_next", "select_prev", "seek", "loop", "countdown"}
+        if cmd not in known:
+            return False, f"unknown command (use: {', '.join(sorted(known))})"
+        if cmd in ("play", "select", "countdown", "loop") and (q.get("item") not in (None, "") or q.get("name")) \
+                and self._api_item(q) is None:
+            return False, "no such item (item = number in the list, name = its name or the start of it)"
+        if q.get("output") not in (None, "", "0", "all") and cmd not in ("blackout", "select", "select_next", "select_prev",
+                                                                           "countdown", "go"):
+            try:
+                n = int(float(q.get("output")))
+            except (TypeError, ValueError):
+                n = None
+            if n is None or self.out_by_num(n) is None:
+                return False, f"no output {q.get('output')}"
+        self._api_q.put((cmd, dict(q)))
+        QTimer.singleShot(0, self._api_run) if threading.current_thread() is threading.main_thread() else self.api_kick.emit()
+        return True, ""
+
+    def _api_run(self):
+        while True:
+            try:
+                cmd, q = self._api_q.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                self._api_do(cmd, q)
+            except Exception as exc:
+                P.diag_log(f"qt api {cmd}: {exc}")
+        self._api_snapshot()
+
+    def _api_do(self, cmd, q):
+        def num(key):
+            try:
+                return float(q.get(key))
+            except (TypeError, ValueError):
+                return None
+
+        def state(cur):
+            v = str(q.get("state", "toggle")).lower()
+            return (not cur) if v in ("toggle", "") else v in ("1", "on", "true", "yes")
+        n = num("output")
+        o = self.out_by_num(int(n)) if n else next((x for x in self.outs if x.src is None), None)
+        if cmd in ("play", "select"):
+            k = self._api_item(q)
+            if k is None:
+                if cmd == "play" and o is not None:
+                    o._play_pause()
+                return
+            if cmd == "select":
+                self.sel = k
+                self.refresh_rows()
+            else:
+                self.play_row(k)
+        elif cmd == "go":
+            self.play_row(self.sel)
+        elif cmd in ("select_next", "select_prev"):
+            if self.items:
+                self.sel = max(0, min(len(self.items) - 1, self.sel + (1 if cmd == "select_next" else -1)))
+                self.refresh_rows()
+                if self.stack.currentIndex() == 2:
+                    self._preview(self.sel)
+        elif cmd == "blackout":
+            self.blackout(state(self.acts["blackout"].isChecked()))
+        elif cmd == "mute" and q.get("output") in (None, "", "0", "all"):
+            self.mute_all(state(self.acts["mute_all"].isChecked()))
+        elif cmd == "countdown":
+            k = self._api_item(q)
+            if k is None:
+                k = next((j for j, x in enumerate(self.items) if x.get("is_countdown")), None)
+            if k is None or not self.items[k].get("is_countdown"):
+                return
+            it = self.items[k]
+            cd = it["cd"]
+            a = str(q.get("do") or "toggle").lower()
+            if a == "toggle" or (a == "start" and not cd["running"]) or (a == "pause" and cd["running"]):
+                self.cd_toggle(it)
+            elif a in ("reset", "stop"):
+                self.cd_reset(it)
+                if a == "stop" and cd["running"]:
+                    self.cd_toggle(it)
+            elif a == "restart":
+                self.cd_reset(it)
+                if not cd["running"]:
+                    self.cd_toggle(it)
+            elif a == "set" and num("value") is not None:
+                cd["total"] = max(1.0, num("value"))
+            elif a == "add" and num("value") is not None:
+                cd["acc"] = cd.get("acc", 0.0) - num("value")
+        elif cmd == "loop":
+            k = self._api_item(q)
+            it = self.items[k] if k is not None else (o.eng.cur if o is not None else None)
+            if it is not None:
+                it["repeat"] = state(bool(it.get("repeat")))
+                if o is not None and o.eng.cur is it:
+                    o.eng.m.loop_file = "inf" if it["repeat"] else "no"
+                self.refresh_rows()
+        elif o is None:
+            return
+        elif cmd == "next":
+            self.step(o, 1)
+        elif cmd == "prev":
+            self.step(o, -1)
+        elif cmd == "pause":
+            o._play_pause()
+        elif cmd == "stop":
+            self.stop_output(o)
+        elif cmd == "output":
+            o.on_btn.setChecked(state(o.on_btn.isChecked()))
+        elif cmd == "volume":
+            v, d = num("value"), num("delta")
+            o.vol.setValue(int(max(0, min(100, v if v is not None else o.vol.value() + (d or 0)))))
+        elif cmd == "mute":
+            o.mute.setChecked(state(o.mute.isChecked()))
+        elif cmd == "seek":
+            dur = o.eng._pos[1]
+            if q.get("pct") not in (None, "") and dur:
+                o.eng.seek(dur * max(0.0, min(100.0, num("pct"))) / 100.0)
+            elif num("value") is not None:
+                o.eng.seek(max(0.0, num("value")))
+            elif num("delta") is not None:
+                o.eng.seek(max(0.0, o.eng._pos[0] + num("delta")))
+
+    def _api_cd(self, it):
+        cd = it.get("cd") or {}
+        try:
+            left, done = P.cd_value(cd, time.monotonic())
+            return {"text": P.cd_fmt(left, cd["total"]), "secs": round(left, 1), "total": cd["total"],
+                    "running": bool(cd["running"]), "done": bool(done), "mode": cd["mode"], "name": it.get("name") or "",
+                    "total_text": P.cd_fmt(cd["total"], cd["total"]), "negative": bool(cd.get("negative")),
+                    "on_air": any(o.eng.cur is it for o in self.outs)}
+        except Exception:
+            return None
+
+    def _api_kind(self, it):
+        for k, name in (("is_countdown", "countdown"), ("is_ndi", "ndi"), ("is_capture", "capture"), ("is_rtmp", "stream")):
+            if it.get(k):
+                return name
+        return "file"
+
+    def _api_snapshot(self):
+        try:
+            outs = []
+            for o in self.outs:
+                if o.src is not None:
+                    continue
+                it = o.eng.cur
+                live = it is not None and is_live_item(it)
+                pos, dur = (0.0, 0.0) if (it is None or live) else (o.eng._pos[0], o.eng._pos[1])
+                cdv = self._api_cd(it) if it is not None and it.get("is_countdown") else None
+                if cdv is not None:
+                    tot, left = float(cdv["total"]), max(0.0, float(cdv["secs"]))
+                    pos, dur = (tot - left if cdv["mode"] == "down" else left), tot
+                rem = max(0.0, dur - pos)
+                try:
+                    paused = bool(o.eng.m.pause) and it is not None and o.eng.synth is None
+                except Exception:
+                    paused = False
+                outs.append({"num": o.num, "name": o.name.text(), "color": o.color, "on": o.on_btn.isChecked(), "active": True,
+                             "playing": it is not None and not paused, "paused": paused,
+                             "item": self.item_name(it) if it else "",
+                             "item_index": next((k + 1 for k, x in enumerate(self.items) if x is it), 0) if it else 0,
+                             "live": live, "pos": round(pos, 2), "dur": round(dur, 2), "rem": round(rem, 2),
+                             "pos_txt": fmt_t(pos), "rem_txt": "-" + fmt_t(rem), "dur_txt": fmt_t(dur),
+                             "volume": o.vol.value(), "mute": o.mute.isChecked(), "rec": False, "rec_time": 0, "ndi": False,
+                             "engine": "qt", "pips": {}, "vu": [0.0, 0.0], "vcam": False,
+                             "pct": round(100.0 * pos / dur, 1) if dur > 0 else 0.0,
+                             "repeat": bool(it.get("repeat")) if it else False, "kind": self._api_kind(it) if it else "",
+                             "sigma": ""})
+            self._api_state = {
+                "app": "Multi-Monitor Player", "version": P.APP_BUILD, "release": P.APP_VERSION, "outputs": outs,
+                "items": [{"index": k + 1, "name": self.item_name(it), "group": False, "output": it.get("output"),
+                           "kind": self._api_kind(it), "repeat": bool(it.get("repeat")), "pip": 0,
+                           "on_air": any(o.eng.cur is it for o in self.outs),
+                           "cd": self._api_cd(it) if it.get("is_countdown") else None} for k, it in enumerate(self.items)],
+                "vc": {"on": False, "participants": []},
+                "mute_all": self.acts["mute_all"].isChecked(), "blackout": self.acts["blackout"].isChecked(),
+                "selected": self.sel + 1 if 0 <= self.sel < len(self.items) else 0}
+        except Exception as exc:
+            P.diag_log(f"qt api snapshot: {exc}")
 
     # ---- show files
     def new_show(self):
@@ -1465,13 +2115,14 @@ class MainWindow(QMainWindow):
         for raw in d.get("items") or []:
             if not isinstance(raw, dict):
                 continue
-            it = self._new_item(raw.get("path") or "")
-            it.update(raw)
-            it["id"] = f"q{self._id}"
-            if it.get("is_countdown"):
-                it["cd"] = P.cd_clean(it.get("cd"))
-                it["cd"]["running"] = False             # (its clock does not survive a restart: it starts again from play)
-            self.items.append(it)
+            it = item_from_raw(raw, self._new_item(raw.get("path") or ""))
+            if it is not None:
+                self.items.append(it)
+        ids = [it["id"] for it in self.items]
+        for it in self.items:                           # «next» = another item (its number in the file) -> its id
+            nx = it.get("next")
+            if isinstance(nx, int) and not isinstance(nx, bool):
+                it["next"] = ids[nx - 1] if 1 <= nx <= len(ids) else "none"
         self.show_path, self.dirty = path, False
         save_cfg({"qt_last_show": path})
         self.refresh_rows()
@@ -1508,7 +2159,8 @@ class MainWindow(QMainWindow):
                 spec.pop("screen", None)
             outs.append(spec)
         base["outputs"] = outs
-        base["items"] = [{k: v for k, v in it.items() if k != "id"} for it in self.items]
+        pos = {it["id"]: k + 1 for k, it in enumerate(self.items)}
+        base["items"] = [item_to_raw(it, pos) for it in self.items]
         try:
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -1541,6 +2193,10 @@ class MainWindow(QMainWindow):
         for o in self.outs:
             o.close_()
         self.pv_eng.close()
+        self.feeds.stop_all()
+        if getattr(self, "api", None) is not None:
+            self.api.stop()
+        save_cfg({"qt_geom": bytes(self.saveGeometry().toHex()).decode("ascii")})
         e.accept()
 
 

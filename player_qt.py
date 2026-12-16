@@ -21,9 +21,9 @@ import threading
 import time
 
 from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF
-from PySide6.QtGui import (QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
+from PySide6.QtGui import (QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
                            QPixmap, QShortcut, QImage, QPen, QFont)
-from PySide6.QtWidgets import (QLayout, QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QSpinBox, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
                                QScrollArea, QSlider, QSplitter, QTableWidget, QTableWidgetItem,
@@ -401,6 +401,10 @@ class OutputEngine(QObject):
         self.live_gen = -1
         self.blackout = False
         self.pips = {}                                # PiP layers over the picture: n -> {"eng", "rect" (x, y, w, h), "item"}
+        self.xf = None                                # Output Transform (screen + monitors)
+        self.testpat = None                           # QImage while the test pattern is on
+        self.stats = False
+        self.item_alpha = 1.0                         # the item's own opacity (list column «Opacity»)
         self._fade = None                             # (t0, secs, from, to, then)
         self._fade_t = QTimer(self)
         self._fade_t.setInterval(30)
@@ -688,11 +692,12 @@ def draw_countdown(it, W=1280, H=720):
 class VideoView(QOpenGLWidget):
     """Draws its output's texture, fitted (black bars), with the output's fade; a note when nothing plays."""
 
-    def __init__(self, eng, note=""):
+    def __init__(self, eng, note="", use_xf=True):
         super().__init__()
-        self.eng, self.note = eng, note
+        self.eng, self.note, self.use_xf = eng, note, use_xf
         eng.views.append(self)
         self.bl = QOpenGLTextureBlitter()
+        self._xfbo = None
 
     def initializeGL(self):
         self.bl.create()
@@ -709,9 +714,53 @@ class VideoView(QOpenGLWidget):
         f.glClear(0x4000)
         if self.eng.blackout and self.note == "":
             return                                      # (blackout: the screens go black, the monitors still show)
-        tex = self.eng.texture()
+        if self.eng.testpat is not None:
+            return                                      # (drawn by paintEvent)
+        xf = self.eng.xf if (self.eng.xf and not P.xf_is_default(self.eng.xf) and self.use_xf) else None
         dpr = self.devicePixelRatio()
         W, H = self.width() * dpr, self.height() * dpr
+        if xf is None:
+            self._compose(f, W, H, self.defaultFramebufferObject())
+            return
+        # the finished picture into a framebuffer, then turned / scaled / mirrored / cut onto the view
+        tex = self.eng.texture()
+        tw, th = (tex[1], tex[2]) if tex is not None else (16, 9)
+        rot = xf["rot"]
+        fw, fh = (th, tw) if rot in (90, 270) else (tw, th)
+        sc = min(W / fw, H / fh)
+        cw, ch = int(tw * sc), int(th * sc)
+        if cw < 2 or ch < 2:
+            return
+        if self._xfbo is None or (self._xfbo.width(), self._xfbo.height()) != (cw, ch):
+            self._xfbo = QOpenGLFramebufferObject(cw, ch)
+        self._xfbo.bind()
+        f.glViewport(0, 0, cw, ch)
+        f.glClearColor(0, 0, 0, 1)
+        f.glClear(0x4000)
+        self._compose(f, cw, ch, self._xfbo.handle())
+        self._xfbo.release()
+        f.glBindFramebuffer(0x8D40, self.defaultFramebufferObject())
+        f.glViewport(0, 0, int(W), int(H))
+        m = QMatrix4x4()
+        m.translate(-1.0, 1.0)
+        m.scale(2.0 / W, -2.0 / H)
+        m.translate(W / 2, H / 2)
+        m.rotate(rot, 0, 0, 1)
+        m.scale(cw / 2 * xf["sx"] / 100 * (-1 if xf["fh"] else 1), ch / 2 * xf["sy"] / 100 * (-1 if xf["fv"] else 1))
+        self.bl.bind()
+        self.bl.setOpacity(1.0)
+        self.bl.blit(self._xfbo.texture(), m, QOpenGLTextureBlitter.OriginBottomLeft)
+        self.bl.release()
+        f.glEnable(0x0C11)                              # GL_SCISSOR_TEST: the edge cut (black)
+        for x0, y0, x1, y1 in ((0, 0, xf["l"], 100), (100 - xf["r"], 0, 100, 100), (0, 0, 100, xf["t"]), (0, 100 - xf["b"], 100, 100)):
+            if x1 > x0 and y1 > y0:
+                f.glScissor(int(W * x0 / 100), int(H - H * y1 / 100), int(W * (x1 - x0) / 100) + 1, int(H * (y1 - y0) / 100) + 1)
+                f.glClear(0x4000)
+        f.glDisable(0x0C11)
+
+    def _compose(self, f, W, H, fbo):
+        """The output's picture and its PiP layers, fitted into W x H (the bound framebuffer)."""
+        tex = self.eng.texture()
         tw, th = (tex[1], tex[2]) if tex is not None else (16, 9)
         sc = min(W / tw, H / th)
         w, h = tw * sc, th * sc
@@ -721,7 +770,7 @@ class VideoView(QOpenGLWidget):
         f.glBlendFunc(0x0302, 0x0303)                   # SRC_ALPHA, ONE_MINUS_SRC_ALPHA
         self.bl.bind()
         if tex is not None and self.eng.opacity > 0.001:
-            self.bl.setOpacity(max(0.0, min(1.0, self.eng.opacity)))
+            self.bl.setOpacity(max(0.0, min(1.0, self.eng.opacity * self.eng.item_alpha)))
             self.bl.blit(tex[0], QOpenGLTextureBlitter.targetTransform(canvas, full), QOpenGLTextureBlitter.OriginTopLeft)
         for n in sorted(self.eng.pips):                 # the PiP layers, over the picture, in their places
             pp = self.eng.pips[n]
@@ -746,11 +795,284 @@ class VideoView(QOpenGLWidget):
 
     def paintEvent(self, e):
         super().paintEvent(e)
-        if self.eng.texture() is None and not self.eng.pip_items() and self.note:
+        if self.eng.testpat is not None and not (self.eng.blackout and self.note == ""):
+            p = QPainter(self)
+            p.fillRect(self.rect(), QColor("black"))
+            img = self.eng.testpat
+            sc = min(self.width() / img.width(), self.height() / img.height())
+            w, h = img.width() * sc, img.height() * sc
+            p.drawImage(QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h), img)
+            p.end()
+        elif self.eng.stats and self.note == "":
+            p = QPainter(self)
+            e_ = self.eng
+            t = e_.texture()
+            lines = [f"{t[1]}×{t[2]}" if t else "—"]
+            try:
+                lines.append(f"{float(e_.m.estimated_vf_fps or e_.m.container_fps or 0):.2f} fps · "
+                             f"{e_.m.video_codec or ''}".strip(" ·"))
+                lines.append(f"{fmt_t(e_._pos[0])} / {fmt_t(e_._pos[1])} · drop {int(e_.m.frame_drop_count or 0)}")
+            except Exception:
+                pass
+            if e_.cur is not None:
+                lines.insert(0, str(e_.cur.get("name") or os.path.basename(e_.cur.get("path") or "")))
+            f = QFont(P.MONO_FONT)
+            f.setPixelSize(max(12, self.height() // 50))
+            p.setFont(f)
+            fm = p.fontMetrics()
+            bw = max(fm.horizontalAdvance(l_) for l_ in lines) + 20
+            bh = fm.height() * len(lines) + 12
+            p.fillRect(QRectF(16, 16, bw, bh), QColor(0, 0, 0, 170))
+            p.setPen(QColor("#e8eaed"))
+            for k, l_ in enumerate(lines):
+                p.drawText(26, 22 + fm.ascent() + k * fm.height(), l_)
+            p.end()
+        if self.eng.texture() is None and not self.eng.pip_items() and self.note and self.eng.testpat is None:
             p = QPainter(self)
             p.setPen(QColor("#8b919c"))
             p.drawText(self.rect(), Qt.AlignCenter, self.note)
             p.end()
+
+
+# ---------------------------------------------------------------------------------------------------------------- screens
+def qt_screen_geo(sc):
+    """A Qt screen's place in device pixels (the classic interface stores screens that way: x, y, w, h)."""
+    g, r = sc.geometry(), sc.devicePixelRatio()
+    return [int(round(g.x() * r)), int(round(g.y() * r)), int(round(g.width() * r)), int(round(g.height() * r))]
+
+
+def screen_index_from_geo(g):
+    if isinstance(g, int) and not isinstance(g, bool):
+        return g                                       # (shows saved by the first Qt versions: an index)
+    if not (isinstance(g, list) and len(g) == 4):
+        return None
+    best, bd = None, None
+    for i, sc in enumerate(QGuiApplication.screens()):
+        q = qt_screen_geo(sc)
+        d = sum(abs(a - b) for a, b in zip(q, g))
+        if bd is None or d < bd:
+            best, bd = i, d
+    return best if bd is not None and bd <= 8 else None
+
+
+def test_pattern(name, w=1920, h=1080):
+    """SMPTE-like bars with the output's name and its size (Test pattern)."""
+    img = QImage(w, h, QImage.Format_RGB32)
+    p = QPainter(img)
+    top = ["#c0c0c0", "#c0c000", "#00c0c0", "#00c000", "#c000c0", "#c00000", "#0000c0"]
+    bw = w / 7
+    for k, c in enumerate(top):
+        p.fillRect(QRectF(k * bw, 0, bw + 1, h * 0.67), QColor(c))
+    mid = ["#0000c0", "#131313", "#c000c0", "#131313", "#00c0c0", "#131313", "#c0c0c0"]
+    for k, c in enumerate(mid):
+        p.fillRect(QRectF(k * bw, h * 0.67, bw + 1, h * 0.08), QColor(c))
+    for k, c in enumerate(["#00214c", "#ffffff", "#32006a", "#131313", "#090909", "#131313", "#1d1d1d", "#131313"]):
+        p.fillRect(QRectF(k * w / 8, h * 0.75, w / 8 + 1, h * 0.25), QColor(c))
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor("white"), max(2, h // 360)))
+    p.setBrush(Qt.NoBrush)
+    r = h * 0.28
+    p.drawEllipse(QRectF(w / 2 - r, h * 0.37 - r, 2 * r, 2 * r))
+    p.drawLine(int(w / 2), 0, int(w / 2), int(h * 0.67))
+    p.drawLine(0, int(h * 0.37), w, int(h * 0.37))
+    f = QFont(P.UI_FONT)
+    f.setPixelSize(max(12, h // 14))
+    f.setBold(True)
+    p.setFont(f)
+    box = QRectF(w / 2 - w * 0.22, h * 0.37 - h * 0.08, w * 0.44, h * 0.16)
+    p.fillRect(box, QColor(0, 0, 0, 200))
+    p.drawText(box, Qt.AlignCenter, f"{name}\n{w}×{h}")
+    p.end()
+    return img
+
+
+class MultiviewWindow(QWidget):
+    """Multiview: every output's picture in one window (a grid), with its name in its colour."""
+
+    def __init__(self, win):
+        super().__init__(None, Qt.Window)
+        self.win = win
+        self.setWindowTitle(P._ico_split(win.T("btn_multiview"))[1])
+        self.setStyleSheet("background:black;")
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(4, 4, 4, 4)
+        self.grid.setSpacing(4)
+        self.views = []
+        self.rebuild()
+        self.resize(1280, 760)
+
+    def rebuild(self):
+        for v in self.views:
+            if v in v.eng.views:
+                v.eng.views.remove(v)
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self.views = []
+        outs = [o for o in self.win.outs if o.src is None]
+        cols = 1 if len(outs) <= 1 else (2 if len(outs) <= 4 else 3)
+        for k, o in enumerate(outs):
+            box = QWidget()
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.setSpacing(0)
+            lb = QLabel(f"{o.num}  {o.name.text()}")
+            lb.setStyleSheet(f"background:{o.color}; color:white; font-weight:bold; padding:2px 8px;")
+            bl.addWidget(lb)
+            v = VideoView(o.eng, "")
+            bl.addWidget(v, 1)
+            self.views.append(v)
+            self.grid.addWidget(box, k // cols, k % cols)
+
+    def closeEvent(self, e):
+        for v in self.views:
+            if v in v.eng.views:
+                v.eng.views.remove(v)
+        self.win.mv = None
+        e.accept()
+
+
+class TransformDialog(QDialog):
+    """Output Transform: rotation, horizontal / vertical scale, edge cut and mirror of the output's finished picture."""
+
+    def __init__(self, card):
+        super().__init__(card)
+        self.card, win = card, card.win
+        self.setWindowTitle(f"{P._ico_split(win.T('xf_title'))[1]} — {card.name.text()}")
+        xf = dict(card.xf)
+        g = QGridLayout(self)
+        self.w = {}
+        r = 0
+        g.addWidget(QLabel("Rotação / Rotation"), r, 0)
+        rot = QComboBox()
+        rot.addItems(["0°", "90°", "180°", "270°"])
+        rot.setCurrentIndex([0, 90, 180, 270].index(xf["rot"]))
+        g.addWidget(rot, r, 1)
+        self.w["rot"] = rot
+        for key, label, lo, hi in (("sx", "Escala H / Scale H (%)", 10, 400), ("sy", "Escala V / Scale V (%)", 10, 400),
+                                   ("l", "Corte esquerda / Cut left (%)", 0, 100), ("r", "Corte direita / Cut right (%)", 0, 100),
+                                   ("t", "Corte cima / Cut top (%)", 0, 100), ("b", "Corte baixo / Cut bottom (%)", 0, 100)):
+            r += 1
+            g.addWidget(QLabel(label), r, 0)
+            sb = QDoubleSpinBox()
+            sb.setRange(lo, hi)
+            sb.setDecimals(1)
+            sb.setValue(float(xf[key]))
+            g.addWidget(sb, r, 1)
+            self.w[key] = sb
+        for key, label in (("fh", "Espelhar na horizontal / Mirror horizontally"), ("fv", "Espelhar na vertical / Mirror vertically")):
+            r += 1
+            c = QCheckBox(label)
+            c.setChecked(bool(xf[key]))
+            g.addWidget(c, r, 0, 1, 2)
+            self.w[key] = c
+        for wd in self.w.values():
+            sig = getattr(wd, "valueChanged", None) or getattr(wd, "toggled", None)
+            if isinstance(wd, QComboBox):
+                sig = wd.currentIndexChanged
+            sig.connect(self._apply)
+        r += 1
+        row = QHBoxLayout()
+        rs = QPushButton("Repor / Reset")
+        rs.clicked.connect(self._reset)
+        row.addWidget(rs)
+        row.addStretch(1)
+        ok = QPushButton("OK")
+        ok.clicked.connect(self.accept)
+        row.addWidget(ok)
+        g.addLayout(row, r, 0, 1, 2)
+
+    def _apply(self, *_a):
+        xf = {"rot": [0, 90, 180, 270][self.w["rot"].currentIndex()], "fh": self.w["fh"].isChecked(), "fv": self.w["fv"].isChecked()}
+        for k in ("sx", "sy", "l", "r", "t", "b"):
+            xf[k] = self.w[k].value()
+        self.card.set_xf(P.xf_clean(xf))
+
+    def _reset(self):
+        d = P.xf_default()
+        for k, wd in self.w.items():
+            wd.blockSignals(True)
+            if k == "rot":
+                wd.setCurrentIndex(0)
+            elif k in ("fh", "fv"):
+                wd.setChecked(False)
+            else:
+                wd.setValue(float(d[k]))
+            wd.blockSignals(False)
+        self._apply()
+
+
+class PipDialog(QDialog):
+    """PiP settings of an output's 4 layers: place (9 positions or custom), size, margin, opacity, sound."""
+
+    def __init__(self, win, card):
+        super().__init__(win)
+        self.win, self.card = win, card
+        self.setWindowTitle(f"{P._ico_split(win.T('btn_pip'))[1]} — {card.name.text()}")
+        v = QVBoxLayout(self)
+        tabs = QTabWidget()
+        v.addWidget(tabs)
+        self.ws = []
+        for n in range(1, 5):
+            c = card.pip_cfg[n - 1]
+            page = QWidget()
+            g = QGridLayout(page)
+            w = {}
+            g.addWidget(QLabel("Posição / Position"), 0, 0)
+            al = QComboBox()
+            aligns = ["tl", "top", "tr", "left", "center", "right", "bl", "bottom", "br", "custom"]
+            al.addItems(["↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘", "✎ custom"])
+            al.setCurrentIndex(aligns.index(c.get("align")) if c.get("align") in aligns else 2)
+            g.addWidget(al, 0, 1)
+            w["align"] = (al, aligns)
+            full = QCheckBox("Ecrã inteiro / Full screen")
+            full.setChecked(c.get("mode") == "full")
+            g.addWidget(full, 1, 0, 1, 2)
+            w["full"] = full
+            for r, (key, label, lo, hi, k) in enumerate((("w", "Largura / Width (%)", 2, 100, 100), ("h", "Altura / Height (%)", 2, 100, 100),
+                                                         ("x", "X (%)", 0, 100, 100), ("y", "Y (%)", 0, 100, 100),
+                                                         ("margin", "Margem / Margin (%)", 0, 20, 100),
+                                                         ("opacity", "Opacidade / Opacity (%)", 0, 100, 100)), start=2):
+                g.addWidget(QLabel(label), r, 0)
+                sb = QDoubleSpinBox()
+                sb.setRange(lo, hi)
+                sb.setDecimals(1)
+                sb.setValue(float(c.get(key, 0)) * k)
+                g.addWidget(sb, r, 1)
+                w[key] = sb
+            mu = QCheckBox(P._ico_split(win.T("out_mute_lbl"))[1])
+            mu.setChecked(bool(c.get("mute")))
+            g.addWidget(mu, 8, 0, 1, 2)
+            w["mute"] = mu
+            for key, wd in w.items():
+                if key == "align":
+                    wd[0].currentIndexChanged.connect(self._apply)
+                elif isinstance(wd, QCheckBox):
+                    wd.toggled.connect(self._apply)
+                else:
+                    wd.valueChanged.connect(self._apply)
+            tabs.addTab(page, f"PiP {n}")
+            self.ws.append(w)
+        ok = QPushButton("OK")
+        ok.clicked.connect(self.accept)
+        v.addWidget(ok, 0, Qt.AlignRight)
+
+    def _apply(self, *_a):
+        cfg = []
+        for n, w in enumerate(self.ws, start=1):
+            c = dict(self.card.pip_cfg[n - 1])
+            al, aligns = w["align"]
+            c["align"] = aligns[al.currentIndex()]
+            c["mode"] = "full" if w["full"].isChecked() else "manual"
+            for key in ("w", "h", "x", "y", "margin", "opacity"):
+                c[key] = w[key].value() / 100.0
+            c["mute"] = w["mute"].isChecked()
+            cfg.append(c)
+        self.card.pip_cfg = P.pip_clean(cfg)
+        self.card.apply_pip_cfg()
+        self.win.mark_dirty()
 
 
 class ScreenWindow(QWidget):
@@ -851,9 +1173,10 @@ class OutputCard(QFrame):
         tl.setContentsMargins(0, 0, 0, 0)
         tl.setSpacing(4)
         tl.addStretch(1)
-        tl.addWidget(win.ibtn("transform", "icon", win.todo, T("xf_title")))
+        tl.addWidget(win.ibtn("transform", "icon", lambda: TransformDialog(self).exec(), P._ico_split(T("xf_title"))[1]))
         tl.addWidget(win.ibtn("palette", "icon", win.todo, "DMX"))
-        tl.addWidget(win.kbtn("btn_testpat", win.todo, "icon"))
+        self.tp_btn = win.kbtn("btn_testpat", self.toggle_testpat, "icon")
+        tl.addWidget(self.tp_btn)
         tl.addStretch(1)
         lay.addWidget(self.tools)
         # volume (a compact slider, centred) + its box + Mute
@@ -959,6 +1282,7 @@ class OutputCard(QFrame):
         cl = QVBoxLayout(self.chk)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(4)
+        self.chks = []
         vname = "MMP - Virtual Camera" + ("" if num == 1 else f" {num}")
         for kind, text, edit in (("chk", T("btn_ndi_opts"), False), ("chk", "◙ " + vname, True),
                                  ("chk", "🎤 " + f"MMP - Output {num} Audio", True), ("chk", T("btn_tc"), True),
@@ -968,7 +1292,7 @@ class OutputCard(QFrame):
             h.setSpacing(2)
             if kind == "chk":
                 c = QCheckBox()
-                c.toggled.connect(lambda _v: self.win.todo())
+                self.chks.append(c)
                 h.addWidget(c)
             else:
                 h.addSpacing(14)
@@ -1017,10 +1341,10 @@ class OutputCard(QFrame):
             br.addWidget(b)
             self.btns[key] = b
         br.addSpacing(5)
-        br.addWidget(win.ibtn(None, "small", win.todo, "⇤◆"))
-        br.addWidget(win.ibtn(None, "small", win.todo, "◆⇥"))
+        br.addWidget(win.ibtn(None, "small", lambda: self._to_mark("in"), "⇤◆"))
+        br.addWidget(win.ibtn(None, "small", lambda: self._to_mark("out"), "◆⇥"))
         br.addSpacing(8)
-        br.addWidget(win.ibtn("fullscreen", "small", win.todo))
+        br.addWidget(win.ibtn("fullscreen", "small", self._big_monitor))
         br.addStretch(1)
         lay.addLayout(br)
         self.ctl_widgets = [self.seek, self.time, self.rem, self.tot] + list(self.btns.values())
@@ -1037,7 +1361,167 @@ class OutputCard(QFrame):
             self.eng.ended.connect(lambda: win.on_ended(self))
         self.xtype.currentIndexChanged.connect(self._xfade)
         self.xms.valueChanged.connect(self._xfade)
+        # what works in Qt: statistics and mouse on the screen, the rest says it comes later
+        for k, c in enumerate(self.chks):
+            if k == 4:
+                c.toggled.connect(self._stats)
+            elif k == 5:
+                c.toggled.connect(self._mouse)
+            else:
+                c.toggled.connect(lambda v, c=c: (c.blockSignals(True), c.setChecked(False), c.blockSignals(False), self.win.todo())
+                                  if v else None)
+        self.xf = P.xf_default()
+        self.pip_cfg = P.pip_default()
+        self.audio_dev = "auto"
+        self.scaler = "auto"
+        self.adelay.valueChanged.connect(self._adelay)
+        self.combos["rs_label"].activated.disconnect()
+        self.combos["rs_label"].activated.connect(self._scaler)
+        self.audio_lbl.mousePressEvent = lambda _e: self._audio_menu()
+        self.audio_lbl.setCursor(Qt.PointingHandCursor)
         self.retranslate()
+
+    # ---- the output's settings (saved in the show like the classic interface)
+    def load_spec(self, spec):
+        if isinstance(spec.get("volume"), (int, float)) and not isinstance(spec.get("volume"), bool):
+            self.vol.setValue(int(max(0, min(100, spec["volume"]))))
+        self.set_xf(P.xf_clean(spec.get("transform")))
+        self.pip_cfg = P.pip_clean(spec.get("pips"))
+        xt = spec.get("transition")
+        if xt in P.XT_TYPES:
+            self.xtype.setCurrentIndex(list(P.XT_TYPES).index(xt))
+        if isinstance(spec.get("crossfade"), int) and not isinstance(spec.get("crossfade"), bool):
+            self.xms.setValue(max(0, min(10000, spec["crossfade"])))
+        if isinstance(spec.get("audio_delay"), int) and not isinstance(spec.get("audio_delay"), bool):
+            self.adelay.setValue(max(-2000, min(2000, spec["audio_delay"])))
+        rs = spec.get("resize_filter")
+        keys = [k for k, _s, _d in P.OUT_SCALERS]
+        if rs in keys:
+            self.combos["rs_label"].setCurrentIndex(keys.index(rs))
+            self._scaler(keys.index(rs))
+        for key, cb in (("resolution", self.combos["res_label"]), ("fps", self.combos["fps_label"])):
+            v = spec.get(key)
+            if isinstance(v, str) and v:
+                cb.setEditText(v) if cb.isEditable() else None
+        ar = spec.get("audio") if isinstance(spec.get("audio"), dict) else {}
+        if isinstance(ar.get("dev"), str) and ar["dev"]:
+            self._set_audio(ar["dev"], ar.get("dev_label") or "")
+        if spec.get("show_mouse") is True:
+            self.chks[5].setChecked(True)
+        if spec.get("collapsed") is True and not self.collapsed:
+            self.toggle_collapse()
+
+    def spec_out(self):
+        spec = dict(getattr(self, "spec", {}) or {})          # (options the Qt interface does not handle yet stay as they were)
+        spec.update({"num": self.num, "name": self.name.text().strip() or f"Output {self.num}", "color": self.color,
+                     "volume": self.vol.value(), "transform": dict(self.xf), "pips": self.pip_cfg,
+                     "transition": P.XT_TYPES[self.xtype.currentIndex()], "crossfade": self.xms.value(),
+                     "audio_delay": self.adelay.value(), "resize_filter": self.scaler, "collapsed": self.collapsed,
+                     "show_mouse": self.chks[5].isChecked()})
+        ar = dict(spec.get("audio") if isinstance(spec.get("audio"), dict) else P.ar_default())
+        ar["dev"], ar["dev_label"] = self.audio_dev, getattr(self, "audio_dev_label", "") or ""
+        spec["audio"] = ar
+        if self.src is not None:
+            spec["split"] = self.src.num
+        else:
+            spec.pop("split", None)
+        scs = QGuiApplication.screens()
+        spec["screen"] = qt_screen_geo(scs[self.screen_idx]) if self.screen_idx is not None and 0 <= self.screen_idx < len(scs) else None
+        return spec
+
+    def set_xf(self, xf):
+        self.xf = xf
+        self.eng.xf = None if P.xf_is_default(xf) else xf
+        self.eng._refresh()
+        self.win.mark_dirty() if hasattr(self, "spec") else None
+
+    def apply_pip_cfg(self):
+        for n, pp in self.eng.pips.items():
+            c = self.pip_cfg[n - 1]
+            pp["rect"] = tuple(P.pip_rect(c))
+            pp["eng"].item_alpha = float(c.get("opacity", 1.0))
+            try:
+                pp["eng"].m.mute = bool(c.get("mute") or self.mute.isChecked())
+            except Exception:
+                pass
+        self.eng._refresh()
+
+    def toggle_testpat(self):
+        self.eng.testpat = None if self.eng.testpat is not None else test_pattern(self.name.text())
+        th = P.THEMES[self.win.theme]
+        self.tp_btn.setStyleSheet(f"background:{th['ACCENT']}; color:white;" if self.eng.testpat is not None else "")
+        self.eng._refresh()
+
+    def _stats(self, v):
+        self.eng.stats = bool(v)
+        self.eng._refresh()
+
+    def _mouse(self, v):
+        if self.screen_win is not None:
+            self.screen_win.setCursor(Qt.ArrowCursor if v else Qt.BlankCursor)
+        self.win.mark_dirty()
+
+    def _adelay(self, v):
+        for e in [self.eng] + [pp["eng"] for pp in self.eng.pips.values()]:
+            try:
+                e.m.audio_delay = v / 1000.0
+            except Exception:
+                pass
+
+    def _scaler(self, k):
+        key, sc, deint = P.OUT_SCALERS[k]
+        self.scaler = key
+        try:
+            self.eng.m.scale = sc or "spline36"
+            self.eng.m.vf = f"lavfi=[{deint}]" if deint else ""
+        except Exception:
+            pass
+
+    def _audio_menu(self):
+        m = QMenu(self)
+        try:
+            devs = [d for d in (self.eng.m.audio_device_list or []) if isinstance(d, dict) and d.get("name")]
+        except Exception:
+            devs = []
+        for d in devs:
+            name, desc = d["name"], d.get("description") or d["name"]
+            a = m.addAction(desc if name != "auto" else self.win.T("ar_default_dev"), lambda n=name, ds=desc: self._set_audio(n, ds))
+            a.setCheckable(True)
+            a.setChecked(name == self.audio_dev)
+        m.exec(self.audio_lbl.mapToGlobal(self.audio_lbl.rect().bottomLeft()))
+
+    def _set_audio(self, name, label=""):
+        self.audio_dev, self.audio_dev_label = name, label
+        for e in [self.eng] + [pp["eng"] for pp in self.eng.pips.values()]:
+            try:
+                e.m.audio_device = name
+            except Exception:
+                pass
+        txt = self.win.T("ar_default_dev") if name == "auto" else (label or name)
+        self.audio_lbl.setText(f"{txt} · 1←L  2←R")
+        self.win.mark_dirty()
+
+    def _to_mark(self, which):
+        it = self.eng.cur
+        if it is None:
+            return
+        if which == "in":
+            self.eng.seek(float(it.get("in") or 0))
+        else:
+            t = it.get("out")
+            self.eng.seek(float(t) if t else max(0.0, self.eng._pos[1] - 0.05))
+
+    def _big_monitor(self):
+        w = QWidget(None, Qt.Window)
+        w.setWindowTitle(self.name.text())
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        v = VideoView(self.eng, "")
+        lay.addWidget(v)
+        w.resize(960, 540)
+        w.closeEvent = lambda e: (self.eng.views.remove(v) if v in self.eng.views else None, e.accept())
+        w.show()
+        self._big = w
 
     def _mute(self, v):
         for e in [self.eng] + [pp["eng"] for pp in self.eng.pips.values()]:
@@ -1105,6 +1589,7 @@ class OutputCard(QFrame):
         scs = QGuiApplication.screens()
         if on and self.screen_idx is not None and 0 <= self.screen_idx < len(scs):
             self.screen_win = ScreenWindow(self.eng, scs[self.screen_idx])
+            self.screen_win.setCursor(Qt.ArrowCursor if self.chks[5].isChecked() else Qt.BlankCursor)
         self.dot.setStyleSheet(f"color:{th['RED'] if on else th['GREEN']}; font-size:12pt;")
 
     def _play_pause(self):
@@ -1918,6 +2403,7 @@ class MainWindow(QMainWindow):
         self.feeds.changed.connect(self._feed_changed)
         self.pv_item = None
         self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
+        self.shuffle, self.kb_locked, self.mv = False, False, None
         self.resize(1320, 780)
         self.setMinimumSize(1200, 720)
         self._build()
@@ -2079,8 +2565,8 @@ class MainWindow(QMainWindow):
         self.save_btn = self.kbtn("pl_save_menu", self._save_menu)
         tl.addWidget(self.save_btn)
         tl.addWidget(vsep())
-        tl.addWidget(self.kbtn("btn_shortcuts", self.todo))
-        self.lock_btn = self.kbtn("btn_lock_kb", self.todo)
+        tl.addWidget(self.kbtn("btn_shortcuts", self.show_shortcuts))
+        self.lock_btn = self.kbtn("btn_lock_kb", self.toggle_lock)
         tl.addWidget(self.lock_btn)
         tl.addWidget(vsep())
         self.theme_btn = QPushButton()
@@ -2116,14 +2602,14 @@ class MainWindow(QMainWindow):
         self.up_btn = self.ibtn("arrow_upward", "", lambda: self.move_selected(-1), "   ")
         self.down_btn = self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   ")
         for w in [self.import_btn, self.group_btn, self.view_btn,
-                  self.kbtn("btn_audio_routing", self.todo), self.kbtn("btn_pip", self.todo), self.kbtn("btn_triggers", self.todo),
+                  self.kbtn("btn_audio_routing", self.todo), self.kbtn("btn_pip", self.pip_settings), self.kbtn("btn_triggers", self.todo),
                   self.kbtn("btn_vcall_opts", self.todo), self.up_btn, self.down_btn, self.kbtn("btn_about", self._about)] \
                 + self.pp_extra:
             bar.addWidget(w)
         ml.addWidget(barw)
         self.pp_bar2 = QWidget()
         b2 = FlowLayout(self.pp_bar2, 4, 4)
-        for w in (self.kbtn("identify", self.identify, "accent"), self.kbtn("btn_multiview", self.todo, "accent"),
+        for w in (self.kbtn("identify", self.identify, "accent"), self.kbtn("btn_multiview", self.multiview, "accent"),
                   self.kbtn("btn_composite", self.todo, "accent")):
             b2.addWidget(w)
         self.pp_decks = QCheckBox(self.T("opt_engine"))
@@ -2159,7 +2645,8 @@ class MainWindow(QMainWindow):
         lw.setSpacing(2)
         r1 = QHBoxLayout()
         r1.setSpacing(12)
-        r1.addWidget(self.kbtn("opt_shuffle", self.todo))
+        self.shuffle_btn = self.kbtn("opt_shuffle", self.toggle_shuffle)
+        r1.addWidget(self.shuffle_btn)
         self.black_cb = QCheckBox()
         self._decorate_check(self.black_cb, "opt_blackout")
         self.black_cb.toggled.connect(self.blackout)
@@ -2220,7 +2707,7 @@ class MainWindow(QMainWindow):
         hw.setObjectName("panel")
         hb = FlowLayout(hw, 4, 4)
         for w in (self.kbtn("add_output", lambda: self.add_output(), "green"), self.kbtn("identify", self.identify, "accent"),
-                  self.kbtn("btn_multiview", self.todo, "accent"), self.kbtn("btn_composite", self.todo, "accent")):
+                  self.kbtn("btn_multiview", self.multiview, "accent"), self.kbtn("btn_composite", self.todo, "accent")):
             hb.addWidget(w)
         self.decks = QCheckBox(self.T("opt_engine"))
         self.decks.setChecked(True)
@@ -2722,7 +3209,7 @@ class MainWindow(QMainWindow):
         hw.setObjectName("panel")
         hb = FlowLayout(hw, 4, 4)
         for b in (self.kbtn("add_output", lambda: self.add_output(), "green"), self.kbtn("identify", self.identify, "accent"),
-                  self.kbtn("btn_multiview", self.todo, "accent"), self.kbtn("btn_composite", self.todo, "accent")):
+                  self.kbtn("btn_multiview", self.multiview, "accent"), self.kbtn("btn_composite", self.todo, "accent")):
             hb.addWidget(b)
         dk = QCheckBox(self.T("opt_engine"))
         dk.setChecked(True)
@@ -3039,6 +3526,61 @@ class MainWindow(QMainWindow):
             self.mark_dirty()
             self._ip_info(it)
 
+    def toggle_shuffle(self):
+        self.shuffle = not self.shuffle
+        th = P.THEMES[self.theme]
+        self.shuffle_btn.setStyleSheet(f"background:{th['ACCENT']}; color:white;" if self.shuffle else "")
+
+    def toggle_lock(self):
+        """Lock keyboard: the app's shortcuts stop (typing in boxes still works) until it is unlocked."""
+        self.kb_locked = not self.kb_locked
+        for sc in self.findChildren(QShortcut):
+            sc.setEnabled(not self.kb_locked)
+        for a in self.acts.values():
+            a.setEnabled(not self.kb_locked)
+        th = P.THEMES[self.theme]
+        self.lock_btn.setStyleSheet(f"background:{th['ORANGE']}; color:black;" if self.kb_locked else "")
+
+    def show_shortcuts(self):
+        rows = [("Ctrl+O", P._ico_split(self.T("pl_open"))[1]), ("Ctrl+S", P._ico_split(self.T("pl_save"))[1]),
+                ("Ctrl+Shift+S", P._ico_split(self.T("pl_save_as"))[1]), ("Ctrl+N", self.t("new")),
+                ("Ctrl+I", P._ico_split(self.T("btn_add_files"))[1]), ("Enter", self.t("play")),
+                ("Space", self.t("play") + " / " + self.t("pause")), ("Delete", self.t("delete")), ("F2", self.t("rename")),
+                ("Ctrl+B", "Blackout"), ("Ctrl+M", self.t("mute_all"))]
+        d = QDialog(self)
+        d.setWindowTitle(P._ico_split(self.T("btn_shortcuts"))[1])
+        g = QGridLayout(d)
+        for r, (k, txt) in enumerate(rows):
+            kl = QLabel(k)
+            kl.setProperty("kind", "mono")
+            g.addWidget(kl, r, 0)
+            g.addWidget(QLabel(txt), r, 1)
+        ok = QPushButton("OK")
+        ok.clicked.connect(d.accept)
+        g.addWidget(ok, len(rows), 1, Qt.AlignRight)
+        d.exec()
+
+    def multiview(self):
+        if self.mv is None:
+            self.mv = MultiviewWindow(self)
+        else:
+            self.mv.rebuild()
+        self.mv.show()
+        self.mv.raise_()
+
+    def pip_settings(self):
+        outs = [o for o in self.outs if o.src is None]
+        if not outs:
+            return
+        o = outs[0]
+        if len(outs) > 1:
+            names = [f"{x.num} — {x.name.text()}" for x in outs]
+            n, ok = QInputDialog.getItem(self, P._ico_split(self.T("btn_pip"))[1], "Output:", names, 0, False)
+            if not ok:
+                return
+            o = outs[names.index(n)]
+        PipDialog(self, o).exec()
+
     def move_selected(self, d):
         r = self.sel
         k = r + d
@@ -3177,7 +3719,14 @@ class MainWindow(QMainWindow):
                     self.pip_stop(o, n)
                 else:
                     self.pip_play(o, it, n)
-        elif cid in ("opacity", "sim", "sched", "dow", "trecho"):
+        elif cid == "opacity":
+            m = QMenu(self)
+            for v in (100, 90, 75, 50, 25, 10, 0):
+                a = m.addAction(f"{v} %", lambda v=v: self._set_opacity(it, v))
+                a.setCheckable(True)
+                a.setChecked(int(it.get("opacity", 100)) == v)
+            m.exec(pos)
+        elif cid in ("sim", "sched", "dow", "trecho"):
             self.todo()
 
     def retranslate(self):
@@ -3257,7 +3806,8 @@ class MainWindow(QMainWindow):
         src = self.out_by_num(spec.get("split")) if spec.get("split") else None
         if src is not None and src.src is not None:
             src = src.src
-        card = OutputCard(self, num, spec.get("name") or f"Output {num}", color, spec.get("screen"), src)
+        card = OutputCard(self, num, spec.get("name") or f"Output {num}", color, screen_index_from_geo(spec.get("screen")), src)
+        card.load_spec(spec)
         card.spec = dict(spec)
         self.outs.append(card)
         self._layout_outs()
@@ -3554,6 +4104,15 @@ class MainWindow(QMainWindow):
                 self._src_n = len(self.items)
                 QTimer.singleShot(0, self._src_fill)
 
+    def _set_opacity(self, it, v):
+        it["opacity"] = v
+        for o in self.outs:
+            if o.eng.cur is it:
+                o.eng.item_alpha = v / 100.0
+                o.eng._refresh()
+        self.mark_dirty()
+        self.refresh_rows()
+
     def _fade_edit(self, it, fk, ed):
         try:
             v = max(0.0, min(60.0, float(ed.text().replace(",", "."))))
@@ -3583,6 +4142,9 @@ class MainWindow(QMainWindow):
             return
         cur = o.eng.cur
         fo = float(cur.get("fade_out") or 0) / 1000.0 if (cur is not None and cur.get("fade_out_on")) else 0.0
+        if cur is not None and not fo and o.xfade_ms > 0:   # the output's Transition: the change goes through black
+            fo = o.xfade_ms / 2000.0
+            it["_xin"] = fo
         if fo > 0 and o.eng.opacity > 0.01 and not o.eng.fading_out():
             o.eng.fade(fo, 0.0, then=lambda: self._start(o, it))       # the item on air fades out first
         else:
@@ -3590,7 +4152,8 @@ class MainWindow(QMainWindow):
 
     def _start(self, o, it):
         eng = o.eng
-        fi = float(it.get("fade_in") or 0) / 1000.0 if it.get("fade_in_on") else 0.0
+        fi = float(it.get("fade_in") or 0) / 1000.0 if it.get("fade_in_on") else float(it.pop("_xin", 0) or 0)
+        eng.item_alpha = max(0.0, min(1.0, float(it.get("opacity", 100) or 0) / 100.0))
         if it.get("is_countdown"):
             cd = it.setdefault("cd", P.cd_default())
             if cd.get("auto_start", True) and (cd.get("on_play", "restart") == "restart" or not cd.get("running")):
@@ -3608,6 +4171,13 @@ class MainWindow(QMainWindow):
             self._live_on(eng, it, 0)
         else:
             eng.cur = it
+            tin, tout = float(it.get("in") or 0), it.get("out")
+            try:                                        # the item's [ In · Out ] marks
+                eng.m.start = str(tin) if tin > 0 else "none"
+                eng.m.end = str(float(tout)) if tout else "none"
+                eng.m.ab_loop_a, eng.m.ab_loop_b = ("no", "no")
+            except Exception:
+                pass
             eng.play(it.get("path") or "", loop=bool(it.get("repeat")))
         eng.opacity = 0.0 if fi > 0 else 1.0
         eng.fade(fi, 1.0)
@@ -3648,8 +4218,9 @@ class MainWindow(QMainWindow):
         if o is None or o.src is not None or it is None or it.get("is_group"):
             return
         pp = o.eng.pip_engine(n)
-        if rect is not None:
-            pp["rect"] = tuple(float(v) for v in rect)
+        c = o.pip_cfg[n - 1]
+        pp["rect"] = tuple(float(v) for v in rect) if rect is not None else tuple(P.pip_rect(c))
+        pp["eng"].item_alpha = float(c.get("opacity", 1.0))
         pe = pp["eng"]
         pp["item"] = it
         pe.cur = it
@@ -3664,7 +4235,8 @@ class MainWindow(QMainWindow):
             pe.play(it.get("path") or "", loop=True)
         pe.set_volume(o.vol.value())
         try:
-            pe.m.mute = bool(o.mute.isChecked() or it.get("mute"))
+            pe.m.mute = bool(o.mute.isChecked() or it.get("mute") or c.get("mute"))
+            pe.m.audio_device = o.audio_dev
         except Exception:
             pass
         o.eng._refresh()
@@ -3894,6 +4466,11 @@ class MainWindow(QMainWindow):
         nxt = cur.get("next")
         k = next((i for i, it in enumerate(own) if it is cur), -1)
         target = None
+        if self.shuffle and nxt in ("next", "prev") and len(own) > 1:   # Shuffle: «next» is any other item of the output
+            import random
+            target = random.choice([x for x in own if x is not cur])
+            self.play_item(target)
+            return
         if nxt == "next" and 0 <= k < len(own) - 1:
             target = own[k + 1]
         elif nxt == "prev" and k > 0:
@@ -4331,17 +4908,7 @@ class MainWindow(QMainWindow):
         base.update({"app": "Multi-Monitor Player", "version": P.APP_BUILD})
         outs = []
         for o in self.outs:
-            spec = dict(getattr(o, "spec", {}) or {})          # (options the Qt interface does not handle yet stay as they were)
-            spec.update({"num": o.num, "name": o.name.text().strip() or f"Output {o.num}"})
-            if o.src is not None:
-                spec["split"] = o.src.num
-            else:
-                spec.pop("split", None)
-            if o.screen_idx is not None:
-                spec["screen"] = o.screen_idx
-            else:
-                spec.pop("screen", None)
-            outs.append(spec)
+            outs.append(o.spec_out())
         base["outputs"] = outs
         pos = {it["id"]: k + 1 for k, it in enumerate(self.items)}
         base["items"] = [item_to_raw(it, pos) for it in self.items]

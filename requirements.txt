@@ -21,3 +21,4 @@ pedalboard
 pyvirtualcam
 pycaw
 pywebview
+PySide6-Essentials

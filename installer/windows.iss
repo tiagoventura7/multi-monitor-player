@@ -57,6 +57,7 @@ Source: "{#SrcDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cre
 [Icons]
 Name: "{autoprograms}\Multi-Monitor Player"; Filename: "{app}\Multi-Monitor Player.exe"
 Name: "{autodesktop}\Multi-Monitor Player"; Filename: "{app}\Multi-Monitor Player.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Multi-Monitor Player (Qt6 beta)"; Filename: "{app}\Multi-Monitor Player.exe"; Parameters: "--qt"
 
 [Run]
 Filename: "{app}\Multi-Monitor Player.exe"; Description: "{cm:LaunchProgram,Multi-Monitor Player}"; Flags: nowait postinstall skipifsilent runasoriginaluser

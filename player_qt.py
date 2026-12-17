@@ -12,6 +12,7 @@ Phase 1: the show (open / save / new), the item list (thumbnails, output, loop, 
 screen, volume, position, transport), what happens at the end of a file, Identify Screens, PT/EN, dark/light theme, resources.
 The rest of the app moves here in the next phases; until then player.py stays the complete one.
 """
+import ctypes
 import json
 import math
 import locale
@@ -21,6 +22,11 @@ import re
 import sys
 import threading
 import time
+
+try:
+    import numpy as np
+except ImportError:                                           # (NDI output, recording and camera need it)
+    np = None
 
 from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF
 from PySide6.QtGui import (QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
@@ -375,6 +381,9 @@ def qss(th):
 
 
 # ---------------------------------------------------------------------------------------------------------------- engine
+SOFT_GL = [None]                                              # True on a software OpenGL renderer (llvmpipe…)
+
+
 class OutputEngine(QObject):
     """One output's picture, made ONCE into an OpenGL texture that every view of the output shows: an mpv player (mpv render
     API into a framebuffer) or, for the items the app draws itself (countdown…), a picture painted by Qt. It also does the
@@ -393,6 +402,12 @@ class OutputEngine(QObject):
         self.ctx.setShareContext(QOpenGLContext.globalShareContext())
         self.ctx.create()
         self.ctx.makeCurrent(self.surf)
+        if SOFT_GL[0] is None:
+            try:
+                rn = str(self.ctx.functions().glGetString(0x1F01) or "").lower()        # GL_RENDERER
+            except Exception:
+                rn = ""
+            SOFT_GL[0] = any(k in rn for k in ("llvmpipe", "softpipe", "swrast", "software", "basic render"))
         import mpv
         self.m = P.new_mpv(vo="libmpv", keep_open="no", idle="yes", osc="no", input_default_bindings="no")
         self._gpa = mpv.MpvGlGetProcAddressFn(lambda _c, name: int(self.ctx.getProcAddress(name) or 0))
@@ -448,7 +463,7 @@ class OutputEngine(QObject):
 
     def _refresh(self):
         for v in self.views:
-            v.update()
+            v.update()                                # (the Output Tap is one of them: it only notes the new picture)
 
     def _on_time(self, name, value):
         if name == "time-pos":
@@ -485,7 +500,10 @@ class OutputEngine(QObject):
             if self.fbo is None or (self.fbo.width(), self.fbo.height()) != (w, h):
                 self.fbo = QOpenGLFramebufferObject(w, h)
             self.rc.render(opengl_fbo={"fbo": self.fbo.handle(), "w": w, "h": h}, flip_y=False)
-            self.ctx.functions().glFlush()
+            if SOFT_GL[0]:
+                self.ctx.functions().glFinish()       # (software OpenGL: a flush alone left some pictures black)
+            else:
+                self.ctx.functions().glFlush()
             self.ctx.doneCurrent()                    # (left current, the next output's picture came out black)
         except Exception as exc:
             P.diag_log(f"qt render: {exc}")
@@ -866,11 +884,15 @@ class VideoView(QOpenGLWidget):
             return                                      # (blackout: the whole output goes black, its monitors too)
         if self.eng.testpat is not None:
             return                                      # (drawn by paintEvent)
-        xf = self.eng.xf if (self.eng.xf and not P.xf_is_default(self.eng.xf) and self.use_xf) else None
         dpr = self.devicePixelRatio()
-        W, H = self.width() * dpr, self.height() * dpr
+        self._render(f, self.width() * dpr, self.height() * dpr, self.defaultFramebufferObject())
+
+    def _render(self, f, W, H, target):
+        """The output's finished picture (aspect, PiPs, transition, Output Transform) into framebuffer `target` (W x H): the
+        views and the Output Tap (NDI, recording, camera) draw the very same way."""
+        xf = self.eng.xf if (self.eng.xf and not P.xf_is_default(self.eng.xf) and self.use_xf) else None
         if xf is None:
-            self._compose(f, W, H, self.defaultFramebufferObject())
+            self._compose(f, W, H, target)
             return
         # the finished picture into a framebuffer, then turned / scaled / mirrored / cut onto the view
         tex = self.eng.texture()
@@ -889,7 +911,7 @@ class VideoView(QOpenGLWidget):
         f.glClear(0x4000)
         self._compose(f, cw, ch, self._xfbo.handle())
         self._xfbo.release()
-        f.glBindFramebuffer(0x8D40, self.defaultFramebufferObject())
+        f.glBindFramebuffer(0x8D40, target)
         f.glViewport(0, 0, int(W), int(H))
         m = QMatrix4x4()
         m.translate(-1.0, 1.0)
@@ -1055,6 +1077,215 @@ def screen_index_from_geo(g):
         if bd is None or d < bd:
             best, bd = i, d
     return best if bd is not None and bd <= 8 else None
+
+
+class _TapHost:
+    """What VideoView's drawing code needs, without a widget: the Output Tap draws with the views' very own code."""
+    _render = VideoView._render
+    _compose = VideoView._compose
+
+    def __init__(self, eng):
+        self.eng, self.note, self.use_xf = eng, "tap", True
+        self.bl = QOpenGLTextureBlitter()
+        self._xfbo = None
+
+
+class OutputTap(QObject):
+    """An output's finished picture - exactly what its screen shows: aspect, PiPs, transitions, countdown, Output Transform, test
+    pattern, blackout - drawn off screen at the output's resolution and read back from the graphics card ASYNCHRONOUSLY (two pixel
+    buffers: the copy of one picture overlaps the drawing of the next, so the interface never waits for the card). Only while
+    something uses it (NDI output, recording, virtual camera…); a picture that did not change is not read again."""
+
+    def __init__(self, card):
+        super().__init__(card)
+        self.card = card
+        self.users = set()
+        self.dirty = True
+        self._slot = None                             # (BGRA picture (h, w, 4), True): read by the senders' threads
+        self.seq = 0
+        self.ctx = None
+        self._fbo = self._flip = None
+        self._pbo, self._pbo_i, self._pbo_full, self._pbo_size = None, 0, [False, False], None
+        self._gl = None
+        self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.PreciseTimer)
+        self.timer.timeout.connect(self._tick)
+        self.size_value, self.fps_value = (1920, 1080), 30.0
+
+    # (the engines call update() on their views: the tap only notes that the picture changed)
+    def update(self):
+        self.dirty = True
+
+    def latest(self):
+        return self._slot
+
+    def use(self, who, on):
+        if on:
+            self.users.add(who)
+        else:
+            self.users.discard(who)
+        if self.users and not self.timer.isActive():
+            if self not in self.card.eng.views:
+                self.card.eng.views.append(self)
+            self.dirty = True
+            self._retime()
+        elif not self.users and self.timer.isActive():
+            self.timer.stop()
+            if self in self.card.eng.views:
+                self.card.eng.views.remove(self)
+            self._release()
+
+    def _retime(self):
+        self.fps_value = self.card.out_fps()
+        self.timer.start(max(4, int(1000.0 / max(1.0, self.fps_value))))
+
+    def _init(self):
+        self.surf = QOffscreenSurface()
+        self.surf.create()
+        self.ctx = QOpenGLContext()
+        self.ctx.setShareContext(QOpenGLContext.globalShareContext())
+        self.ctx.create()
+        self.ctx.makeCurrent(self.surf)
+        self.host = _TapHost(self.card.eng)
+        self.host.bl.create()
+        try:
+            from OpenGL import GL                     # (pixel buffers: the asynchronous read back)
+            self._gl = GL
+        except Exception as exc:
+            P.diag_log(f"qt tap: no PyOpenGL ({exc}): synchronous read back")
+            self._gl = None
+
+    def _release(self):
+        if self.ctx is None:
+            return
+        try:
+            self.ctx.makeCurrent(self.surf)
+            if self._pbo is not None and self._gl is not None:
+                self._gl.glDeleteBuffers(2, self._pbo)
+            self._fbo = self._flip = None
+            self.host._xfbo = None
+            self.host.bl.destroy()
+            self.ctx.doneCurrent()
+        except Exception:
+            pass
+        self.ctx, self._pbo, self._pbo_full = None, None, [False, False]
+
+    def _tick(self):
+        eng = self.card.eng
+        size = self.card.out_size()
+        fps = self.card.out_fps()
+        if abs(fps - self.fps_value) > 0.01:
+            self._retime()
+        moving = (eng.testpat in ("motion", "sweep") or eng.tr is not None or eng._fade is not None
+                  or any(pp["eng"]._fade is not None for pp in eng.pips.values()))
+        if not (self.dirty or moving or size != self.size_value or any(self._pbo_full)):
+            return
+        self.dirty = False
+        self.size_value = size
+        W, H = size
+        if eng.testpat is not None and not eng.blackout:
+            img = QImage(W, H, QImage.Format_RGB32)
+            p = QPainter(img)
+            paint_testpat(p, W, H, eng.testpat, eng.tp_label, time.monotonic() - eng.tp_t0)
+            p.end()
+            self._put(self._from_qimage(img, W, H))
+            return
+        if eng.blackout:
+            self._put(self._black(W, H))
+            return
+        try:
+            if self.ctx is None:
+                self._init()
+            self.ctx.makeCurrent(self.surf)
+            f = self.ctx.functions()
+            if self._fbo is None or (self._fbo.width(), self._fbo.height()) != (W, H):
+                self._fbo = QOpenGLFramebufferObject(W, H)
+                self._flip = QOpenGLFramebufferObject(W, H)
+                self._pbo_full = [False, False]
+            self._fbo.bind()
+            f.glViewport(0, 0, W, H)
+            f.glClearColor(0, 0, 0, 1)
+            f.glClear(0x4000)
+            self.host._render(f, W, H, self._fbo.handle())
+            # the picture turned top-down on the card (rows come back in screen order: no flip on the processor)
+            self._flip.bind()
+            f.glViewport(0, 0, W, H)
+            bl = self.host.bl
+            bl.bind()
+            bl.setOpacity(1.0)
+            bl.blit(self._fbo.texture(), QOpenGLTextureBlitter.targetTransform(QRectF(0, 0, W, H), QRect(0, 0, W, H)),
+                    QOpenGLTextureBlitter.OriginTopLeft)
+            bl.release()
+            frame = self._read(f, W, H)
+            self._flip.release()
+            self.ctx.doneCurrent()
+        except Exception as exc:
+            P.diag_log(f"qt tap {self.card.name.text()}: {exc}")
+            try:
+                self.ctx.doneCurrent()
+            except Exception:
+                pass
+            return
+        if frame is not None:
+            self._put(frame)
+
+    def _read(self, f, W, H):
+        GL = self._gl
+        n = W * H * 4
+        if GL is not None:
+            try:
+                if self._pbo is None or self._pbo_size != n:
+                    if self._pbo is not None:
+                        GL.glDeleteBuffers(2, self._pbo)
+                    self._pbo = GL.glGenBuffers(2)
+                    for b in self._pbo:
+                        GL.glBindBuffer(GL.GL_PIXEL_PACK_BUFFER, b)
+                        GL.glBufferData(GL.GL_PIXEL_PACK_BUFFER, n, None, GL.GL_STREAM_READ)
+                    self._pbo_size, self._pbo_full = n, [False, False]
+                i = self._pbo_i
+                GL.glBindBuffer(GL.GL_PIXEL_PACK_BUFFER, self._pbo[i])
+                GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 4)
+                GL.glReadPixels(0, 0, W, H, GL.GL_BGRA, GL.GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
+                self._pbo_full[i] = True
+                j = 1 - i
+                self._pbo_i = j
+                frame = None
+                if self._pbo_full[j]:                 # the picture read at the previous tick: ready by now
+                    GL.glBindBuffer(GL.GL_PIXEL_PACK_BUFFER, self._pbo[j])
+                    ptr = GL.glMapBufferRange(GL.GL_PIXEL_PACK_BUFFER, 0, n, GL.GL_MAP_READ_BIT)
+                    if ptr:
+                        frame = np.frombuffer((ctypes.c_ubyte * n).from_address(int(ptr)), dtype=np.uint8).reshape(H, W, 4).copy()
+                    GL.glUnmapBuffer(GL.GL_PIXEL_PACK_BUFFER)
+                    self._pbo_full[j] = False
+                GL.glBindBuffer(GL.GL_PIXEL_PACK_BUFFER, 0)
+                return frame
+            except Exception as exc:
+                P.diag_log(f"qt tap: pixel buffers failed ({exc}): synchronous read back")
+                self._gl = None
+                try:
+                    GL.glBindBuffer(GL.GL_PIXEL_PACK_BUFFER, 0)
+                except Exception:
+                    pass
+        img = self._flip.toImage(False)               # (already top-down)
+        return self._from_qimage(img, W, H)
+
+    @staticmethod
+    def _from_qimage(img, W, H):
+        img = img.convertToFormat(QImage.Format_RGB32)
+        ptr = img.constBits()
+        a = np.frombuffer(ptr, dtype=np.uint8, count=img.sizeInBytes()).reshape(H, img.bytesPerLine())[:, :W * 4]
+        f = a.reshape(H, W, 4).copy()
+        f[:, :, 3] = 255
+        return f
+
+    def _black(self, W, H):
+        b = np.zeros((H, W, 4), dtype=np.uint8)
+        b[:, :, 3] = 255
+        return b
+
+    def _put(self, frame):
+        self._slot = (frame, True)
+        self.seq += 1
 
 
 TP_SOLID = {"white": "#ffffff", "red": "#ff0000", "green": "#00ff00", "blue": "#0000ff", "black": "#000000", "grey": "#808080"}
@@ -2715,8 +2946,757 @@ class ScreenWindow(QWidget):
         self.deleteLater()
 
 
+class TapNdiSender(P.NdiSender):
+    """The NDI output of a Qt output: the classic interface's sender (NDI SDK, pacing, black when nothing plays) fed with the Output
+    Tap's pictures - the output's whole picture, PiPs, countdown, transitions and transform included."""
+
+    def __init__(self, name, tap):
+        self.tap = tap
+        super().__init__(name, lambda: None, lambda t=tap: t.size_value, lambda t=tap: t.fps_value)
+
+    def _grab(self):
+        s = self.tap._slot
+        return s if s is not None else self._grab_black()
+
+
+class TapRecSender(P.RecSender):
+    """«Record» of a Qt output: the classic interface's recorder (one encoder, the output's sound) fed with the Output Tap."""
+
+    def __init__(self, name, tap, ff, st, size, fps):
+        self.tap = tap
+        super().__init__(name, lambda: None, lambda t=tap: t.size_value, lambda t=tap: t.fps_value, ff, st, size, fps)
+
+    def _grab(self):
+        s = self.tap._slot
+        return s if s is not None else self._grab_black()
+
+
+class OutputIO:
+    """What an output sends out (mixed into OutputCard): NDI output, recording and virtual camera, as in the classic interface."""
+
+    # ---- the output's format: Resolution / fps («Original» follows the picture)
+    def out_canvas(self):
+        return P.parse_canvas(self.combos["res_label"].currentText())
+
+    def out_size(self):
+        c = self.out_canvas()
+        if not c:
+            tex = self.eng.texture()
+            if tex is not None and tex[1] >= 16 and tex[2] >= 16:
+                c = (int(tex[1]), int(tex[2]))
+            else:
+                c = self._screen_size() or (1920, 1080)
+        div = {"1/2": 2, "1/4": 4}.get(getattr(self, "ndi_quality", "1"), 1)
+        w, h = c[0] // div, c[1] // div
+        return max(16, w // 2 * 2), max(16, h // 2 * 2)
+
+    def _screen_size(self):
+        scs = QGuiApplication.screens()
+        if self.screen_idx is not None and 0 <= self.screen_idx < len(scs):
+            g, r = scs[self.screen_idx].geometry(), scs[self.screen_idx].devicePixelRatio()
+            return int(g.width() * r), int(g.height() * r)
+        return None
+
+    def out_fps_set(self):
+        return P.parse_fps(self.combos["fps_label"].currentText())
+
+    def out_fps(self):
+        f = self.out_fps_set()
+        if not f:
+            try:
+                v = float(self.eng.m.container_fps or self.eng.m.estimated_vf_fps or 0)
+            except Exception:
+                v = 0.0
+            f = v if 10.0 <= v <= 120.0 else 30.0
+        return max(1.0, min(120.0, float(f)))
+
+    def _fmt_changed(self, *_a):
+        self.win.mark_dirty()
+        if self.tap.timer.isActive():
+            self.tap._retime()
+            self.tap.dirty = True
+
+    # ---- NDI output
+    def ndi_cfg_get(self):
+        if not isinstance(getattr(self, "ndi_cfg", None), dict):
+            self.ndi_cfg = P.ndi_cfg_clean(None)
+        return self.ndi_cfg
+
+    def _ndi_missing(self, key):
+        extra = list(getattr(P, "NDI_IMPORT_ERRORS", []) or [])
+        return self.win.T(key) + ("\n\n" + "\n".join(extra[-3:]) if extra else "")
+
+    def ndi_start(self, silent=False):
+        if self.ndi_sender is not None:
+            return True
+        if np is None or not (P.NDI.available and P.NDI.init()):
+            if not silent:
+                QMessageBox.critical(self.win, P._ico_split(self.win.T("btn_ndi_out"))[1], self._ndi_missing("ndi_out_missing"))
+            self._sync_checks()
+            return False
+        self.tap.use("ndi", True)
+        s = TapNdiSender(self.name.text(), self.tap)
+        nc = self.ndi_cfg_get()
+        s.src_name, s.groups, s.lowlat = nc["name"], nc["groups"], bool(nc.get("lowlat"))
+        s.force_bgr = True                            # (the tap's pictures are BGRA)
+        s.start()
+        self.ndi_sender = s
+        self._sync_checks()
+        if not silent:
+            self.win.status(self.win.T("st_ndi_out_on").format(name=self.name.text()))
+        self.win.mark_dirty()
+        return True
+
+    def ndi_stop(self, silent=True):
+        s, self.ndi_sender = self.ndi_sender, None
+        if s is not None:
+            s.stop()
+            self.tap.use("ndi", False)
+            if not silent:
+                self.win.status(self.win.T("st_ndi_out_off").format(name=self.name.text()))
+        self._sync_checks()
+        self.win.mark_dirty()
+
+    def ndi_toggle(self, on=None):
+        on = (self.ndi_sender is None) if on is None else on
+        self.ndi_start() if on else self.ndi_stop(silent=False)
+
+    def ndi_dialog(self):
+        NdiDialog.open_for(self)
+
+    # ---- recording
+    def rec_needs_format(self):
+        return not self.out_canvas() and not self.out_fps_set()
+
+    def rec_format(self):
+        c = self.out_canvas() or self._screen_size() or (1920, 1080)
+        fps = self.out_fps_set()
+        if not fps:
+            try:
+                v = float(self.eng.m.container_fps or self.eng.m.estimated_vf_fps or 0)
+            except Exception:
+                v = 0.0
+            fps = v if 10.0 <= v <= 120.0 else (30.0 if self.eng.pip_items() else 25.0)
+        return int(c[0]) // 2 * 2, int(c[1]) // 2 * 2, float(fps)
+
+    def rec_toggle(self):
+        if self.rec is not None:
+            self.rec_stop()
+        elif self.rec_needs_format():
+            QMessageBox.critical(self.win, P._ico_split(self.win.T("btn_rec"))[1], self.win.T("rec_need_format"))
+            self._sync_checks()
+        else:
+            RecDialog.open_for(self)
+
+    def rec_audio_spec(self):
+        """What the recording's sound follows: the output's item / position / pause, its volume (with fades) and mute."""
+        it = self.eng.cur
+        ff = find_ffmpeg()
+        if not it or not ff or it.get("is_countdown"):
+            return None
+        path = it.get("path") or ""
+        src, live, udp = None, False, False
+        if is_live_item(it):
+            ls = self.win.feeds.ls.get(it.get("id"))
+            ports = getattr(ls, "udp_ports", ())
+            if ls is None or getattr(ls, "mf", False) or len(ports) <= P.REC_PORT_A:
+                return None
+            src, live, udp = f"udp://127.0.0.1:{ports[P.REC_PORT_A]}?{P.udp_q(it)}", True, True
+            path = f"{path}#g{getattr(ls, 'gen', 0)}"
+        else:
+            ext = os.path.splitext(path)[1].lower()
+            if ext not in (P.VIDEO_EXT | P.AUDIO_EXT) or not os.path.isfile(path):
+                return None
+        try:
+            vol = float(self.eng.m.volume or 0.0)
+            muted = bool(self.eng.m.mute)
+            paused = bool(self.eng.m.pause)
+        except Exception:
+            vol, muted, paused = 100.0, False, False
+        spec = dict(path=path, src=src, ua=None, pos=float(self.eng._pos[0] or 0.0), paused=paused and not live, live=live, image=False,
+                    udp=udp, ffmpeg=ff, t=time.time())
+        if self.rec is not None and self.rec.st.get("amode") == "pre":
+            return dict(spec, gain=1.0, fx="")
+        return dict(spec, gain=0.0 if muted else max(0.0, vol / 100.0) ** 3, fx="")
+
+    def rec_start(self, st):
+        if self.rec is not None:
+            return None
+        ff = find_ffmpeg()
+        if not ff or np is None:
+            return self.win.T("rec_no_ffmpeg")
+        if self.rec_needs_format():
+            return self.win.T("rec_need_format")
+        W, H, fps = self.rec_format()
+        try:
+            self.tap.use("rec", True)
+            r = TapRecSender(self.name.text(), self.tap, ff, st, (W, H), fps)
+            self.rec = r
+            r.audio.update(self.rec_audio_spec())
+            r.start()
+        except Exception as exc:
+            self.rec = None
+            self.tap.use("rec", False)
+            return str(exc)
+        P.diag_log(f"record {self.name.text()} (qt): start {W}x{H} {fps:g} fps {st}")
+        self._sync_checks()
+        self.win.rec_tick_start()
+        return None
+
+    def rec_stop(self, ask=True):
+        r, self.rec = self.rec, None
+        self._sync_checks()
+        if r is None:
+            return
+        b = self.row_btns["rec"]
+        b.setText(self.win.T("rec_saving"))
+        b.setEnabled(False)
+        res = {}
+        th = threading.Thread(target=lambda: res.__setitem__("path", r.finish()), daemon=True)
+        th.start()
+        tm = QTimer(self)
+
+        def wait():
+            if th.is_alive():
+                return
+            tm.stop()
+            self.tap.use("rec", False)
+            b.setEnabled(True)
+            self._rec_label()
+            path = res.get("path")
+            if path:
+                self.win.status(self.win.T("rec_saved").format(name=os.path.basename(path)))
+                if ask and QMessageBox.question(self.win, P._ico_split(self.win.T("btn_rec"))[1],
+                                                self.win.T("rec_saved_open").format(path=path)) == QMessageBox.StandardButton.Yes:
+                    open_in_folder(path)
+            elif ask:
+                QMessageBox.critical(self.win, P._ico_split(self.win.T("btn_rec"))[1], self.win.T("rec_failed").format(err=r.err or "?"))
+            else:
+                self.win.status(self.win.T("rec_failed").format(err=r.err or "?"))
+        tm.timeout.connect(wait)
+        tm.start(300)
+
+    def _rec_label(self):
+        b = self.row_btns["rec"]
+        th = P.THEMES[self.win.theme]
+        r = self.rec
+        if r is None:
+            self.win._decorate(b, self.win.T("btn_rec"), "smalltext")
+            b.setStyleSheet("")
+            return
+        e = int(r.elapsed())
+        blink = int(time.monotonic() * 2) % 2 == 0
+        b.setIcon(QIcon())
+        b.setText(f"{'⏺' if blink else '○'} REC {e // 3600:d}:{e // 60 % 60:02d}:{e % 60:02d}")
+        b.setStyleSheet(f"color:{th['RED']}; font-weight:bold;")
+
+    # ---- virtual camera
+    def vcam_name_get(self):
+        nm = getattr(self, "vcam_name", None)
+        nm = nm.strip() if isinstance(nm, str) and nm.strip() else (P.VCAM_NAME_WIN if int(self.num) == 1 else f"{P.VCAM_NAME_WIN} {self.num}")
+        try:
+            P.OWN_VCAM_NAMES.add(nm)
+        except Exception:
+            pass
+        return nm
+
+    def vcam_rename(self):
+        T = self.win.T
+        new, ok = QInputDialog.getText(self.win, T("vcam_rename_title"), T("vcam_rename_q"), text=self.vcam_name_get())
+        if not ok:
+            return
+        new = re.sub(r'["|\r\n]', " ", new).strip()[:60]
+        if not new or new == self.vcam_name_get():
+            return
+        if any(o is not self and o.vcam_name_get() == new for o in self.win.outs):
+            self.win.status(T("vcam_name_taken").format(name=new))
+            return
+        self.vcam_name = new
+        self.win._decorate(self.row_btns["vcam"], "◙ " + new, "smalltext")
+        self.win.mark_dirty()
+        if self.vcam is not None:
+            self.vcam_stop()
+            QTimer.singleShot(800, self.vcam_start)
+
+    def vcam_toggle(self, on=None):
+        on = (self.vcam is None) if on is None else on
+        if P.IS_MAC and P._mac_major() >= 14:
+            self._vcam_mac_ndi(on)
+            return
+        self.vcam_stop()
+        if on:
+            self.vcam_start()
+        self._sync_checks()
+
+    def _vcam_mac_ndi(self, on):
+        """macOS 14+: no old-style camera plug-ins - the camera is this output's NDI output + NDI's own «NDI Virtual Input»."""
+        T = self.win.T
+        if not on:
+            if getattr(self, "_vcam_ndi", False):
+                self._vcam_ndi = False
+                self.ndi_stop(silent=False)
+            self._sync_checks()
+            return
+        if not P.NDI.available:
+            QMessageBox.information(self.win, T("btn_vcam"), T("vcam_mac14_no_ndi"))
+            self._sync_checks()
+            return
+        if self.ndi_sender is None:
+            self._vcam_ndi = True
+            self.ndi_start()
+        import socket
+        host = socket.gethostname().split(".")[0].upper()
+        src = f"{host} ({self.ndi_cfg_get()['name'] or self.name.text()})"
+        apps = [p_ for p_ in ("/Applications/NDI Virtual Input.app", "/Applications/NDI Tools/NDI Virtual Input.app",
+                              os.path.expanduser("~/Applications/NDI Virtual Input.app")) if os.path.isdir(p_)]
+        if apps:
+            import subprocess
+            try:
+                subprocess.Popen(["open", apps[0]])
+            except Exception:
+                pass
+            QMessageBox.information(self.win, T("btn_vcam"), T("vcam_mac14_ok").format(src=src))
+        elif QMessageBox.question(self.win, T("btn_vcam"), T("vcam_mac14_get").format(src=src)) == QMessageBox.StandardButton.Yes:
+            __import__("webbrowser").open("https://ndi.video/tools/")
+        self._sync_checks()
+
+    def vcam_start(self, silent=False):
+        T, win = self.win.T, self.win
+        if not P.IS_MAC:
+            if np is None:
+                win.status(T("vcam_need").format(lib="numpy"))
+                return False
+            import importlib.util
+            if importlib.util.find_spec("pyvirtualcam") is None:
+                win.status(T("vcam_need").format(lib="pyvirtualcam"))
+                return False
+        if P.IS_WIN and not P._mmpvcam_built() and not getattr(win, "_vcam_build_tried", False) and not silent:
+            win._vcam_build_tried = True              # the app's own camera, one per output: compiled once (no administrator)
+            if QMessageBox.question(win, T("vcam_inst_title"), T("vcam_build_ask")) == QMessageBox.StandardButton.Yes:
+                self._vcam_bg(lambda prog: P._mmpvcam_build(prog) or (P._mmpvcam_remove_global() and None))
+                return False
+        if (P.IS_MAC or (P.IS_WIN and not getattr(win, "_vcam_asked", False))) and not P._vcam_driver_present() \
+                and not P._mmpvcam_built():
+            if silent or getattr(win, "_vcam_installing", False):
+                return False
+            if P.IS_WIN:
+                win._vcam_asked = True
+            if QMessageBox.question(win, T("vcam_inst_title"), T("vcam_inst_ask_win" if P.IS_WIN else "vcam_inst_ask")) \
+                    != QMessageBox.StandardButton.Yes:
+                if P.IS_MAC:
+                    return False
+                return self.vcam_start(silent)
+            self._vcam_bg(P._install_vcam)
+            return False
+        if P.IS_MAC:
+            other = next((o for o in win.outs if o is not self and o.vcam is not None), None)
+            if other is not None:
+                win.status(T("vcam_one_mac").format(o=other.name.text()))
+                return False
+        self.tap.use("vcam", True)
+        v = P.VirtualCamSender(self.name.text(), lambda: None, lambda: self.tap.fps_value, self.vcam_name_get(),
+                               comp_fn=lambda: None, size_fn=lambda: self.tap.size_value)
+        if P.IS_WIN:
+            v.clsid = P.mmpvcam_clsid(self.num)
+        v.src_fn = lambda: self.tap
+        v.start()
+        self.vcam = v
+        self._sync_checks()
+        QTimer.singleShot(1200, self._vcam_poll)
+        self.win.mark_dirty()
+        return True
+
+    def _vcam_bg(self, job):
+        """Installs / builds the camera in the background, then starts it."""
+        T, win = self.win.T, self.win
+        win._vcam_installing = True
+        win.status(T("st_vcam_installing"))
+        res = {}
+
+        def work():
+            try:
+                res["err"] = job(lambda text: res.__setitem__("msg", text))
+            except Exception as exc:
+                res["err"] = str(exc)[:200]
+            res["done"] = True
+        threading.Thread(target=work, daemon=True, name="vcam-install").start()
+        tm = QTimer(self)
+
+        def poll():
+            if res.get("msg"):
+                win.status(res.pop("msg"))
+            if not res.get("done"):
+                return
+            tm.stop()
+            win._vcam_installing = False
+            err = res.get("err")
+            if err:
+                P.diag_log(f"virtual camera install: {err}")
+                win.status(T("vcam_inst_fail").format(err=err))
+                if err != "cancelled":
+                    QMessageBox.critical(win, T("vcam_inst_title"), T("vcam_inst_fail").format(err=err))
+                self._sync_checks()
+                return
+            win.status(T("vcam_inst_ok"))
+            self.vcam_start(silent=True)
+        tm.timeout.connect(poll)
+        tm.start(300)
+
+    def vcam_stop(self):
+        v, self.vcam = self.vcam, None
+        if v is not None:
+            v.stop()
+            self.tap.use("vcam", False)
+            self.win.mark_dirty()
+
+    def _vcam_poll(self):
+        v = self.vcam
+        if v is None:
+            return
+        T = self.win.T
+        if v.state == "error":
+            self.vcam = None
+            self.tap.use("vcam", False)
+            self._sync_checks()
+            P.diag_log(f"virtual camera {self.name.text()}: {v.error}")
+            self.win.status(T("vcam_err").format(name=self.name.text(), err=v.error))
+            return
+        if v.state == "waiting" and not getattr(v, "_told_wait", False):
+            v._told_wait = True
+            self.win.status(T("vcam_wait").format(name=self.name.text()))
+        if v.state == "live" and not getattr(v, "_told", False):
+            v._told = True
+            self.win.status(T("vcam_on").format(name=self.name.text(), dev=v.device or "?"))
+        QTimer.singleShot(1000, self._vcam_poll)
+
+    # ---- the checkboxes follow the real state
+    def _sync_checks(self):
+        for k, on in ((0, self.ndi_sender is not None), (1, self.vcam is not None or getattr(self, "_vcam_ndi", False)),
+                      (6, self.rec is not None)):
+            c = self.chks[k]
+            if c.isChecked() != on:
+                c.blockSignals(True)
+                c.setChecked(on)
+                c.blockSignals(False)
+
+    def close_io(self):
+        """The output goes away: everything it sends stops (a recording is saved)."""
+        self.ndi_stop()
+        self.vcam_stop()
+        if self.rec is not None:
+            self.rec_stop(ask=False)
+
+
+def open_in_folder(path):
+    import subprocess
+    try:
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(path) or "."])
+    except Exception:
+        pass
+
+
+class NdiDialog(QDialog):
+    """«NDI Output…» (the classic window): on / off, source name (and how it is seen on the network), groups, format, colour, low
+    latency, quality, what is being sent now; Apply / OK / Cancel."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, card):
+        d = cls._open.get(id(card))
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls._open[id(card)] = cls(card)
+        d.show()
+
+    def __init__(self, card):
+        super().__init__(card.win)
+        from PySide6.QtWidgets import QRadioButton, QButtonGroup
+        import socket
+        self.card, win = card, card.win
+        T = win.T
+        self.host = socket.gethostname().split(".")[0].upper()
+        cfg = dict(card.ndi_cfg_get())
+        self.setWindowTitle(T("ndi_dlg_title").format(name=card.name.text()))
+        g = QGridLayout(self)
+        g.setContentsMargins(14, 14, 14, 14)
+        g.setVerticalSpacing(4)
+        self.on = QCheckBox(T("ndi_dlg_on"))
+        self.on.setChecked(card.ndi_sender is not None)
+        g.addWidget(self.on, 0, 0, 1, 2)
+        g.addWidget(QLabel(T("ndi_dlg_name")), 1, 0)
+        self.name = QLineEdit(cfg["name"])
+        self.name.setMinimumWidth(260)
+        g.addWidget(self.name, 1, 1)
+        self.seen = QLabel()
+        self.seen.setProperty("kind", "hint")
+        g.addWidget(self.seen, 2, 1)
+        self.name.textChanged.connect(self._seen)
+        self._seen()
+        g.addWidget(QLabel(T("ndi_dlg_groups")), 3, 0)
+        self.groups = QLineEdit(cfg["groups"])
+        g.addWidget(self.groups, 3, 1)
+        hl = QLabel(T("ndi_dlg_groups_hint"))
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl, 4, 1)
+
+        def radios(row, label, pairs, cur):
+            g.addWidget(QLabel(T(label)), row, 0, Qt.AlignTop)
+            box = QVBoxLayout()
+            grp = QButtonGroup(self)
+            for val, key in pairs:
+                rb = QRadioButton(T(key))
+                rb.setProperty("val", val)
+                rb.setChecked(val == cur)
+                grp.addButton(rb)
+                box.addWidget(rb)
+            g.addLayout(box, row, 1)
+            return grp, box
+        self.fmt, fbox = radios(5, "ndi_dlg_fmt", (("hb", "ndi_fmt_hb"), ("hx3", "ndi_fmt_hx3")),
+                                cfg["fmt"] if (cfg["fmt"] != "hx3" or P.ndi_hx3_ok()) else "hb")
+        if not P.ndi_hx3_ok():
+            self.fmt.buttons()[1].setEnabled(False)
+        hl = QLabel(T("ndi_hx3_note"))
+        hl.setWordWrap(True)
+        hl.setFixedWidth(330)
+        hl.setMinimumHeight(hl.heightForWidth(330) + 6)
+        hl.setProperty("kind", "hint")
+        fbox.addWidget(hl)
+        self.col, _b = radios(6, "ndi_dlg_color", (("auto", "ndi_col_auto"), ("bgra", "ndi_col_bgra")), cfg["color"])
+        self.ll = QCheckBox(T("ndi_low_lat"))
+        self.ll.setChecked(bool(cfg.get("lowlat")))
+        g.addWidget(self.ll, 7, 1)
+        hl = QLabel(T("ndi_low_lat_out_hint"))
+        hl.setWordWrap(True)
+        hl.setFixedWidth(330)
+        hl.setMinimumHeight(hl.heightForWidth(330) + 6)
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl, 8, 1)
+        g.addWidget(QLabel(T("ndi_quality")), 9, 0)
+        self.q = QComboBox()
+        self.q.addItems(["1", "1/2", "1/4"])
+        self.q.setCurrentText(getattr(card, "ndi_quality", "1"))
+        self.q.setFixedWidth(90)
+        g.addWidget(self.q, 9, 1)
+        hl = QLabel(T("ndi_quality_hint"))
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl, 10, 1)
+        self.stat = QLabel()
+        self.stat.setWordWrap(True)
+        self.stat.setFixedWidth(420)
+        self.stat.setMinimumHeight(44)
+        self.stat.setProperty("kind", "hint")
+        g.addWidget(self.stat, 11, 0, 1, 2)
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        for key, fn in (("btn_apply", lambda: self.apply_(False)), (None, self.apply_), ("yt_btn_cancel", self.close)):
+            b = QPushButton(T(key) if key else "OK")
+            b.clicked.connect(fn)
+            bar.addWidget(b)
+        g.addLayout(bar, 12, 0, 1, 2)
+        g.setSizeConstraint(QLayout.SetFixedSize)
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self._tick)
+        self.tm.start(1000)
+        self._tick()
+
+    def _seen(self):
+        self.seen.setText(self.card.win.T("ndi_dlg_seen_as").format(full=f"{self.host} ({self.name.text().strip() or self.card.name.text()})"))
+
+    def _tick(self):
+        T, s = self.card.win.T, self.card.ndi_sender
+        if s is None:
+            self.stat.setText(T("ndi_dlg_off"))
+            return
+        sz = s.size_value or (0, 0)
+        self.stat.setText(T("ndi_dlg_now").format(name=f"{self.host} ({getattr(s, 'src_name', '') or self.card.name.text()})", w=sz[0],
+                                                  h=sz[1], fps=f"{s.fps_value:g}", mode="Qt (GPU)",
+                                                  what=T("ndi_dlg_img") if s.sending else T("ndi_dlg_black"),
+                                                  lib=("libndi (ctypes)" if isinstance(P.ndi, P.NdiCtypes) else "ndi-python")))
+
+    def apply_(self, close=True):
+        card = self.card
+        pick = lambda grp, d: next((b.property("val") for b in grp.buttons() if b.isChecked()), d)
+        new = P.ndi_cfg_clean({"name": self.name.text(), "groups": self.groups.text(), "fmt": pick(self.fmt, "hb"),
+                               "color": pick(self.col, "auto"), "lowlat": self.ll.isChecked()})
+        changed = new != card.ndi_cfg_get()
+        card.ndi_cfg = new
+        if self.q.currentText() != getattr(card, "ndi_quality", "1"):
+            card.ndi_quality = self.q.currentText()
+            card.tap.dirty = True
+        if self.on.isChecked() and card.ndi_sender is None:
+            card.ndi_start()
+        elif not self.on.isChecked() and card.ndi_sender is not None:
+            card.ndi_stop(silent=False)
+        elif changed and card.ndi_sender is not None:
+            card.ndi_stop()
+            card.ndi_start(silent=True)
+        card.win.mark_dirty()
+        if close:
+            self.close()
+
+    def closeEvent(self, e):
+        NdiDialog._open.pop(id(self.card), None)
+        super().closeEvent(e)
+
+
+class RecDialog(QDialog):
+    """«Record» (the classic window): the output's size / fps, format, bitrates, folder, encoder, preset, sound, the REC checkbox."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, card):
+        d = cls._open.get(id(card))
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls._open[id(card)] = cls(card)
+        d.show()
+
+    def __init__(self, card):
+        super().__init__(card.win)
+        self.card, win = card, card.win
+        T = win.T
+        if not find_ffmpeg() or np is None:
+            QMessageBox.critical(win, P._ico_split(T("btn_rec"))[1], T("rec_no_ffmpeg"))
+            QTimer.singleShot(0, self.close)
+        st = P.rec_settings_clean(load_cfg().get("rec"))
+        self.setWindowTitle(f"{card.name.text()} — {T('rec_title')}")
+        g = QGridLayout(self)
+        g.setContentsMargins(14, 14, 14, 14)
+        self.fmt_keys = list(P.REC_FORMATS)
+        W, H, fps = card.rec_format()
+        g.addWidget(QLabel(T("rec_from_out")), 0, 0)
+        lb = QLabel(f"{W} × {H} · {fps:g} fps")
+        lb.setStyleSheet("font-weight:bold;")
+        g.addWidget(lb, 0, 1, 1, 2)
+
+        def combo(row, key, items, cur):
+            g.addWidget(QLabel(T(key)), row, 0)
+            cb = QComboBox()
+            cb.addItems(items)
+            cb.setCurrentIndex(cur)
+            cb.setMinimumWidth(260)
+            g.addWidget(cb, row, 1, 1, 2)
+            return cb
+        self.cbf = combo(1, "rec_fmt", [P.REC_FORMATS[k][0] for k in self.fmt_keys], self.fmt_keys.index(st["fmt"]))
+        self.cbv = combo(2, "rec_vbr", [f"{x} Mbps" for x in P.REC_VBR], P.REC_VBR.index(st["vbr"]))
+        self.cba = combo(3, "rec_abr", [f"{x} kbps" for x in P.REC_ABR], P.REC_ABR.index(st["abr"]))
+        g.addWidget(QLabel(T("rec_dir")), 4, 0)
+        self.dir = QLineEdit(st["dir"])
+        g.addWidget(self.dir, 4, 1)
+        b = QPushButton("…")
+        b.setFixedWidth(32)
+        b.clicked.connect(self._browse)
+        g.addWidget(b, 4, 2)
+        enc_now = ", ".join((P.HW.get("enc") or {}).values())
+
+        def enc_label(k):
+            if k == "auto":
+                return T("rec_enc_auto").format(enc=enc_now or T("rec_enc_cpu_short"))
+            if k == "cpu":
+                return T("rec_enc_cpu")
+            return P.REC_ENC_LABEL[k] + ("  ✓" if P.hw_enc_name(k, "h264") in (P.HW.get("enc") or {}).values() else "")
+        self.cbe = combo(5, "rec_enc", [enc_label(k) for k in P.REC_ENCS], P.REC_ENCS.index(st["enc"]))
+        self.cbp = combo(6, "rec_preset", [T("rec_pr_" + k) for k in P.REC_PRESETS], P.REC_PRESETS.index(st["preset"]))
+        self.cbm = combo(7, "rec_amode", [T("rec_post"), T("rec_pre")], 0 if st["amode"] == "post" else 1)
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        self.hint.setFixedWidth(390)
+        self.hint.setMinimumHeight(self.hint.heightForWidth(390) + 6)
+        self.hint.setProperty("kind", "hint")
+        g.addWidget(self.hint, 8, 0, 1, 3)
+        self.cbf.currentIndexChanged.connect(self._fmt_changed)
+        self._fmt_changed()
+        bar = QHBoxLayout()
+        self.chk = QCheckBox(T("rec_chk"))
+        self.chk.setChecked(card.rec is not None)
+        self.chk.toggled.connect(self._toggle)
+        bar.addWidget(self.chk)
+        self.st = QLabel()
+        self.st.setProperty("kind", "hint")
+        bar.addWidget(self.st)
+        bar.addStretch(1)
+        bar.addWidget(win.kbtn("btn_close", self.close))
+        g.addLayout(bar, 9, 0, 1, 3)
+        g.setSizeConstraint(QLayout.SetFixedSize)
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self._refresh)
+        self.tm.start(500)
+
+    def _browse(self):
+        d = QFileDialog.getExistingDirectory(self, "", self.dir.text() if os.path.isdir(self.dir.text()) else os.path.expanduser("~"))
+        if d:
+            self.dir.setText(d)
+
+    def _fmt_changed(self, *_a):
+        _l, _c, vc, ac = P.REC_FORMATS[self.fmt_keys[self.cbf.currentIndex()]]
+        v = vc in ("h264", "h265")
+        for cb in (self.cbv, self.cbe, self.cbp):
+            cb.setEnabled(v)
+        self.cba.setEnabled(ac in ("aac", "mp3"))
+        T = self.card.win.T
+        self.hint.setText(T("rec_hint") + ("\n" + T("rec_hint_pcm") if ac == "pcm" else ""))
+        self.hint.setMinimumHeight(self.hint.heightForWidth(390) + 6)
+
+    def _start(self):
+        T = self.card.win.T
+        new = P.rec_settings_clean({"fmt": self.fmt_keys[self.cbf.currentIndex()], "vbr": P.REC_VBR[self.cbv.currentIndex()],
+                                    "abr": P.REC_ABR[self.cba.currentIndex()], "dir": self.dir.text().strip(),
+                                    "amode": "post" if self.cbm.currentIndex() <= 0 else "pre",
+                                    "enc": P.REC_ENCS[max(0, self.cbe.currentIndex())],
+                                    "preset": P.REC_PRESETS[max(0, self.cbp.currentIndex())]})
+        vc_ = P.REC_FORMATS[new["fmt"]][2]
+        if vc_ in ("h264", "h265") and new["enc"] not in ("auto", "cpu"):
+            name = P.hw_enc_name(new["enc"], vc_)
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                ok, err = P.hw_enc_check(find_ffmpeg(), name)
+            finally:
+                QApplication.restoreOverrideCursor()
+            if not ok:
+                why = " | ".join(x for x in err.strip().splitlines() if x.strip())[-400:]
+                QMessageBox.critical(self, P._ico_split(T("btn_rec"))[1],
+                                     T("rec_enc_fail").format(enc=f"{P.REC_ENC_LABEL[new['enc']]} ({name})", err=why or "?"))
+                return False
+        save_cfg({"rec": new})
+        err = self.card.rec_start(new)
+        if err:
+            QMessageBox.critical(self, P._ico_split(T("btn_rec"))[1], err)
+            return False
+        return True
+
+    def _toggle(self, on):
+        if on:
+            if not self.card.row_btns["rec"].isEnabled() or not self._start():
+                self.chk.blockSignals(True)
+                self.chk.setChecked(False)
+                self.chk.blockSignals(False)
+        elif self.card.rec is not None:
+            self.card.rec_stop()
+
+    def _refresh(self):
+        r = self.card.rec
+        if self.chk.isChecked() != (r is not None):
+            self.chk.blockSignals(True)
+            self.chk.setChecked(r is not None)
+            self.chk.blockSignals(False)
+        self.st.setText("" if r is None else self.card.win.T("rec_running").format(t=P.fmt_duration(int(r.elapsed()))))
+
+    def closeEvent(self, e):
+        RecDialog._open.pop(id(self.card), None)
+        super().closeEvent(e)
+
+
 # ---------------------------------------------------------------------------------------------------------------- outputs
-class OutputCard(QFrame):
+class OutputCard(QFrame, OutputIO):
     """An output's card, laid out like the classic interface's: title row (collapse, colour, name, screen, Turn On, ✕), tools,
     volume, [format | Audio Out + monitor + transition + item name | NDI / camera / … ], progress bar, times, transport."""
 
@@ -2835,7 +3815,10 @@ class OutputCard(QFrame):
             cb.setEditable(ed)
             cb.addItems([str(v) for v in vals])
             cb.setFixedWidth(108 if key != "depth_label" else 134)
-            cb.activated.connect(lambda _i: self.win.todo())
+            if key == "depth_label":
+                cb.activated.connect(lambda i, c=cb: (c.setCurrentIndex(0), self.win.todo()) if i else None)   # (ST 2110: later)
+            elif ed:
+                cb.currentTextChanged.connect(self._fmt_changed)
             fl.addWidget(cb)
             fl.addSpacing(3)
             self.combos[key] = cb
@@ -2896,6 +3879,10 @@ class OutputCard(QFrame):
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(4)
         self.chks = []
+        self.row_btns = {}
+        self.ndi_sender = self.rec = self.vcam = None
+        self.ndi_cfg, self.ndi_quality, self.vcam_name = P.ndi_cfg_clean(None), "1", None
+        self.tap = OutputTap(self)
         vname = "MMP - Virtual Camera" + ("" if num == 1 else f" {num}")
         for kind, text, edit in (("chk", T("btn_ndi_opts"), False), ("chk", "◙ " + vname, True),
                                  ("chk", "🎤 " + f"MMP - Output {num} Audio", True), ("chk", T("btn_tc"), True),
@@ -2914,10 +3901,14 @@ class OutputCard(QFrame):
             b.setProperty("kind", "smalltext")
             if ic:
                 b.setIcon(mat_icon(ic, P.ICON_COLOR.get(ic, th["FG"])))
-            b.clicked.connect(win.todo)
+            rk = ("ndi", "vcam", "vmic", "tc", "stats", "mouse", "rtmp", "rec")[len(self.row_btns)]
+            self.row_btns[rk] = b
+            b.clicked.connect({"ndi": lambda: self.ndi_dialog(), "rec": lambda: self.rec_toggle(),
+                               "vcam": lambda: self.vcam_toggle(), "stats": lambda: self.chks[4].toggle(),
+                               "mouse": lambda: self.chks[5].toggle()}.get(rk, win.todo))
             h.addWidget(b)
             if edit:
-                h.addWidget(win.ibtn("edit", "icon", win.todo))
+                h.addWidget(win.ibtn("edit", "icon", (lambda: self.vcam_rename()) if rk == "vcam" else win.todo))
             h.addStretch(1)
             cl.addLayout(h)
         cl.addStretch(1)
@@ -2980,6 +3971,13 @@ class OutputCard(QFrame):
                 c.toggled.connect(self._stats)
             elif k == 5:
                 c.toggled.connect(self._mouse)
+            elif k == 0:
+                c.toggled.connect(lambda v: self.ndi_toggle(v))
+            elif k == 1:
+                c.toggled.connect(lambda v: self.vcam_toggle(v))
+            elif k == 6:
+                c.toggled.connect(lambda v: (self.rec_toggle() if (v and self.rec is None) or (not v and self.rec is not None) else None,
+                                             self._sync_checks()))
             else:
                 c.toggled.connect(lambda v, c=c: (c.blockSignals(True), c.setChecked(False), c.blockSignals(False), self.win.todo())
                                   if v else None)
@@ -3016,6 +4014,16 @@ class OutputCard(QFrame):
             v = spec.get(key)
             if isinstance(v, str) and v:
                 cb.setEditText(v) if cb.isEditable() else None
+        self.ndi_cfg = P.ndi_cfg_clean(spec.get("ndi_cfg"))
+        if spec.get("ndi_quality") in ("1", "1/2", "1/4"):
+            self.ndi_quality = spec["ndi_quality"]
+        if isinstance(spec.get("vcam_name"), str) and spec["vcam_name"].strip():
+            self.vcam_name = spec["vcam_name"].strip()[:60]
+            self.win._decorate(self.row_btns["vcam"], "◙ " + self.vcam_name, "smalltext")
+        if spec.get("ndi") is True and self.src is None:      # (saved on: on again, as the classic interface)
+            QTimer.singleShot(600, lambda: self.ndi_start(silent=True))
+        if spec.get("vcam") is True and self.src is None:
+            QTimer.singleShot(900, lambda: self.vcam_start(silent=True))
         ar = spec.get("audio") if isinstance(spec.get("audio"), dict) else {}
         if isinstance(ar.get("dev"), str) and ar["dev"]:
             self._set_audio(ar["dev"], ar.get("dev_label") or "")
@@ -3030,7 +4038,11 @@ class OutputCard(QFrame):
                      "volume": self.vol.value(), "transform": dict(self.xf), "pips": self.pip_cfg,
                      "transition": P.XT_TYPES[self.xtype.currentIndex()], "crossfade": self.xms.value(),
                      "audio_delay": self.adelay.value(), "resize_filter": self.scaler, "collapsed": self.collapsed,
-                     "show_mouse": self.chks[5].isChecked()})
+                     "show_mouse": self.chks[5].isChecked(),
+                     "resolution": self.out_canvas() and self.combos["res_label"].currentText().strip() or "",
+                     "fps": self.out_fps_set() and self.combos["fps_label"].currentText().strip() or "",
+                     "ndi": self.ndi_sender is not None and not getattr(self, "_vcam_ndi", False), "vcam": self.vcam is not None,
+                     "ndi_cfg": self.ndi_cfg_get(), "ndi_quality": self.ndi_quality, "vcam_name": getattr(self, "vcam_name", None) or ""})
         ar = dict(spec.get("audio") if isinstance(spec.get("audio"), dict) else P.ar_default())
         ar["dev"], ar["dev_label"] = self.audio_dev, getattr(self, "audio_dev_label", "") or ""
         spec["audio"] = ar
@@ -3279,6 +4291,14 @@ class OutputCard(QFrame):
         self.btns["play"].setIcon(mat_icon(n, P.ICON_COLOR.get(n, th["FG"]), 18))
 
     def close_(self):
+        self.ndi_stop()
+        self.vcam_stop()
+        r, self.rec = self.rec, None
+        if r is not None:                              # (the app / output closes: the recording is saved now)
+            try:
+                r.finish()
+            except Exception:
+                pass
         if self.screen_win is not None:
             self.screen_win.close_()
         try:
@@ -5337,7 +6357,7 @@ class MainWindow(QMainWindow):
         if o is None:
             return None
         return {"onoff": o.on_btn.toggle, "stop": lambda: self.stop_output(o), "mute": o.mute.toggle,
-                "ndi": self.todo, "rec": self.todo, "vcam": self.todo}.get(op)
+                "ndi": lambda: o.ndi_toggle(), "rec": lambda: o.rec_toggle(), "vcam": lambda: o.vcam_toggle()}.get(op)
 
     def _sc_fn(self, act):
         if ":" in act:
@@ -5741,6 +6761,10 @@ class MainWindow(QMainWindow):
         return card
 
     def remove_output(self, card):
+        if card.rec is not None and QMessageBox.question(self, P._ico_split(self.T("btn_rec"))[1],
+                                                         self.T("rec_ask_stop").format(name=card.name.text())) \
+                != QMessageBox.StandardButton.Yes:
+            return
         for o in [o for o in self.outs if o.src is card]:   # (its splits go with it)
             self.remove_output(o)
         card.close_()
@@ -6428,6 +7452,34 @@ class MainWindow(QMainWindow):
             self.load_countdown(self.pv_eng, it, 2)
         if self.ip_eng.cd_item is it:
             self.load_countdown(self.ip_eng, it, 3)
+
+    def rec_tick_start(self):
+        if getattr(self, "_rec_tm", None) is None:
+            self._rec_tm = QTimer(self)
+            self._rec_tm.timeout.connect(self._rec_tick)
+        if not self._rec_tm.isActive():
+            self._rec_tm.start(300)
+
+    def _rec_tick(self):
+        """Every 0.3 s while something records: what each output plays goes to its recorder; the REC buttons count the time."""
+        busy = False
+        for o in list(self.outs):
+            r = o.rec
+            if r is None:
+                continue
+            busy = True
+            try:
+                r.audio.update(o.rec_audio_spec())
+                if r.err and r._stop.is_set():
+                    err = r.err
+                    o.rec_stop(ask=False)
+                    QMessageBox.critical(self, P._ico_split(self.T("btn_rec"))[1], self.T("rec_failed").format(err=err))
+                    continue
+                o._rec_label()
+            except Exception as exc:
+                P.diag_log(f"qt rec tick: {exc}")
+        if not busy:
+            self._rec_tm.stop()
 
     def _cd_audio_player(self):
         if self._cd_audio is None:

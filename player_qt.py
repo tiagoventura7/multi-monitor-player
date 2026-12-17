@@ -3397,6 +3397,1169 @@ def open_in_folder(path):
         pass
 
 
+class CrossGrid(QWidget):
+    """A routing grid like Dante Controller (the classic interface's canvas): column heads, row heads, a dot on every crossing
+    that is on; hover lights the row / column; a click calls on_click(row, col)."""
+
+    def __init__(self, cell=30, head_w=110, head_h=54):
+        super().__init__()
+        self.CELL, self.HW, self.HH = cell, head_w, head_h
+        self.rows, self.cols = [], []                 # [(text, sub, colour or None)]
+        self.dot = lambda r, c: None                  # -> colour of the dot or None
+        self.on_click = lambda r, c: None
+        self.corner = ""
+        self.hover = (-1, -1)
+        self.setMouseTracking(True)
+
+    def set_data(self, rows, cols):
+        self.rows, self.cols = rows, cols
+        self.setFixedSize(self.HW + len(cols) * self.CELL + 2, self.HH + max(1, len(rows)) * self.CELL + 2)
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        C, HW, HH = self.CELL, self.HW, self.HH
+        hr, hc = self.hover
+        f = QFont(P.UI_FONT)
+        f.setPointSize(8)
+        p.setFont(f)
+        p.setPen(QColor("#8a93a0"))
+        p.drawText(QRectF(4, 0, HW - 6, HH - 4), Qt.AlignLeft | Qt.AlignBottom | Qt.TextWordWrap, self.corner)
+        for c, (txt, sub, bg) in enumerate(self.cols):
+            x = HW + c * C
+            p.fillRect(QRectF(x, 0, C - 1, HH - 1), QColor("#26405e" if hc == c else (bg or "#1b2c42")))
+            f.setBold(True)
+            f.setPointSize(9)
+            p.setFont(f)
+            p.setPen(QColor("white"))
+            p.drawText(QRectF(x, 0, C, HH / 2 + 4), Qt.AlignHCenter | Qt.AlignBottom, txt)
+            f.setBold(False)
+            f.setPointSize(7)
+            p.setFont(f)
+            p.setPen(QColor("#f0b429" if sub == "♪" else "#9db4cf"))
+            p.drawText(QRectF(x, HH / 2 + 2, C, HH / 2 - 2), Qt.AlignHCenter | Qt.AlignTop, sub)
+        f.setPointSize(9)
+        p.setFont(f)
+        for r, (txt, _sub, col) in enumerate(self.rows):
+            y = HH + r * C
+            p.fillRect(QRectF(0, y, HW - 1, C - 1), QColor("#26405e" if hr == r else "#1b2c42"))
+            p.setPen(QColor(col or "white"))
+            p.drawText(QRectF(8, y, HW - 10, C), Qt.AlignLeft | Qt.AlignVCenter, txt)
+            for c in range(len(self.cols)):
+                x = HW + c * C
+                hot = hr == r or hc == c
+                p.fillRect(QRectF(x, y, C - 1, C - 1), QColor("#2a2f36" if hot else ("#202328" if (r + c) % 2 else "#1a1d21")))
+                d = self.dot(r, c)
+                if d:
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(QColor(d))
+                    p.drawEllipse(QRectF(x + 7, y + 7, C - 15, C - 15))
+        p.end()
+
+    def _cell(self, e):
+        x, y = e.position().x(), e.position().y()
+        c, r = int((x - self.HW) // self.CELL), int((y - self.HH) // self.CELL)
+        if x < self.HW:
+            c = -1
+        if y < self.HH:
+            r = -1
+        return (r if 0 <= r < len(self.rows) else -1), (c if 0 <= c < len(self.cols) else -1)
+
+    def mouseMoveEvent(self, e):
+        rc = self._cell(e)
+        if rc != self.hover:
+            self.hover = rc
+            self.update()
+
+    def leaveEvent(self, e):
+        self.hover = (-1, -1)
+        self.update()
+
+    def mousePressEvent(self, e):
+        r, c = self._cell(e)
+        if r >= 0 and c >= 0:
+            self.on_click(r, c)
+            self.update()
+
+
+class EqGraph(QWidget):
+    """The EQ curve (and the RTA of an output under it): the chosen target solid, item + general EQ dashed."""
+
+    def __init__(self, dlg):
+        super().__init__()
+        self.dlg = dlg
+        self.setFixedHeight(170)
+        self.peak = [-120.0] * len(P.RTA_FREQS)
+
+    def fx(self, f):
+        L, R = 34, self.width() - 8
+        return L + (R - L) * math.log10(max(1.0, f) / 20.0) / 3.0
+
+    def paintEvent(self, e):
+        d = self.dlg
+        th = P.THEMES[d.win.theme]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), QColor(th["PICKER_BG"]))
+        L, R, T, B = 34, w - 8, 8, h - 18
+        ER = P.EQ_RANGE
+        dy = lambda db: T + (B - T) * (ER + 3 - max(-ER - 3, min(ER + 3, db))) / (2 * ER + 6)
+        f = QFont(P.UI_FONT)
+        f.setPointSize(7)
+        p.setFont(f)
+        for db in (-12, -6, 0, 6, 12):
+            y = dy(db)
+            pen = QPen(QColor(th["MUTED"] if db == 0 else th["LINE"]), 1, Qt.SolidLine if db == 0 else Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(QPointF(L, y), QPointF(R, y))
+            p.setPen(QColor(th["MUTED"]))
+            p.drawText(QRectF(0, y - 6, L - 4, 12), Qt.AlignRight | Qt.AlignVCenter, f"{db:+d}" if db else "0")
+        for fr in (31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000):
+            x = self.fx(fr)
+            p.setPen(QPen(QColor(th["LINE"]), 1, Qt.DashLine))
+            p.drawLine(QPointF(x, T), QPointF(x, B))
+            p.setPen(QColor(th["MUTED"]))
+            p.drawText(QRectF(x - 20, B + 2, 40, 14), Qt.AlignCenter, P.eq_label(fr))
+        # RTA of the chosen output
+        feed = d.rta.get("feed")
+        if feed is not None:
+            mountain = d.rta_view == "mountain"
+            pts = []
+            for k, (fr, db) in enumerate(zip(P.RTA_FREQS, feed.bands)):
+                self.peak[k] = max(db, self.peak[k] - 0.6)
+                x0, x1 = self.fx(fr * 2 ** (-1 / 6)) + (0 if mountain else 0.6), self.fx(fr * 2 ** (1 / 6)) - (0 if mountain else 0.6)
+                lv = max(0.0, min(1.0, (db + 72.0) / 72.0))
+                y = B - (B - T) * lv
+                yp = B - (B - T) * max(0.0, min(1.0, (self.peak[k] + 72.0) / 72.0))
+                col = QColor(th["GREEN"] if db < -12 else ("#f5c518" if db < -3 else th["RED"]))
+                if mountain:
+                    pts.append(QPointF((x0 + x1) / 2, y))
+                    continue
+                if lv > 0.005:
+                    c2 = QColor(col)
+                    c2.setAlpha(120)
+                    p.fillRect(QRectF(x0, y, x1 - x0, B - y), c2)
+                p.setPen(col)
+                p.drawLine(QPointF(x0, yp), QPointF(x1, yp))
+            if mountain and pts:
+                from PySide6.QtGui import QPolygonF
+                poly = QPolygonF([QPointF(pts[0].x(), B)] + pts + [QPointF(pts[-1].x(), B)])
+                c2 = QColor(th["GREEN"])
+                c2.setAlpha(110)
+                p.setPen(QPen(QColor(th["GREEN"]), 2))
+                p.setBrush(c2)
+                p.drawPolygon(poly)
+        gf = [20 * (1000 ** (i / 199.0)) for i in range(200)]
+        cur = d.eq_of_target()
+        if d.target is not None and P.eq_clean(getattr(d.win, "eq_master", None)):
+            tot = [a + b for a, b in zip(P.eq_response(cur, gf), P.eq_response(d.win.eq_master, gf))]
+            p.setPen(QPen(QColor(th["FG"]), 1, Qt.DashLine))
+            for k in range(1, len(gf)):
+                p.drawLine(QPointF(self.fx(gf[k - 1]), dy(tot[k - 1])), QPointF(self.fx(gf[k]), dy(tot[k])))
+        resp = P.eq_response(cur, gf)
+        p.setPen(QPen(QColor(th["ACCENT"]), 2))
+        for k in range(1, len(gf)):
+            p.drawLine(QPointF(self.fx(gf[k - 1]), dy(resp[k - 1])), QPointF(self.fx(gf[k]), dy(resp[k])))
+        for fr, g in zip(P.EQ_FREQS, cur):
+            if abs(g) >= 0.05:
+                p.setBrush(QColor(th["ACCENT"]))
+                p.setPen(QColor(th["FG"]))
+                p.drawEllipse(QPointF(self.fx(fr), dy(g)), 3, 3)
+        p.end()
+
+
+class AudioDialog(QDialog):
+    """«Audio Options» (the classic window): Hardware - the chosen output's device, source / device channels, rate, bits, the routing
+    grid and the LTC timecode's grid; Effects - every item's volume and AGC, general AGC, the 12-band EQ (general or of one item)
+    with the RTA of an output; VST - VST3 plug-in chains of the inputs and of the outputs. Everything applies at once."""
+    _inst = None
+
+    @classmethod
+    def open_for(cls, win, card=None):
+        if not win.outs:
+            win.status(win.T("ar_no_outputs"))
+            return
+        d = cls._inst
+        if d is None:
+            d = cls._inst = cls(win, card)
+            d.show()
+        else:
+            d.raise_()
+            d.activateWindow()
+            if card in win.outs:
+                d.goto(win.outs.index(card))
+
+    def __init__(self, win, card=None):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.setWindowTitle(P._ico_split(T("btn_audio_routing"))[1])
+        self.resize(1400, 760)
+        self.out = card if card in win.outs else win.outs[0]
+        self.ar = P.ar_clean(json.loads(json.dumps(self.out.ar)))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 8, 8, 8)
+        self.nb = QTabWidget()
+        v.addWidget(self.nb)
+        hw, fxw, vstw = QWidget(), QWidget(), QWidget()
+        self.nb.addTab(hw, T("ar_tab_hw"))
+        self.nb.addTab(fxw, T("ar_tab_fx"))
+        self.nb.addTab(vstw, "VST")
+        self._build_hw(hw)
+        self._build_fx(fxw)
+        self._build_vst(vstw)
+        self.nb.currentChanged.connect(lambda i: self.fx_rebuild() if i == 1 else (self.vst_fill() if i == 2 else None))
+        self.commit_tm = QTimer(self)
+        self.commit_tm.setSingleShot(True)
+        self.commit_tm.timeout.connect(self.apply)
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self._tick)
+        self.tm.start(50)
+
+    # ================================================================ Hardware
+    def _build_hw(self, hw):
+        T, win = self.win.T, self.win
+        v = QVBoxLayout(hw)
+        top = QHBoxLayout()
+        lb = QLabel(T("ar_output"))
+        lb.setStyleSheet("font-weight:bold; font-size:11pt;")
+        top.addWidget(lb)
+        self.out_cb = QComboBox()
+        self.out_cb.setMinimumWidth(240)
+        self.out_cb.addItems([o.name.text() for o in win.outs])
+        self.out_cb.setCurrentIndex(win.outs.index(self.out))
+        self.out_cb.activated.connect(self.goto)
+        top.addWidget(self.out_cb)
+        top.addStretch(1)
+        v.addLayout(top)
+        drow = QHBoxLayout()
+        drow.addWidget(QLabel(T("ar_devices") + ":"))
+        self.dev_cb = QComboBox()
+        self.dev_cb.setMinimumWidth(620)
+        self.dev_cb.activated.connect(self.pick_dev)
+        drow.addWidget(self.dev_cb)
+        b = QPushButton(T("ar_refresh"))
+        b.clicked.connect(self.refresh_devices)
+        drow.addWidget(b)
+        drow.addStretch(1)
+        v.addLayout(drow)
+        self.na_lbl = QLabel("")
+        self.na_lbl.setProperty("kind", "hint")
+        self.na_lbl.setWordWrap(True)
+        v.addWidget(self.na_lbl)
+        body = QHBoxLayout()
+        v.addLayout(body, 1)
+        left = QVBoxLayout()
+        body.addLayout(left, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel(T("ar_src_ch")))
+        self.src_cb = QComboBox()
+        self.src_cb.addItems([f"{P.AR_SRC_LAYOUTS[n][0]} ({n})" for n in P.AR_SRC_LAYOUTS])
+        self.src_cb.activated.connect(self.counts_changed)
+        bar.addWidget(self.src_cb)
+        bar.addSpacing(12)
+        bar.addWidget(QLabel(T("ar_dst_ch")))
+        self.dst_cb = QComboBox()
+        self.dst_cb.activated.connect(self.counts_changed)
+        bar.addWidget(self.dst_cb)
+        bar.addSpacing(12)
+        for key, fn in (("ar_identity", self.identity), ("ar_mono_all", self.mono_all), ("ar_clear", self.clear)):
+            b = QPushButton(T(key))
+            b.clicked.connect(fn)
+            bar.addWidget(b)
+        bar.addStretch(1)
+        left.addLayout(bar)
+        bar2 = QHBoxLayout()
+        auto_t = T("ar_auto")
+        bar2.addWidget(QLabel(T("ar_rate")))
+        self.rate_cb = QComboBox()
+        self.rate_cb.addItems([auto_t if r == 0 else f"{r / 1000:g} kHz" for r in P.AR_RATES])
+        self.rate_cb.activated.connect(self.format_changed)
+        bar2.addWidget(self.rate_cb)
+        bar2.addSpacing(12)
+        bar2.addWidget(QLabel(T("ar_bits")))
+        self.bits_cb = QComboBox()
+        self.bits_cb.addItems([auto_t if b_ == 0 else (f"{b_}-bit int" if b_ == 32 else f"{b_}-bit") for b_ in P.AR_BITS])
+        self.bits_cb.activated.connect(self.format_changed)
+        bar2.addWidget(self.bits_cb)
+        bar2.addStretch(1)
+        left.addLayout(bar2)
+        self.dev_lbl = QLabel("")
+        self.dev_lbl.setProperty("kind", "hint")
+        left.addWidget(self.dev_lbl)
+        self.info_lbl = QLabel("")
+        self.info_lbl.setProperty("kind", "hint")
+        left.addWidget(self.info_lbl)
+        self.grid = CrossGrid()
+        self.grid.corner = T("ar_corner")
+        self.grid.dot = lambda r, c: "#2fb45a" if [r, c] in self.ar["map"] else None
+        self.grid.on_click = self.grid_click
+        sc = QScrollArea()
+        sc.setWidget(self.grid)
+        sc.setStyleSheet(f"background:{P.THEMES[win.theme]['PANEL']};")
+        left.addWidget(sc, 1)
+        # the LTC timecode grid (right of the routing grid)
+        from PySide6.QtWidgets import QGroupBox
+        tcg = QGroupBox(P._ico_split(T("btn_tc"))[1])
+        tcg.setFixedWidth(430)
+        tv = QVBoxLayout(tcg)
+        r_ = QHBoxLayout()
+        r_.addWidget(QLabel(T("tc_dev")))
+        self.tc_cb = QComboBox()
+        r_.addWidget(self.tc_cb, 1)
+        tv.addLayout(r_)
+        hl = QLabel(T("tc_grid_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        tv.addWidget(hl)
+        self.tc_grid = CrossGrid(26, 150, 40)
+        self.tc_grid.corner = T("tc_grid_corner")
+        self.tc_grid.dot = self.tc_dot
+        self.tc_grid.on_click = self.tc_click
+        sc2 = QScrollArea()
+        sc2.setWidget(self.tc_grid)
+        tv.addWidget(sc2, 1)
+        body.addWidget(tcg)
+        self.tc_cb.activated.connect(lambda _i: self.tc_redraw())
+        self.devices = []
+        self.dev_keys = []
+        self.tc_names, self.tc_labels, self.tc_chans = [], [], {}
+        self.refresh_devices()
+        self.sync_boxes()
+        self.redraw()
+        self.tc_sync()
+
+    def device_list(self):
+        """[(name, description)]: mpv's own outputs (every API of this build) + the PortAudio devices."""
+        try:
+            lst = self.out.eng.m.audio_device_list or []
+            res = [(d.get("name", ""), d.get("description", "") or d.get("name", "")) for d in lst if isinstance(d, dict) and d.get("name")]
+        except Exception:
+            res = []
+        try:
+            res += [(P.pa_dev_name(api, name), f"{name}   ({ch} ch)") for api, name, ch, _sr in P.pa_devices()]
+        except Exception:
+            pass
+        return res
+
+    def refresh_devices(self):
+        try:
+            P.pa_diag()
+        except Exception:
+            pass
+        self.devices = self.device_list()
+        self.fill_devices()
+        self.out_cb.clear()
+        self.out_cb.addItems([o.name.text() for o in self.win.outs])
+        self.out_cb.setCurrentIndex(self.win.outs.index(self.out))
+        self.tc_fill()
+
+    def fill_devices(self):
+        T = self.win.T
+        groups = P.ar_group_devices(self.devices)
+        have = {g[0] for g in groups}
+        self.dev_keys = []
+        vals = []
+        for _api, label, devs in groups:
+            for name, desc in devs:
+                self.dev_keys.append(name)
+                vals.append(f"{label}  ·  {desc}")
+        self.dev_cb.clear()
+        self.dev_cb.addItems(vals)
+        if self.ar["dev"] in self.dev_keys:
+            self.dev_cb.setCurrentIndex(self.dev_keys.index(self.ar["dev"]))
+        else:
+            self.dev_cb.addItem(self.ar["dev_label"] or (T("ar_default_dev") if self.ar["dev"] == "auto" else self.ar["dev"]))
+            self.dev_cb.setCurrentIndex(self.dev_cb.count() - 1)
+        notes = []
+        if sys.platform == "win32":
+            pa_names = {"winmm": "MME", "dsound": "Windows DirectSound", "wasapi": "Windows WASAPI", "wdmks": "Windows WDM-KS", "asio": "ASIO"}
+            for api in P.AR_WIN_APIS:
+                if api not in have and f"pa|{pa_names[api]}" not in have:
+                    if api == "asio":
+                        reg = P.asio_registry()
+                        why = T("ar_asio_nodrv" if P.sd_mod is not None else "ar_asio_nosd")
+                        if reg and P.sd_mod is not None:
+                            why = T("ar_asio_reg").format(names=", ".join(reg))
+                    else:
+                        why = T("ar_na")
+                    notes.append(f"{P.AR_API_NAMES[api]}: {why}")
+        self.na_lbl.setText("   ".join(notes))
+        self.na_lbl.setVisible(bool(notes))
+
+    def pick_dev(self, i):
+        if not (0 <= i < len(self.dev_keys)):
+            return
+        ar = self.ar
+        name = self.dev_keys[i]
+        desc = next((d for n, d in self.devices if n == name), name)
+        ar["dev"], ar["dev_label"] = name, ("" if name == "auto" else desc)
+        if name.startswith("pa|"):
+            pai = P.pa_find(name)
+            hint = min(pai[1], P.PA_MAX_CH) if pai else 0
+            if hint:
+                ar["n_dst"] = hint
+                ar["map"] = [[k, k] for k in range(min(ar["n_src"], hint))]
+        elif ar["n_dst"] not in P.AR_COUNTS:
+            ar["n_dst"] = 2
+            ar["map"] = [p for p in ar["map"] if p[0] < 2]
+        self.sync_boxes()
+        self.redraw()
+        self.commit()
+
+    def dst_values(self):
+        ar = self.ar
+        pai = P.pa_find(ar["dev"]) if ar["dev"].startswith("pa|") else None
+        if pai:
+            top = min(pai[1], P.PA_MAX_CH)
+            return sorted({n for n in P.AR_COUNTS if n <= top} | {top, ar["n_dst"]} - {0})
+        return list(P.AR_COUNTS)
+
+    def sync_boxes(self):
+        T, ar = self.win.T, self.ar
+        self.src_cb.setCurrentIndex(list(P.AR_SRC_LAYOUTS).index(ar["n_src"]))
+        self.rate_cb.setCurrentIndex(P.AR_RATES.index(ar.get("sr", 0)))
+        self.bits_cb.setCurrentIndex(P.AR_BITS.index(ar.get("bits", 0)))
+        vals = self.dst_values()
+        self.dst_cb.clear()
+        self.dst_cb.addItems([str(n) for n in vals])
+        self.dst_cb.setCurrentText(str(ar["n_dst"]))
+        label = ar["dev_label"] or (T("ar_default_dev") if ar["dev"] == "auto" else ar["dev"])
+        self.dev_lbl.setText(T("ar_current").format(dev=label))
+        self._info()
+
+    def _info(self):
+        T, ar = self.win.T, self.ar
+        pa_r = getattr(self.out, "_pa", None) if ar["dev"].startswith("pa|") else None
+        if pa_r is not None:
+            txt = T("ar_pa_live").format(n=pa_r.nd, r=pa_r.sr, ms=int(pa_r.latency * 1000))
+        elif ar["dev"].startswith("pa|"):
+            txt = T("ar_pa_idle")
+        else:
+            try:
+                params = self.out.eng.m.audio_out_params
+            except Exception:
+                params = None
+            txt = (T("ar_live").format(n=params.get("channel-count", "?"), r=params.get("samplerate", "?"))
+                   if isinstance(params, dict) else T("ar_idle"))
+        if self.info_lbl.text() != txt:
+            self.info_lbl.setText(txt)
+
+    def redraw(self):
+        T, ar = self.win.T, self.ar
+        labels = P.AR_SRC_LAYOUTS[ar["n_src"]][1]
+        self.grid.set_data([(f"{T('ar_ch')} {r + 1}", "", None) for r in range(ar["n_dst"])],
+                           [(str(c + 1), labels[c], None) for c in range(ar["n_src"])])
+        self.tc_redraw()
+
+    def grid_click(self, r, c):
+        if [r, c] in self.ar["map"]:
+            self.ar["map"].remove([r, c])
+        else:
+            self.ar["map"].append([r, c])
+        self.commit()
+
+    def identity(self):
+        self.ar["map"] = [[k, k] for k in range(min(self.ar["n_src"], self.ar["n_dst"]))]
+        self.grid.update()
+        self.commit()
+
+    def mono_all(self):
+        self.ar["map"] = [[d, 0] for d in range(self.ar["n_dst"])]
+        self.grid.update()
+        self.commit()
+
+    def clear(self):
+        self.ar["map"] = []
+        self.grid.update()
+        self.commit()
+
+    def counts_changed(self, *_a):
+        ar = self.ar
+        ar["n_src"] = list(P.AR_SRC_LAYOUTS)[max(0, self.src_cb.currentIndex())]
+        try:
+            ar["n_dst"] = int(self.dst_cb.currentText())
+        except ValueError:
+            ar["n_dst"] = 2
+        ar["map"] = [p for p in ar["map"] if p[0] < ar["n_dst"] and p[1] < ar["n_src"]]
+        self.redraw()
+        self.commit()
+
+    def format_changed(self, *_a):
+        self.ar["sr"] = P.AR_RATES[max(0, self.rate_cb.currentIndex())]
+        self.ar["bits"] = P.AR_BITS[max(0, self.bits_cb.currentIndex())]
+        self.commit()
+
+    def goto(self, idx):
+        if not (0 <= idx < len(self.win.outs)):
+            return
+        self.apply()
+        self.out = self.win.outs[idx]
+        self.out_cb.setCurrentIndex(idx)
+        self.ar = P.ar_clean(json.loads(json.dumps(self.out.ar)))
+        self.devices = self.device_list()
+        self.fill_devices()
+        self.sync_boxes()
+        self.redraw()
+        self.tc_sync()
+
+    def commit(self):
+        """Every change applies at once: a short pause first, so a run of clicks opens the device once."""
+        self.commit_tm.start(350)
+
+    def apply(self):
+        self.commit_tm.stop()
+        o = self.out
+        new = P.ar_clean(json.loads(json.dumps(self.ar)))
+        if new != P.ar_clean(json.loads(json.dumps(o.ar))):
+            o.ar = new
+            o.audio_apply()
+            self.win.mark_dirty()
+        self.sync_boxes()
+
+    # -- LTC grid
+    def tc_fill(self):
+        T = self.win.T
+        try:
+            devs = P.pa_devices()
+        except Exception:
+            devs = []
+        self.tc_names = [P.pa_dev_name(api, nm) for api, nm, _c, _sr in devs]
+        self.tc_labels = [f"{nm}  ({api}, {c} ch)" for api, nm, c, _sr in devs]
+        self.tc_chans = {P.pa_dev_name(api, nm): max(1, min(64, int(c or 2))) for api, nm, c, _sr in devs}
+        cur = self.tc_cb.currentIndex()
+        self.tc_cb.clear()
+        self.tc_cb.addItems(self.tc_labels or [T("tc_grid_pick")])
+        if 0 <= cur < self.tc_cb.count():
+            self.tc_cb.setCurrentIndex(cur)
+
+    def tc_dev(self):
+        i = self.tc_cb.currentIndex()
+        return self.tc_names[i] if 0 <= i < len(self.tc_names) else ""
+
+    def tc_sync(self):
+        c = self.out.tc_cfg or {}
+        devs = [(x.tc_cfg or {}).get("dev") for x in self.win.outs]
+        dev = c.get("dev") or next((d for d in devs if d), "")
+        if dev in self.tc_names:
+            self.tc_cb.setCurrentIndex(self.tc_names.index(dev))
+        self.tc_redraw()
+
+    def tc_used(self, dev):
+        res = {}
+        for o in self.win.outs:
+            if str(o.ar.get("dev") or "") == dev:
+                for d, _s in o.ar.get("map") or []:
+                    res.setdefault(int(d), o.name.text())
+        return res
+
+    def tc_redraw(self):
+        dev = self.tc_dev()
+        n = self.tc_chans.get(dev, 2) if dev else 0
+        snd = self.tc_used(dev) if dev else {}
+        self.tc_grid.set_data([(("● " if o._tc is not None else "") + f"LTC · {o.name.text()}"[:24], "",
+                                "#3ccf6e" if o._tc is not None else None) for o in self.win.outs],
+                              [(str(c + 1), "♪" if c in snd else "", "#4a3a14" if c in snd else None) for c in range(n)])
+
+    def tc_dot(self, r, c):
+        if r >= len(self.win.outs):
+            return None
+        dev = self.tc_dev()
+        cfg = self.win.outs[r].tc_cfg or {}
+        if dev and cfg.get("dev") == dev and int(cfg.get("ch", 1)) - 1 == c:
+            return "#f0b429" if c in self.tc_used(dev) else "#2fb45a"
+        return None
+
+    def tc_click(self, r, c):
+        o = self.win.outs[r]
+        dev = self.tc_dev()
+        if not dev:
+            return
+        cfg = dict(o.tc_cfg or {})
+        if cfg.get("dev") == dev and int(cfg.get("ch", 1)) - 1 == c:
+            cfg["dev"] = ""
+        else:
+            cfg["dev"], cfg["ch"] = dev, c + 1
+        o.tc_cfg = cfg
+        if o._tc is not None:
+            o.tc_stop()
+            if cfg.get("dev"):
+                err = o.tc_start()
+                if err:
+                    self.win.status(self.win.T("tc_err").format(err=err))
+        self.win.mark_dirty()
+        self.tc_redraw()
+
+    # ================================================================ Effects
+    def _build_fx(self, fxw):
+        T, win = self.win.T, self.win
+        self.target = None
+        self.agc_names = {"": T("agc_off"), "light": T("agc_light"), "medium": T("agc_medium"), "strong": T("agc_strong")}
+        v = QVBoxLayout(fxw)
+        hrow = QHBoxLayout()
+        lb = QLabel(T("fx_items"))
+        lb.setStyleSheet("font-weight:bold; font-size:11pt;")
+        hrow.addWidget(lb)
+        hrow.addSpacing(30)
+        hrow.addWidget(QLabel(T("fx_agc_master") + ":"))
+        self.amb = QComboBox()
+        self.amb.addItems(list(self.agc_names.values()))
+        self.amb.setCurrentText(self.agc_names[P.agc_level(getattr(win, "agc_master", False))])
+        self.amb.activated.connect(lambda _i: (setattr(win, "agc_master", next((k for k, n in self.agc_names.items()
+                                                                                 if n == self.amb.currentText()), "") or False),
+                                               win.fx_changed()))
+        hrow.addWidget(self.amb)
+        hrow.addStretch(1)
+        v.addLayout(hrow)
+        hl = QLabel(T("fx_hint"))
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.agf = QHBoxLayout()
+        self.agf.addWidget(QLabel(T("agc_infl")))
+        self.agw = {}
+        self.agf.addStretch(1)
+        v.addLayout(self.agf)
+        self.items_sc = QScrollArea()
+        self.items_sc.setWidgetResizable(True)
+        v.addWidget(self.items_sc, 1)
+        erow = QHBoxLayout()
+        lb = QLabel(T("fx_eq"))
+        lb.setStyleSheet("font-weight:bold; font-size:11pt;")
+        erow.addWidget(lb)
+        erow.addSpacing(16)
+        erow.addWidget(QLabel(T("fx_target")))
+        self.tgt_cb = QComboBox()
+        self.tgt_cb.setMinimumWidth(360)
+        self.tgt_cb.activated.connect(self.tgt_changed)
+        erow.addWidget(self.tgt_cb)
+        erow.addStretch(1)
+        b = QPushButton(T("fx_flat"))
+        b.clicked.connect(lambda: self.set_eq(None))
+        erow.addWidget(b)
+        v.addLayout(erow)
+        rrow = QHBoxLayout()
+        rrow.addWidget(QLabel(T("rta_label")))
+        self.rta_cb = QComboBox()
+        self.rta_cb.addItems([T("rta_off")] + [o.name.text() for o in win.outs])
+        self.rta_cb.setCurrentIndex(1)
+        self.rta_cb.activated.connect(lambda _i: self.rta_start())
+        rrow.addWidget(self.rta_cb)
+        self.rta_view = load_cfg().get("rta_view") if load_cfg().get("rta_view") in ("bars", "mountain") else "bars"
+        from PySide6.QtWidgets import QRadioButton, QButtonGroup
+        grp = QButtonGroup(self)
+        for val, key in (("bars", "rta_bars"), ("mountain", "rta_mountain")):
+            rb = QRadioButton(T(key))
+            rb.setChecked(self.rta_view == val)
+            rb.toggled.connect(lambda on, x=val: on and (setattr(self, "rta_view", x), save_cfg({"rta_view": x})))
+            grp.addButton(rb)
+            rrow.addWidget(rb)
+        hl = QLabel(T("rta_hint"))
+        hl.setProperty("kind", "hint")
+        rrow.addWidget(hl)
+        rrow.addStretch(1)
+        v.addLayout(rrow)
+        self.rta = {"feed": None, "out": None, "t": 0.0}
+        self.eqg = EqGraph(self)
+        v.addWidget(self.eqg)
+        bands = QHBoxLayout()
+        self.bsl, self.bval = [], []
+        self.eq_lock = False
+        for k, fr in enumerate(P.EQ_FREQS):
+            c = QVBoxLayout()
+            e = QLineEdit("0")
+            e.setFixedWidth(52)
+            e.setAlignment(Qt.AlignCenter)
+            e.editingFinished.connect(lambda k=k, e=e: self._band_typed(k, e))
+            c.addWidget(e, 0, Qt.AlignHCenter)
+            sl = QSlider(Qt.Vertical)
+            sl.setRange(int(-P.EQ_RANGE * 2), int(P.EQ_RANGE * 2))
+            sl.setFixedHeight(120)
+            sl.valueChanged.connect(lambda val, k=k: self.band_moved(k, val / 2.0))
+            sl.mouseDoubleClickEvent = lambda _e, sl=sl: sl.setValue(0)
+            c.addWidget(sl, 0, Qt.AlignHCenter)
+            lb = QLabel(P.eq_label(fr))
+            lb.setProperty("kind", "hint")
+            lb.setAlignment(Qt.AlignCenter)
+            c.addWidget(lb)
+            bands.addLayout(c)
+            self.bsl.append(sl)
+            self.bval.append(e)
+        v.addLayout(bands)
+        self.fx_rows = {}
+        QTimer.singleShot(300, self.rta_start)
+
+    def _band_typed(self, k, e):
+        try:
+            g = max(-P.EQ_RANGE, min(P.EQ_RANGE, float(e.text().replace(",", ".").replace("+", ""))))
+        except ValueError:
+            return
+        self.bsl[k].setValue(int(round(g * 2)))
+
+    def items(self):
+        return [x for x in self.win.items if not x.get("is_group")]
+
+    def eq_of_target(self):
+        return (self.target.get("eq") if self.target is not None else getattr(self.win, "eq_master", None)) or [0.0] * len(P.EQ_FREQS)
+
+    def store(self, eq):
+        eq = P.eq_clean(eq)
+        if self.target is None:
+            self.win.eq_master = eq
+        else:
+            self.target["eq"] = eq
+            self.mark_rows()
+        self.win.fx_changed()
+
+    def show_eq(self):
+        self.eq_lock = True
+        for k, g in enumerate(self.eq_of_target()):
+            self.bsl[k].setValue(int(round(g * 2)))
+            self.bval[k].setText(f"{g:+.1f}" if abs(g) >= 0.05 else "0")
+        self.eq_lock = False
+        self.eqg.update()
+
+    def set_eq(self, eq):
+        self.store(eq)
+        self.show_eq()
+
+    def band_moved(self, k, g):
+        if self.eq_lock:
+            return
+        self.bval[k].setText(f"{g:+.1f}" if abs(g) >= 0.05 else "0")
+        eq = list(self.eq_of_target())
+        eq[k] = g
+        self.store(eq)
+        self.eqg.update()
+
+    def pick(self, it):
+        items = self.items()
+        if it is not None and it not in items:
+            it = None
+        self.target = it
+        self.tgt_cb.setCurrentIndex(0 if it is None else 1 + items.index(it))
+        self.mark_rows()
+        self.show_eq()
+
+    def tgt_changed(self, i):
+        items = self.items()
+        self.pick(None if i <= 0 or i - 1 >= len(items) else items[i - 1])
+
+    def mark_rows(self):
+        for it, b, *_r in self.fx_rows.values():
+            on = bool(P.eq_clean(it.get("eq")))
+            b.setText("EQ •" if on else "EQ")
+            b.setProperty("kind", "accent" if self.target is it else "smalltext")
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+    def fx_rebuild(self):
+        T = self.win.T
+        inner = QWidget()
+        g = QGridLayout(inner)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setVerticalSpacing(2)
+        g.setColumnStretch(2, 1)
+        self.fx_rows = {}
+        items = self.items()
+        self.tgt_cb.clear()
+        self.tgt_cb.addItems([T("fx_master")] + [f"{k + 1}. {x.get('name') or os.path.basename(x.get('path') or '')}"
+                                                 for k, x in enumerate(items)])
+        if not items:
+            hl = QLabel(T("fx_no_items"))
+            hl.setProperty("kind", "hint")
+            g.addWidget(hl, 0, 0)
+        for k, it in enumerate(items):
+            name = it.get("name") or os.path.basename(it.get("path") or "")
+            n = QLabel(f"{k + 1}.")
+            n.setProperty("kind", "hint")
+            n.setFixedWidth(30)
+            n.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            g.addWidget(n, k, 0)
+            nl = QLabel(name if len(name) <= 48 else name[:46] + "…")
+            nl.setMinimumWidth(300)
+            g.addWidget(nl, k, 1)
+            g0 = float(it.get("gain_db") or 0.0)
+            sl = QSlider(Qt.Horizontal)
+            sl.setRange(-80, 24)                        # 0.5 dB steps, -40 .. +12 dB
+            sl.setValue(int(round(g0 * 2)))
+            lab = QLabel(f"{g0:+.1f} dB" if abs(g0) >= 0.05 else "0 dB")
+            lab.setFixedWidth(70)
+
+            def moved(val, it=it, lab=lab):
+                gg = val / 2.0
+                it["gain_db"] = gg
+                lab.setText(f"{gg:+.1f} dB" if abs(gg) >= 0.05 else "0 dB")
+                self.win.fx_changed()
+                self.win.mark_dirty()
+            sl.valueChanged.connect(moved)
+            sl.mouseDoubleClickEvent = lambda _e, sl=sl: sl.setValue(0)
+            g.addWidget(sl, k, 2)
+            g.addWidget(lab, k, 3)
+            g.addWidget(QLabel("AGC"), k, 4)
+            acb = QComboBox()
+            acb.addItems(list(self.agc_names.values()))
+            acb.setCurrentText(self.agc_names[P.agc_level(it.get("agc"))])
+            acb.activated.connect(lambda _i, it=it, acb=acb: (it.__setitem__("agc", next((kk for kk, nn in self.agc_names.items()
+                                                                                          if nn == acb.currentText()), "") or False),
+                                                             self.win.fx_changed(), self.win.mark_dirty()))
+            g.addWidget(acb, k, 5)
+            b = QPushButton("EQ")
+            b.setFixedWidth(56)
+            b.clicked.connect(lambda _=False, it=it: self.pick(it))
+            g.addWidget(b, k, 6)
+            self.fx_rows[id(it)] = (it, b, nl, name)
+        g.setRowStretch(len(items), 1)
+        self.items_sc.setWidget(inner)
+        self.pick(self.target)
+        self._playing_mark(True)
+
+    def _playing_mark(self, force=False):
+        on = {id(o.eng.cur) for o in self.win.outs if o.eng.cur is not None}
+        for o in self.win.outs:
+            for it in o.eng.pip_items().values():
+                on.add(id(it))
+        if not force and on == getattr(self, "_playing", None):
+            return
+        self._playing = on
+        th = P.THEMES[self.win.theme]
+        for it, _b, nl, name in self.fx_rows.values():
+            p_ = id(it) in on
+            nl.setText(("▶ " if p_ else "") + (name if len(name) <= 46 else name[:44] + "…"))
+            nl.setStyleSheet(f"color:{th['GREEN']}; font-weight:bold;" if p_ else "")
+
+    def _agc_meters(self):
+        th = P.THEMES[self.win.theme]
+        nums = [o.num for o in self.win.outs]
+        if sorted(self.agw) != sorted(nums):
+            for w_ in list(self.agw.values()):
+                for x in w_:
+                    x.deleteLater()
+            self.agw = {}
+            for o in self.win.outs:
+                nm = QLabel(o.name.text())
+                from PySide6.QtWidgets import QProgressBar
+                bar = QProgressBar()
+                bar.setRange(0, 100)
+                bar.setTextVisible(False)
+                bar.setFixedSize(70, 10)
+                lb = QLabel("—")
+                lb.setProperty("kind", "hint")
+                lb.setFixedWidth(110)
+                for x in (nm, bar, lb):
+                    self.agf.insertWidget(self.agf.count() - 1, x)
+                self.agw[o.num] = (nm, bar, lb)
+        for o in self.win.outs:
+            _nm, bar, lb = self.agw[o.num]
+            v = o.agc_influence()
+            if v is None:
+                bar.setValue(0)
+                lb.setText(self.win.T("agc_infl_off"))
+                continue
+            g, pct = v
+            bar.setValue(int(pct))
+            bar.setStyleSheet(f"QProgressBar::chunk{{background:{th['GREEN'] if pct < 40 else ('#f5c518' if pct < 75 else th['RED'])};}}")
+            lb.setText(f"{g:+.1f} dB · {pct:.0f} %")
+
+    def rta_stop(self):
+        f, self.rta["feed"], self.rta["out"] = self.rta["feed"], None, None
+        if f is not None:
+            f.stop()
+
+    def rta_start(self):
+        self.rta_stop()
+        k = self.rta_cb.currentIndex()
+        outs = list(self.win.outs)
+        ff = find_ffmpeg()
+        if k <= 0 or k - 1 >= len(outs) or np is None or not ff:
+            self.eqg.update()
+            return
+        o = outs[k - 1]
+        f = P.RtaFeed(ff, o.audio_source, o.audio_pos)
+        f.af = o.fx_for()
+        f.start()
+        self.rta["feed"], self.rta["out"] = f, o
+
+    # ================================================================ VST
+    def _build_vst(self, vw):
+        T = self.win.T
+        v = QVBoxLayout(vw)
+        if not P.vst_available():
+            P.VST_OK["on"] = False
+            box = QHBoxLayout()
+            lb = QLabel(T("vst_missing"))
+            lb.setWordWrap(True)
+            box.addWidget(lb, 1)
+            if not P.FROZEN:
+                b = QPushButton(T("vst_install"))
+                b.clicked.connect(self.vst_install)
+                box.addWidget(b)
+            v.addLayout(box)
+        else:
+            P.VST_OK["on"] = True
+        hl = QLabel(T("vst_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        top = QHBoxLayout()
+        top.addWidget(QLabel(T("vst_target")))
+        self.vtgt = QComboBox()
+        self.vtgt.setMinimumWidth(420)
+        self.vtgt.activated.connect(lambda _i: self.vst_show())
+        top.addWidget(self.vtgt)
+        top.addStretch(1)
+        v.addLayout(top)
+        mid = QHBoxLayout()
+        from PySide6.QtWidgets import QListWidget
+        self.vlb = QListWidget()
+        self.vlb.itemDoubleClicked.connect(lambda _i: self.vst_edit())
+        mid.addWidget(self.vlb, 1)
+        btns = QVBoxLayout()
+        self.vadd = QPushButton(T("vst_add"))
+        self.vadd.clicked.connect(self.vst_add_menu)
+        btns.addWidget(self.vadd)
+        for key, fn in (("vst_edit", self.vst_edit), ("vst_bypass", self.vst_bypass), ("vst_up", lambda: self.vst_move(-1)),
+                        ("vst_down", lambda: self.vst_move(1)), ("vst_remove", self.vst_remove)):
+            b = QPushButton(T(key))
+            b.clicked.connect(fn)
+            btns.addWidget(b)
+        btns.addStretch(1)
+        mid.addLayout(btns)
+        v.addLayout(mid, 1)
+        self.vstate = QLabel("")
+        self.vstate.setProperty("kind", "hint")
+        v.addWidget(self.vstate)
+        self.vtargets = []
+        self.vst_fill()
+
+    def vst_install(self):
+        T = self.win.T
+        self.win.status(T("vst_installing"))
+        res = {}
+
+        def work():
+            import subprocess
+            r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "pedalboard"], capture_output=True,
+                               text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            res["ok"] = r.returncode == 0 and P.vst_available()
+        th_ = threading.Thread(target=work, daemon=True)
+        th_.start()
+        tm = QTimer(self)
+
+        def poll():
+            if th_.is_alive():
+                return
+            tm.stop()
+            if res.get("ok"):
+                P.VST_OK["on"] = True
+            self.win.status(T("vst_inst_ok" if res.get("ok") else "vst_inst_fail"))
+        tm.timeout.connect(poll)
+        tm.start(300)
+
+    def vst_fill(self):
+        T = self.win.T
+        k = self.vtgt.currentIndex()
+        self.vtargets = [("out", o) for o in self.win.outs] + [("item", it) for it in self.items()]
+        labels = []
+        for kind, obj in self.vtargets:
+            if kind == "out":
+                n = len(P.vst_clean(obj.vst))
+                labels.append(f"⇉ {T('vst_t_out')}: {obj.name.text()}" + (f"  ({n})" if n else ""))
+            else:
+                nm = obj.get("name") or os.path.basename(obj.get("path") or "")
+                n = len(P.vst_clean(obj.get("vst")))
+                labels.append(f"⤓ {T('vst_t_in')}: {nm[:60]}" + (f"  ({n})" if n else ""))
+        self.vtgt.clear()
+        self.vtgt.addItems(labels)
+        if labels:
+            self.vtgt.setCurrentIndex(min(max(0, k), len(labels) - 1))
+        self.vst_show()
+
+    def vst_cur(self):
+        k = self.vtgt.currentIndex()
+        return self.vtargets[k] if 0 <= k < len(self.vtargets) else (None, None)
+
+    def vst_get(self):
+        kind, obj = self.vst_cur()
+        if obj is None:
+            return []
+        return P.vst_clean(obj.vst if kind == "out" else obj.get("vst"))
+
+    def vst_set(self, ch):
+        kind, obj = self.vst_cur()
+        if obj is None:
+            return
+        if kind == "out":
+            obj.vst = ch
+        else:
+            obj["vst"] = ch
+        self.win.mark_dirty()
+        self.vst_fill()
+
+    def vst_show(self):
+        T = self.win.T
+        row = self.vlb.currentRow()
+        self.vlb.clear()
+        for k, e in enumerate(self.vst_get()):
+            self.vlb.addItem(f"{k + 1}.  {e['name']}" + (f"   — {T('vst_bypassed')}" if e["bypass"] else ""))
+        if 0 <= row < self.vlb.count():
+            self.vlb.setCurrentRow(row)
+        kind, obj = self.vst_cur()
+        if kind == "out" and getattr(obj, "_pa", None) is not None and obj._pa.chain is not None:
+            self.vstate.setText(T("vst_live").format(dev=(getattr(obj, "_pa_vst_dev", None) or (None, None))[1] or obj.ar["dev"]))
+        else:
+            self.vstate.setText("")
+
+    def vst_add_path(self, path):
+        if not path:
+            return
+        ch = self.vst_get()
+        if len(ch) >= 8:
+            return
+        ch.append({"path": path, "name": os.path.splitext(os.path.basename(path.rstrip("\\/")))[0], "state": "", "bypass": False})
+        self.vst_set(P.vst_clean(ch))
+
+    def vst_add_menu(self):
+        T = self.win.T
+        m = QMenu(self)
+        found = P.vst_scan()
+        if not found:
+            a = m.addAction(T("vst_none_found"))
+            a.setEnabled(False)
+        for nm, pth in found[:60]:
+            m.addAction(nm, lambda pp=pth: self.vst_add_path(pp))
+        m.addSeparator()
+
+        def add_file():
+            d0 = next((d for d in P.VST_DIRS if d and os.path.isdir(d)), "")
+            pth, _ = QFileDialog.getOpenFileName(self, T("vst_add"), d0, f"VST3 (*.vst3);;{T('ft_all')} (*.*)")
+            self.vst_add_path(pth)
+        m.addAction(T("vst_add_file"), add_file)
+        m.exec(self.vadd.mapToGlobal(self.vadd.rect().bottomLeft()))
+
+    def vst_sel(self):
+        r = self.vlb.currentRow()
+        return r if r >= 0 else None
+
+    def vst_remove(self):
+        k = self.vst_sel()
+        if k is not None:
+            ch = self.vst_get()
+            del ch[k]
+            self.vst_set(ch)
+
+    def vst_move(self, d):
+        k = self.vst_sel()
+        ch = self.vst_get()
+        if k is None or not (0 <= k + d < len(ch)):
+            return
+        ch[k], ch[k + d] = ch[k + d], ch[k]
+        self.vst_set(ch)
+        self.vlb.setCurrentRow(k + d)
+
+    def vst_bypass(self):
+        k = self.vst_sel()
+        if k is not None:
+            ch = self.vst_get()
+            ch[k]["bypass"] = not ch[k]["bypass"]
+            self.vst_set(ch)
+
+    def vst_edit(self):
+        """The plug-in's own window (a process of its own: a crash there never takes the app down); its state comes back."""
+        import base64
+        import subprocess
+        import tempfile
+        T = self.win.T
+        k = self.vst_sel()
+        ch = self.vst_get()
+        if k is None or k >= len(ch):
+            return
+        if not P.vst_available():
+            self.win.status(T("vst_missing_short"))
+            return
+        e = ch[k]
+        kind, obj = self.vst_cur()
+        sf = os.path.join(tempfile.gettempdir(), f"mmp_vst_{os.getpid()}_{int(time.time() * 1000)}.state")
+        try:
+            with open(sf, "wb") as fh:
+                fh.write(base64.b64decode(e["state"]) if e["state"] else b"")
+        except Exception:
+            pass
+        cmd = ([sys.executable] if P.FROZEN else [sys.executable, os.path.abspath(P.__file__)]) + ["--mmp-vst-editor", e["path"], sf]
+        self.win.status(T("vst_editing").format(name=e["name"]))
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        except OSError as exc:
+            self.win.status(T("vst_edit_fail").format(err=str(exc)[:90]))
+            return
+        res = {}
+
+        def work():
+            try:
+                er = proc.stderr.read() or ""
+                proc.wait(timeout=60)
+                res["data"] = open(sf, "rb").read() if os.path.isfile(sf) else b""
+                res["err"] = (er or "").strip()[-200:] if proc.returncode else ""
+            except Exception as exc:
+                res["data"], res["err"] = b"", str(exc)[:200]
+            finally:
+                try:
+                    os.remove(sf)
+                except OSError:
+                    pass
+        th_ = threading.Thread(target=work, daemon=True, name="vst-editor")
+        th_.start()
+        tm = QTimer(self.win)
+
+        def done():
+            if th_.is_alive():
+                return
+            tm.stop()
+            if res.get("err"):
+                P.diag_log(f"VST editor «{e['name']}»: {res['err']}")
+                self.win.status(T("vst_edit_fail").format(err=res["err"][:90]))
+                return
+            tgt = P.vst_clean(obj.vst if kind == "out" else obj.get("vst"))
+            for x in tgt:
+                if x["path"] == e["path"] and x["state"] == e["state"]:
+                    x["state"] = base64.b64encode(res["data"]).decode("ascii") if res.get("data") else x["state"]
+                    break
+            if kind == "out":
+                obj.vst = tgt
+            else:
+                obj["vst"] = tgt
+            self.win.mark_dirty()
+            self.win.status(T("vst_edit_ok").format(name=e["name"]))
+            if AudioDialog._inst is self:
+                self.vst_show()
+        tm.timeout.connect(done)
+        tm.start(300)
+
+    # ================================================================
+    def _tick(self):
+        self.eqg.update() if self.rta["feed"] is not None and self.nb.currentIndex() == 1 else None
+        self._n = getattr(self, "_n", 0) + 1
+        if self._n % 5 == 0:
+            if self.nb.currentIndex() == 0:
+                self._info()
+            elif self.nb.currentIndex() == 1:
+                self._agc_meters()
+                self._playing_mark()
+                f, o = self.rta["feed"], self.rta["out"]
+                if f is not None and o is not None and o in self.win.outs:
+                    af = o.fx_for()
+                    if af != f.af:
+                        f.af, f.dec_src = af, None
+
+    def closeEvent(self, e):
+        self.apply()
+        self.rta_stop()
+        self.tm.stop()
+        AudioDialog._inst = None
+        super().closeEvent(e)
+
+
 class NdiDialog(QDialog):
     """«NDI Output…» (the classic window): on / off, source name (and how it is seen on the network), groups, format, colour, low
     latency, quality, what is being sent now; Apply / OK / Cancel."""
@@ -4427,19 +5590,19 @@ class TimecodeDialog(QDialog):
             hl.setProperty("kind", "hint")
             g.addWidget(hl, row, 0, 1, 3)
         hint(T("tc_hint"), 0)
-        self.names, labels = self._devs()
-        g.addWidget(QLabel(T("tc_dev")), 1, 0)
-        self.dev = QComboBox()
-        self.dev.addItems([T("tc_dev_none")] + labels)
-        self.dev.setMinimumWidth(330)
-        if cfg.get("dev") in self.names:
-            self.dev.setCurrentIndex(1 + self.names.index(cfg["dev"]))
-        g.addWidget(self.dev, 1, 1, 1, 2)
-        g.addWidget(QLabel(T("tc_ch")), 2, 0)
-        self.ch = QSpinBox()
-        self.ch.setRange(1, 64)
-        self.ch.setValue(int(cfg.get("ch", 1)))
-        g.addWidget(self.ch, 2, 1)
+        self.names, self.labels = self._devs()
+        labels = self.labels
+        g.addWidget(QLabel(T("tc_route")), 1, 0)
+        self.route = QLabel("")
+        self.route.setWordWrap(True)
+        self.route.setFixedWidth(260)
+        g.addWidget(self.route, 1, 1)
+        b = QPushButton(T("tc_route_btn"))
+        b.clicked.connect(lambda: AudioDialog.open_for(win, card))
+        g.addWidget(b, 1, 2)
+        hl = QLabel(T("tc_route_hint"))
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl, 2, 0, 1, 3)
         g.addWidget(QLabel(T("tc_fps")), 3, 0)
         self.fps = QComboBox()
         self.fps.addItems(list(P.LTC_RATES))
@@ -4499,8 +5662,8 @@ class TimecodeDialog(QDialog):
         return names, labels
 
     def _read(self):
-        i = self.dev.currentIndex() - 1
-        return {"dev": self.names[i] if 0 <= i < len(self.names) else "", "ch": self.ch.value(),
+        cur = dict(self.card.tc_cfg or {})                   # device and channel: set in Audio Options › Hardware
+        return {"dev": cur.get("dev", ""), "ch": cur.get("ch", 1),
                 "fps": self.fps.currentText() if self.fps.currentText() in P.LTC_RATES else "25", "level": self.lvl.value(),
                 "only_play": self.only.isChecked(), "auto": self.auto.isChecked(), "start": self.start.text().strip() or "00:00:00:00"}
 
@@ -4527,6 +5690,11 @@ class TimecodeDialog(QDialog):
         pos, tot = self.card.list_time()
         tctxt = ":".join(f"{v:02d}" for v in g.last) if (g is not None and g.last) else "--:--:--:--"
         self.info.setText(f"LTC {tctxt}     Σ {P.fmt_duration(pos or 0.0)} / {P.fmt_duration(tot)}")
+        tc_ = self.card.tc_cfg or {}
+        dl = next((lab for n_, lab in zip(self.names, self.labels) if n_ == tc_.get("dev")), "") if tc_.get("dev") else ""
+        rt = f"{dl.split('  —')[0]} · {self.card.win.T('tc_ch')} {tc_.get('ch', 1)}" if dl else self.card.win.T("tc_no_dev")
+        if self.route.text() != rt:
+            self.route.setText(rt)
 
     def closeEvent(self, e):
         c = self.card
@@ -5093,8 +6261,320 @@ class DmxDialog(QDialog):
         super().closeEvent(e)
 
 
+class VuSlider(QSlider):
+    """The output's volume (0-100) drawn as the classic interface's meter: the level of each channel inside the track (green /
+    yellow / red at -12 / -3 dBFS, grey while muted) and the volume handle over it."""
+
+    def __init__(self, card):
+        super().__init__(Qt.Horizontal)
+        self.card = card
+        self.lv = [0.0, 0.0]
+        self.muted = False
+        self.setRange(0, 100)
+        self.setFixedHeight(18)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def paintEvent(self, e):
+        th = P.THEMES[self.card.win.theme]
+        p = QPainter(self)
+        w = max(10, self.width())
+        x0, tw = 4, w - 8
+        p.fillRect(QRectF(x0 - 1, 2, tw + 2, 12), QColor(th["PICKER_BG"]))
+        zones = ((0.0, 0.8, "#7a7f88"), (0.8, 0.95, "#9aa0a8"), (0.95, 1.0, "#babfc6")) if self.muted else \
+            ((0.0, 0.8, th["GREEN"]), (0.8, 0.95, "#f5c518"), (0.95, 1.0, th["RED"]))
+        for k, y0 in ((0, 3), (1, 9)):
+            x = self.lv[k] * tw
+            for lo, hi, col in zones:
+                a, b = lo * tw, min(x, hi * tw)
+                if b > a:
+                    p.fillRect(QRectF(x0 + a, y0, b - a, 4), QColor(col))
+        hx = x0 + tw * max(0, min(100, self.value())) / 100.0
+        hc = QColor("#8a8f98" if self.muted else th["ACCENT"])
+        p.fillRect(QRectF(x0 - 1, 7, hx - x0 + 1, 2), hc)
+        p.setPen(QPen(QColor(th["FG"]), 1))
+        p.setBrush(hc)
+        p.drawRect(QRectF(hx - 3, 0.5, 6, 16))
+        p.end()
+
+    def _set_from(self, x):
+        tw = max(1, self.width() - 8)
+        self.setValue(int(round(max(0.0, min(1.0, (x - 4) / tw)) * 100)))
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._set_from(e.position().x())
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            self._set_from(e.position().x())
+
+
+class OutputAudio:
+    """An output's sound (mixed into OutputCard), as the classic interface: the device and its channel routing (mpv's own
+    outputs, or PortAudio: ASIO / WASAPI / MME / DirectSound / WDM-KS), sample rate and bits, the item's volume / EQ / AGC + the
+    general EQ / AGC as ffmpeg filters, VST3 plug-ins (through the PortAudio engine) and the VU meter."""
+
+    # ---- what applies now
+    def fx_for(self):
+        it = self.eng.cur or {}
+        if it.get("is_group"):
+            it = {}
+        win = self.win
+        lv = P.agc_level(it.get("agc")) or P.agc_level(getattr(win, "agc_master", False))
+        return P.fx_chain(it.get("gain_db", 0.0), it.get("eq"), getattr(win, "eq_master", None), lv)
+
+    def vst_chain(self):
+        it = self.eng.cur
+        it_ch = P.vst_clean(it.get("vst")) if it is not None and not it.get("is_group") else []
+        return [e for e in it_ch + P.vst_clean(getattr(self, "vst", None)) if not e["bypass"]]
+
+    def pa_dev(self):
+        dev = self.ar["dev"]
+        if dev.startswith("pa|"):
+            return dev
+        if not self.vst_chain() or P.sd_mod is None or not P.VST_OK["on"]:
+            return None
+        cached = getattr(self, "_pa_vst_dev", None)
+        if cached and cached[0] == dev:
+            return cached[1]
+        desc = ""
+        try:
+            for d in self.eng.m.audio_device_list or []:
+                if d.get("name") == dev:
+                    desc = d.get("description") or ""
+        except Exception:
+            pass
+        pd = P.pa_equiv(dev, desc)
+        self._pa_vst_dev = (dev, pd)
+        if pd:
+            P.diag_log(f"{self.name.text()}: VST plug-ins on -> PortAudio engine on «{pd}» (same speaker as {dev or 'auto'})")
+        return pd
+
+    def ar_label(self):
+        return P.ar_summary(self.ar, self.win.T("ar_default_dev"))
+
+    # ---- applying
+    def audio_apply(self):
+        """The output's routing (device, channels, matrix, rate, bits) + its effects to its player (or to PortAudio)."""
+        self.audio_lbl.setText(self.ar_label())
+        m = self.eng.m
+        ar = self.ar
+        if self.pa_dev():
+            self.pa_start()
+            return
+        self.pa_stop()
+        self._pa_vst_dev = None
+        try:
+            self.audio_dev = ar["dev"] or "auto"
+            for e in [self.eng] + [pp["eng"] for pp in self.eng.pips.values()]:
+                e.m.audio_device = self.audio_dev
+            nd = ar["n_dst"]
+            if P.ar_is_default(ar) or (nd == 2 and not ar["map"]):
+                m.audio_channels = "auto"
+            else:
+                m.audio_channels = P.ar_dst_layout(nd) if nd in P.AR_SRC_LAYOUTS else f"unknown{nd}"
+            fx = self.fx_for()
+            spec = P.ar_af_spec(ar, False, fx)
+            m.command("af", "set", (spec + "," if spec else "") + P.VU_AF)
+            self._af_key = (id(m), fx, json.dumps(ar, sort_keys=True))
+            m.audio_samplerate = int(ar.get("sr") or 0)
+            m.audio_format = {16: "s16", 24: "s24", 32: "s32"}.get(int(ar.get("bits") or 0), "no")
+            m.volume_gain = 0.0
+        except Exception as exc:
+            P.diag_log(f"audio routing {self.name.text()} (qt): could not apply ({exc})")
+
+    def fx_sync(self, force=False):
+        """The filters follow the item playing (its volume / EQ / AGC), the general EQ / AGC and the routing."""
+        if self.pa_dev():
+            return
+        m = self.eng.m
+        fx = self.fx_for()
+        key = (id(m), fx, json.dumps(self.ar, sort_keys=True))
+        if not force and getattr(self, "_af_key", None) == key:
+            return
+        self._af_key = key
+        try:
+            spec = P.ar_af_spec(self.ar, False, fx)
+            m.command("af", "set", (spec + "," if spec else "") + P.VU_AF)
+        except Exception as exc:
+            P.diag_log(f"{self.name.text()}: audio effects not applied ({exc})")
+
+    # ---- PortAudio engine
+    def pa_stop(self):
+        r, self._pa = getattr(self, "_pa", None), None
+        self._pa_key = None
+        if r is not None:
+            r.close()
+
+    def pa_start(self):
+        T = self.win.T
+        ar = self.ar
+        pdev = self.pa_dev() or ar["dev"]
+        info = P.pa_find(pdev)
+        ff = find_ffmpeg()
+        if info is None or not ff or P.sd_mod is None:
+            P.diag_log(f"audio routing {self.name.text()}: PortAudio device '{pdev}' not available -> mpv plays normally")
+            self.pa_stop()
+            self.win.status(T("ar_pa_missing"))
+            return
+        idx, maxch, sr = info
+        if ar["n_dst"] > maxch:
+            ar["n_dst"] = maxch
+            ar["map"] = [p for p in ar["map"] if p[0] < maxch]
+        key = (pdev, ar["n_src"], ar["n_dst"], tuple(map(tuple, ar["map"])), ar.get("sr", 0), ar.get("bits", 0))
+        if getattr(self, "_pa", None) is None or self._pa_key != key:
+            self.pa_stop()
+            try:
+                ar_use = dict(ar, agc=False)
+                if not ar_use["map"]:
+                    ar_use["map"] = [[k, k] for k in range(min(ar["n_src"], ar["n_dst"]))]
+                self._pa = P.PaRouter(ff, idx, sr, ar_use, self.name.text())
+                self._pa_key = key
+                P.diag_log(f"audio routing {self.name.text()} (qt): PortAudio '{ar['dev']}' {ar['n_src']}->{ar['n_dst']} ch @ {self._pa.sr} Hz")
+            except Exception as exc:
+                self._pa = None
+                P.diag_log(f"audio routing {self.name.text()}: PortAudio stream failed ({exc}) -> mpv plays normally")
+                self.win.status(T("ar_pa_failed").format(err=str(exc)[:80]))
+                return
+        self._pa_fb = None
+        if getattr(self, "_pa_tm", None) is None:
+            self._pa_tm = QTimer(self)
+            self._pa_tm.timeout.connect(self._pa_tick)
+        self._pa_tm.start(250)
+
+    def _pa_tick(self):
+        r = getattr(self, "_pa", None)
+        if r is None or not self.pa_dev():
+            self._pa_tm.stop()
+            if r is not None:
+                self.audio_apply()                    # (VST plug-ins gone: back to mpv's own sound)
+            return
+        m = self.eng.m
+        try:
+            src = self.audio_source()
+            if src is None:
+                if self._pa_fb is not True:
+                    self._pa_fb = True                # nothing the engine can decode: mpv plays this one itself
+                    m.command("af", "set", (lambda s_: (s_ + "," if s_ else "") + P.VU_AF)(P.ar_af_spec(P.ar_default(), False, self.fx_for())))
+                r.update(None, 0.0, False, 0.0)
+            else:
+                if self._pa_fb is not False:
+                    self._pa_fb = False
+                    m.command("af", "set", "lavfi=graph=%8%volume=0")     # mpv keeps the clock and the picture, the sound goes to the device
+                muted = self.mute.isChecked() or bool((self.eng.cur or {}).get("mute"))
+                gain = 0.0 if muted else (self.vol.value() / 100.0) ** 3 * max(0.0, min(1.0, self.eng.opacity))
+                fx = self.fx_for()
+                if r.fx != fx:
+                    with r.lock:
+                        r.fx = fx
+                        r.cur_src = None
+                pos, paused = self.audio_pos()
+                r.update(src, float(pos or 0.0) - self.adelay.value() / 1000.0, paused, gain, False)
+        except Exception as exc:
+            P.diag_log(f"audio routing {self.name.text()}: tick failed ({exc})")
+
+    def vst_tick(self):
+        want = bool(self.pa_dev())
+        have = getattr(self, "_pa", None) is not None
+        if want != have and not self.ar["dev"].startswith("pa|") and time.monotonic() - getattr(self, "_vst_apply_t", 0.0) > 5.0:
+            self._vst_apply_t = time.monotonic()
+            self.audio_apply()
+        r = getattr(self, "_pa", None)
+        if r is None:
+            return
+        chain = self.vst_chain()
+        sig = P.vst_sig(chain)
+        if r.chain_sig == sig or getattr(r, "_vst_building", None) == sig:
+            return
+        r._vst_building = sig
+
+        def build(r=r, chain=chain, sig=sig, name=self.name.text()):
+            try:
+                board = P.VstLoader.board(chain, "pa" + str(id(r))) if chain else None
+            except Exception as exc:
+                board = None
+                P.diag_log(f"{name}: VST chain failed ({exc})")
+            if getattr(r, "_vst_building", None) == sig:
+                r.chain, r.chain_sig = board, sig
+        threading.Thread(target=build, daemon=True, name="vst-load").start()
+
+    # ---- VU meter: jumps up at once, falls back ~20 dB/s (like a desk meter)
+    def vu_level(self):
+        r = getattr(self, "_pa", None)
+        if r is not None and self.pa_dev():
+            v = getattr(r, "vu", None)
+            if not v or time.monotonic() - v[2] > 0.3:
+                return 0.0, 0.0
+            return v[0], v[1]
+        m = self.eng.m
+        try:
+            if self.eng.cur is None or m.pause:
+                return 0.0, 0.0
+            md = m._get_property("af-metadata/vu") or {}
+        except Exception:
+            return 0.0, 0.0
+        if not isinstance(md, dict):
+            return 0.0, 0.0
+        try:
+            self._agc_post = (float(md.get("lavfi.astats.Overall.RMS_level")), time.monotonic())
+        except (TypeError, ValueError):
+            pass
+        res = []
+        for ch in ("1", "2"):
+            try:
+                db = float(md.get(f"lavfi.astats.{ch}.Peak_level", md.get("lavfi.astats.1.Peak_level")))
+                res.append(10 ** (db / 20.0) if db > -120 else 0.0)
+            except (TypeError, ValueError):
+                res.append(0.0)
+        try:
+            g = max(0.0, float(m.volume or 0.0) / 100.0) ** 3
+        except Exception:
+            g = 1.0
+        return res[0] * g, res[1] * g
+
+    def vu_tick(self):
+        lv = self.vu_level()
+        now = time.monotonic()
+        dt = min(0.5, now - getattr(self, "_vu_t", now))
+        self._vu_t = now
+        v = self.vol
+        changed = False
+        for k in (0, 1):
+            pos = 0.0 if lv[k] <= 0.001 else max(0.0, min(1.0, (20 * math.log10(lv[k]) + 60.0) / 60.0))
+            new = pos if pos >= v.lv[k] else max(pos, v.lv[k] - dt * 20.0 / 60.0)
+            if abs(new - v.lv[k]) > 0.002:
+                v.lv[k] = new
+                changed = True
+        muted = self.mute.isChecked() or bool((self.eng.cur or {}).get("mute"))
+        if muted != v.muted:
+            v.muted, changed = muted, True
+        if changed:
+            v.update()
+
+    def agc_influence(self):
+        """(gain dB the AGC applies now, influence %) of the output, or None (no AGC on what it plays)."""
+        if "acompressor=" not in self.fx_for() or self.pa_dev():
+            return None
+        try:
+            md = self.eng.m._get_property("af-metadata/agcin") or {}
+            pre = float(md.get("lavfi.astats.Overall.RMS_level"))
+        except Exception:
+            return None
+        post, t = getattr(self, "_agc_post", (None, 0.0))
+        try:
+            paused = bool(self.eng.m.pause)
+        except Exception:
+            paused = True
+        if post is None or time.monotonic() - t > 1.0 or paused:
+            return 0.0, 0.0
+        g = 0.0 if (pre < -70 or post < -90) else max(-30.0, min(30.0, post - pre))
+        sm = getattr(self, "_agc_sm", 0.0) * 0.6 + g * 0.4
+        self._agc_sm = sm
+        return sm, min(100.0, abs(sm) / 24.0 * 100.0)
+
+
 # ---------------------------------------------------------------------------------------------------------------- outputs
-class OutputCard(QFrame, OutputIO, OutputIO2):
+class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
     """An output's card, laid out like the classic interface's: title row (collapse, colour, name, screen, Turn On, ✕), tools,
     volume, [format | Audio Out + monitor + transition + item name | NDI / camera / … ], progress bar, times, transport."""
 
@@ -5178,8 +6658,8 @@ class OutputCard(QFrame, OutputIO, OutputIO2):
         vl = win.lbl("out_vol_lbl", "hint")
         vr.addWidget(vl)
         vr.addSpacing(6)
-        self.vol = QSlider(Qt.Horizontal)
-        self.vol.setRange(0, 100)
+        self.ar, self.vst, self._pa = P.ar_default(), [], None
+        self.vol = VuSlider(self)
         self.vol.setValue(80)
         self.vol.setFixedWidth(180)
         vr.addWidget(self.vol)
@@ -5285,6 +6765,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2):
         self.ndi_sender = self.rec = self.vcam = None
         self.ndi_cfg, self.ndi_quality, self.vcam_name = P.ndi_cfg_clean(None), "1", None
         self.tap = OutputTap(self)
+        QTimer.singleShot(0, lambda: self.src is None and self.audio_apply())     # (the meter's measurement + the routing)
         self.rtmp_cfgs, self.rtmps = P.rtmp_tabs_clean(None), [None] * P.RTMP_TABS
         self.vmic = self.vmic_name = None
         self.vmic_cfg, self.tc_cfg, self._tc, self._tc_clock = P.vmic_cfg_clean(None), {}, None, None
@@ -5402,7 +6883,8 @@ class OutputCard(QFrame, OutputIO, OutputIO2):
         self.adelay.valueChanged.connect(self._adelay)
         self.combos["rs_label"].activated.disconnect()
         self.combos["rs_label"].activated.connect(self._scaler)
-        self.audio_lbl.mousePressEvent = lambda _e: self._audio_menu()
+        self.audio_lbl.mousePressEvent = lambda _e: AudioDialog.open_for(self.win, self)
+        self.audio_lbl.setCursor(Qt.PointingHandCursor)
         self.audio_lbl.setCursor(Qt.PointingHandCursor)
         self.retranslate()
 
@@ -5463,9 +6945,9 @@ class OutputCard(QFrame, OutputIO, OutputIO2):
             QTimer.singleShot(600, lambda: self.ndi_start(silent=True))
         if spec.get("vcam") is True and self.src is None:
             QTimer.singleShot(900, lambda: self.vcam_start(silent=True))
-        ar = spec.get("audio") if isinstance(spec.get("audio"), dict) else {}
-        if isinstance(ar.get("dev"), str) and ar["dev"]:
-            self._set_audio(ar["dev"], ar.get("dev_label") or "")
+        self.ar = P.ar_clean(spec.get("audio") if isinstance(spec.get("audio"), dict) else None)
+        self.vst = P.vst_clean(spec.get("vst"))
+        self.audio_apply()
         if spec.get("show_mouse") is True:
             self.chks[5].setChecked(True)
         if spec.get("collapsed") is True and not self.collapsed:
@@ -5485,9 +6967,8 @@ class OutputCard(QFrame, OutputIO, OutputIO2):
                      "st2110": self.st_cfg_get(), "rtmp": [{k: v for k, v in c.items() if k != "key"} for c in self.rtmp_cfgs],
                      "vmic": self.vmic is not None, "vmic_name": self.vmic_name or "", "vmic_cfg": dict(self.vmic_cfg or {}),
                      "dmx": P.dmx_clean(self.dmx), "timecode": dict(self.tc_cfg or {})})
-        ar = dict(spec.get("audio") if isinstance(spec.get("audio"), dict) else P.ar_default())
-        ar["dev"], ar["dev_label"] = self.audio_dev, getattr(self, "audio_dev_label", "") or ""
-        spec["audio"] = ar
+        spec["audio"] = P.ar_clean(json.loads(json.dumps(self.ar)))
+        spec["vst"] = P.vst_clean(self.vst)
         spec["split"] = self.src.num if self.src is not None else None
         scs = QGuiApplication.screens()
         spec["screen"] = qt_screen_geo(scs[self.screen_idx]) if self.screen_idx is not None and 0 <= self.screen_idx < len(scs) else None
@@ -5563,30 +7044,6 @@ class OutputCard(QFrame, OutputIO, OutputIO2):
             self.eng.m.vf = f"lavfi=[{deint}]" if deint else ""
         except Exception:
             pass
-
-    def _audio_menu(self):
-        m = QMenu(self)
-        try:
-            devs = [d for d in (self.eng.m.audio_device_list or []) if isinstance(d, dict) and d.get("name")]
-        except Exception:
-            devs = []
-        for d in devs:
-            name, desc = d["name"], d.get("description") or d["name"]
-            a = m.addAction(desc if name != "auto" else self.win.T("ar_default_dev"), lambda n=name, ds=desc: self._set_audio(n, ds))
-            a.setCheckable(True)
-            a.setChecked(name == self.audio_dev)
-        m.exec(self.audio_lbl.mapToGlobal(self.audio_lbl.rect().bottomLeft()))
-
-    def _set_audio(self, name, label=""):
-        self.audio_dev, self.audio_dev_label = name, label
-        for e in [self.eng] + [pp["eng"] for pp in self.eng.pips.values()]:
-            try:
-                e.m.audio_device = name
-            except Exception:
-                pass
-        txt = self.win.T("ar_default_dev") if name == "auto" else (label or name)
-        self.audio_lbl.setText(f"{txt} · 1←L  2←R")
-        self.win.mark_dirty()
 
     def _to_mark(self, which):
         it = self.eng.cur
@@ -5733,6 +7190,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2):
         self.btns["play"].setIcon(mat_icon(n, P.ICON_COLOR.get(n, th["FG"]), 18))
 
     def close_(self):
+        self.pa_stop()
         self.close_io2()
         self.ndi_stop()
         self.vcam_stop()
@@ -6567,6 +8025,13 @@ class MainWindow(QMainWindow):
         self._cd_tm = QTimer(self)
         self._cd_tm.timeout.connect(self._cd_watch)
         self._cd_tm.start(200)
+        self.eq_master, self.agc_master = None, False         # general EQ / AGC (Audio Options › Effects), saved in the show
+        self._vu_tm = QTimer(self)
+        self._vu_tm.timeout.connect(self._vu_tick)
+        self._vu_tm.start(90)
+        self._aud_tm = QTimer(self)
+        self._aud_tm.timeout.connect(self._aud_tick)
+        self._aud_tm.start(500)
         self.feeds.changed.connect(self._feed_changed)
         self.pv_item = None
         self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
@@ -6769,7 +8234,7 @@ class MainWindow(QMainWindow):
         self.up_btn = self.ibtn("arrow_upward", "", lambda: self.move_selected(-1), "   ")
         self.down_btn = self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   ")
         for w in [self.import_btn, self.group_btn, self.view_btn,
-                  self.kbtn("btn_audio_routing", self.todo), self.kbtn("btn_pip", self.pip_settings), self.kbtn("btn_triggers", self.todo),
+                  self.kbtn("btn_audio_routing", lambda: AudioDialog.open_for(self)), self.kbtn("btn_pip", self.pip_settings), self.kbtn("btn_triggers", self.todo),
                   self.kbtn("btn_vcall_opts", self.todo), self.up_btn, self.down_btn, self.kbtn("btn_about", self._about)] \
                 + self.pp_extra:
             bar.addWidget(w)
@@ -8685,7 +10150,6 @@ class MainWindow(QMainWindow):
         eng.aspect = it.get("aspect") or "fit"
         try:
             eng.m.mute = bool(it.get("mute") or o.mute.isChecked())
-            eng.m.volume_gain = float(it.get("gain_db") or 0.0)
         except Exception:
             pass
         eng.opacity = 0.0 if fi > 0 else 1.0
@@ -8938,6 +10402,31 @@ class MainWindow(QMainWindow):
                 o.tc_clock_update()
         if not busy:
             self._io_tm.stop()
+
+    def _vu_tick(self):
+        for o in self.outs:
+            if o.src is None:
+                o.vu_tick()
+
+    def _aud_tick(self):
+        """Every 0.5 s: the filters follow the item each output plays; VST chains built / the PortAudio engine taken or left."""
+        for o in self.outs:
+            if o.src is not None:
+                continue
+            try:
+                o.fx_sync()
+                o.vst_tick()
+            except Exception as exc:
+                P.diag_log(f"qt audio tick {o.name.text()}: {exc}")
+
+    def fx_changed(self):
+        """Audio Options › Effects: a volume / EQ / AGC moved -> every output follows (throttled)."""
+        if getattr(self, "_fx_job", None) is None:
+            self._fx_job = QTimer(self)
+            self._fx_job.setSingleShot(True)
+            self._fx_job.timeout.connect(lambda: [o.fx_sync() for o in self.outs if o.src is None])
+        self._fx_job.start(120)
+        self.mark_dirty()
 
     def rec_tick_start(self):
         if getattr(self, "_rec_tm", None) is None:
@@ -9829,6 +11318,9 @@ class MainWindow(QMainWindow):
             o.setParent(None)
         self.outs = []
         self._raw = d
+        st_ = d.get("settings") if isinstance(d.get("settings"), dict) else {}
+        self.eq_master = P.eq_clean(st_.get("eq_master")) or None
+        self.agc_master = P.agc_level(st_.get("agc_master")) or False
         for spec in d.get("outputs") or []:
             self.add_output(spec)
         if not self.outs:
@@ -9881,6 +11373,9 @@ class MainWindow(QMainWindow):
     def _show_data(self):
         base = dict(getattr(self, "_raw", None) or {})
         base.update({"app": P.APP_ID, "version": 4})        # (the classic interface's show format)
+        st_ = dict(base.get("settings") or {})
+        st_.update({"eq_master": P.eq_clean(self.eq_master), "agc_master": P.agc_level(self.agc_master) or False})
+        base["settings"] = st_
         outs = []
         for o in self.outs:
             outs.append(o.spec_out())

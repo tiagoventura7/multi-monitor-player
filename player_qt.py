@@ -31,9 +31,9 @@ except ImportError:                                           # (NDI output, rec
     np = None
 
 from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF
-from PySide6.QtGui import (QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
+from PySide6.QtGui import (QFontMetricsF, QVector4D, QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
                            QPixmap, QShortcut, QImage, QPen, QFont)
-from PySide6.QtWidgets import (QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QPlainTextEdit, QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QSpinBox, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
                                QScrollArea, QSlider, QSplitter, QTableWidget, QTableWidgetItem, QHeaderView,
@@ -390,6 +390,7 @@ class OutputEngine(QObject):
     """One output's picture, made ONCE into an OpenGL texture that every view of the output shows: an mpv player (mpv render
     API into a framebuffer) or, for the items the app draws itself (countdown…), a picture painted by Qt. It also does the
     fades: the views draw the texture with self.opacity (over black) and the volume follows it."""
+    tp_res_fn = staticmethod(lambda it: (1280, 720))   # (the teleprompter's script size: set by the main window)
     frame = Signal()
     timepos = Signal(float, float)                    # position, duration
     state = Signal(bool, bool)                        # paused, idle
@@ -571,6 +572,16 @@ class OutputEngine(QObject):
         elif not done:
             cd["_done"] = False
         T = self._cd_t
+        if cd.get("tp") is not None:                    # teleprompter: its text (scrolled) at the script resolution
+            rx, ry = OutputEngine.tp_res_fn(it)
+            ass = P.tp_ass(cd["tp"], tp_lines_for(it, rx), rx, ry)
+            if ass != self._cd_last:
+                self._cd_last = ass
+                try:
+                    self.m.command("osd-overlay", 1, "ass-events", ass, rx, ry)
+                except Exception:
+                    pass
+            return
         try:
             ass = P.cd_ass(cd, it.get("name") or "", now, "", wall=datetime.datetime.now(), days=T("cd_days"),
                            months=T("cd_months"), full=T("cd_full_date"))
@@ -7414,7 +7425,8 @@ def item_from_raw(raw, it):
 def item_to_raw(it, pos):
     raw = {k: v for k, v in it.items() if k not in _INTERNAL and not k.startswith("_")}
     raw["capture"] = it.get("cap") if it.get("is_capture") else None
-    raw["countdown"] = ({k: v for k, v in it["cd"].items() if k not in ("running", "acc", "t0") and not k.startswith("_")}
+    raw["countdown"] = ({k: (P.tp_save(v) if k == "tp" and isinstance(v, dict) else v) for k, v in it["cd"].items()
+                         if k not in ("running", "acc", "t0") and not k.startswith("_")}
                         if it.get("is_countdown") and it.get("cd") else None)
     raw["slideshow"] = it.get("ss") if it.get("is_slideshow") else None
     raw["ndi"] = bool(it.get("is_ndi"))
@@ -8357,7 +8369,7 @@ class TriggerEngine:
                 elif self.mv is not None:
                     self.mv.close()
             elif a in ("co_on", "co_off"):
-                raise RuntimeError("Output Composto — " + self.t("todo"))
+                (self.co_start if a == "co_on" else self.co_stop)()
             elif a in ("trigger_on", "trigger_off"):
                 for t2 in self.trg_list():
                     if str(t2["id"]) == str(ref):
@@ -9838,6 +9850,1365 @@ class SpecialItems:
             auds.pop(it["id"], None)
 
 
+# ---------------------------------------------------------------------------------------------------------------- teleprompter
+def tp_lines_for(it, rx):
+    """The teleprompter text wrapped to the picture's width (measured with the chosen font, cached on the item)."""
+    tp = it["cd"]["tp"]
+    key = (tp["text"], tp["font"], tp["size"], rx)
+    cache = it.get("_tpc")
+    if cache and cache[0] == key:
+        return cache[1]
+    try:
+        f = QFont(tp["font"] or "Arial")
+        f.setPixelSize(max(1, round(tp["size"])))
+        fm = QFontMetricsF(f)
+        measure = fm.horizontalAdvance
+    except Exception:
+        measure = lambda t: len(t) * tp["size"] * 0.55
+    lines = P.tp_wrap(tp["text"], rx * 0.92, measure)
+    it["_tpc"] = (key, lines)
+    return lines
+
+
+class TpDialog(QDialog):
+    """Teleprompter (the classic window): output, the text (in the picture's look), font, size, colours, import a document,
+    mirrors, start from the bottom, speed (negative = backwards), automatic / manual scrolling, Play / Stop. The text box follows
+    the scroll shown on the output; the mouse wheel changes the speed (automatic) or scrolls (manual)."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, win, it):
+        d = cls._open.get(it["id"])
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls._open[it["id"]] = cls(win, it)
+        d.show()
+
+    def __init__(self, win, it):
+        super().__init__(win)
+        self.win, self.it = win, it
+        T = win.T
+        tp = self.tp = it["cd"]["tp"]
+        self.setWindowTitle(T("tp_title").format(name=it.get("name") or "Teleponto"))
+        self.setMinimumSize(520, 560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 10, 10, 10)
+        g = QGridLayout()
+        g.addWidget(QLabel(T("tp_output")), 0, 0)
+        self.out_cb = QComboBox()
+        self.outs = [o for o in win.outs if o.src is None]
+        self.out_cb.addItems([f"{o.num} — {o.name.text()}" for o in self.outs])
+        self.out_cb.setCurrentIndex(next((k for k, o in enumerate(self.outs) if o.num == it.get("output")), 0))
+        self.out_cb.activated.connect(self.on_out)
+        g.addWidget(self.out_cb, 0, 1, 1, 3)
+        v.addLayout(g)
+        self.TW = 460
+        self.txt = QPlainTextEdit()
+        self.txt.setPlainText(tp["text"])
+        self.txt.textChanged.connect(self.on_text)
+        self.txt.wheelEvent = self.on_wheel
+        v.addWidget(self.txt, 0, Qt.AlignHCenter)
+        g2 = QGridLayout()
+        g2.addWidget(QLabel(T("tp_font")), 0, 0)
+        from PySide6.QtWidgets import QFontComboBox, QDoubleSpinBox, QColorDialog
+        self._QColorDialog = QColorDialog
+        self.font_cb = QFontComboBox()
+        self.font_cb.setCurrentFont(QFont(tp["font"] or "Arial"))
+        self.font_cb.currentFontChanged.connect(lambda _f: self.on_font())
+        g2.addWidget(self.font_cb, 0, 1)
+        g2.addWidget(QLabel(T("tp_size")), 0, 2, Qt.AlignRight)
+        self.size_sp = QDoubleSpinBox()
+        self.size_sp.setRange(16, 300)
+        self.size_sp.setSingleStep(4)
+        self.size_sp.setDecimals(0)
+        self.size_sp.setValue(tp["size"])
+        self.size_sp.valueChanged.connect(lambda _v: self.on_font())
+        g2.addWidget(self.size_sp, 0, 3)
+        g2.setColumnStretch(1, 1)
+        v.addLayout(g2)
+        crow = QHBoxLayout()
+        self.sw = {}
+        for key, lab in (("color", "tp_color"), ("bg", "tp_bg")):
+            crow.addWidget(QLabel(T(lab)))
+            b = QPushButton()
+            b.setFixedSize(40, 22)
+            b.clicked.connect(lambda _=False, k=key: self.pick(k))
+            self.sw[key] = b
+            crow.addWidget(b)
+            crow.addSpacing(10)
+        crow.addWidget(win.ibtn("file_open", "", self.import_doc, T("tp_import")))
+        crow.addStretch(1)
+        v.addLayout(crow)
+        frow = QHBoxLayout()
+        self.flags = {}
+        for key, lab in (("mx", "tp_mx"), ("my", "tp_my"), ("from_bottom", "tp_from_bottom")):
+            c = QCheckBox(T(lab))
+            c.setChecked(bool(tp[key]))
+            c.toggled.connect(lambda on, k=key: (self.tp.__setitem__(k, bool(on)), self.win.tp_redraw(self.it)))
+            frow.addWidget(c)
+            self.flags[key] = c
+        frow.addStretch(1)
+        v.addLayout(frow)
+        srow = QHBoxLayout()
+        srow.addWidget(QLabel(T("tp_speed")))
+        self.speed = QSlider(Qt.Horizontal)
+        self.speed.setRange(-600, 600)
+        self.speed.setValue(int(tp["speed"]))
+        self.speed.valueChanged.connect(self.on_speed)
+        srow.addWidget(self.speed, 1)
+        self.speed_e = QLineEdit(f"{tp['speed']:.0f}")
+        self.speed_e.setFixedWidth(60)
+        self.speed_e.editingFinished.connect(self.speed_typed)
+        srow.addWidget(self.speed_e)
+        v.addLayout(srow)
+        self.auto = QCheckBox(T("tp_auto"))
+        self.auto.setChecked(tp.get("auto", True))
+        self.auto.toggled.connect(self.on_auto)
+        v.addWidget(self.auto)
+        hl = QLabel(T("tp_wheel_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        foot.addWidget(win.ibtn("play_arrow", "accent", self.do_play, T("tp_play")))
+        foot.addWidget(win.ibtn("stop", "", self.do_stop, T("tp_stop")))
+        foot.addStretch(1)
+        v.addLayout(foot)
+        self.shown = None
+        self.style_text()
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.follow)
+        self.tm.start(50)
+
+    def asp(self):
+        rx, ry = self.win.tp_res(self.it)
+        return rx / ry
+
+    def style_text(self):
+        tp = self.tp
+        th = max(60, int(self.TW / self.asp()))
+        self.txt.setFixedSize(self.TW, th)
+        f = QFont(tp["font"] or "Arial")
+        f.setPixelSize(max(6, round(tp["size"] * th / 720)))
+        self.txt.setFont(f)
+        self.txt.setStyleSheet(f"QPlainTextEdit{{background:{tp['bg']}; color:{tp['color']}; border:1px solid #555;}}")
+        for k, b in self.sw.items():
+            b.setStyleSheet(f"background:{tp[k]}; border:1px solid #888;")
+
+    def on_text(self):
+        self.tp["text"] = self.txt.toPlainText()[:300000]
+        self.win.tp_redraw(self.it)
+        self.win.mark_dirty()
+
+    def on_out(self, k):
+        if 0 <= k < len(self.outs):
+            self.it["output"] = self.outs[k].num
+            self.win.refresh_rows()
+            self.style_text()
+
+    def on_font(self):
+        self.tp["font"] = re.sub(r"[{}\\,;]", "", self.font_cb.currentFont().family())[:60] or "Arial"
+        self.tp["size"] = max(16.0, min(300.0, float(self.size_sp.value())))
+        self.style_text()
+        self.win.tp_redraw(self.it)
+        self.win.mark_dirty()
+
+    def pick(self, key):
+        c = self._QColorDialog.getColor(QColor(self.tp[key]), self)
+        if c.isValid():
+            self.tp[key] = c.name().upper()
+            self.style_text()
+            self.win.tp_redraw(self.it)
+            self.win.mark_dirty()
+
+    def import_doc(self):
+        T = self.win.T
+        exts = " ".join("*" + e for e in sorted(P.TP_DOC_EXT))
+        pth, _ = QFileDialog.getOpenFileName(self, T("tp_import"), "", f"{T('tp_doc_types')} ({exts});;{T('ft_all')} (*.*)")
+        if not pth:
+            return
+        text, err = P.tp_read_document(pth)
+        if err or not text.strip():
+            QMessageBox.critical(self, T("tp_import"), T("tp_import_pdf") if err == "pypdf" else
+                                 T("tp_import_fail").format(err=err or T("tp_import_empty")))
+            return
+        if self.txt.toPlainText().strip() and QMessageBox.question(self, T("tp_import"), T("tp_import_replace")) != QMessageBox.Yes:
+            self.txt.setPlainText(self.txt.toPlainText() + "\n\n" + text)
+        else:
+            self.txt.setPlainText(text)
+        self.win.status(T("tp_imported").format(name=os.path.basename(pth), n=len(text)))
+
+    def on_speed(self, val):
+        self.tp["speed"] = float(val)
+        self.speed_e.setText(f"{val:.0f}")
+
+    def speed_typed(self):
+        try:
+            val = max(-1000.0, min(1000.0, float(self.speed_e.text().replace(",", "."))))
+        except ValueError:
+            return
+        self.tp["speed"] = val
+        self.speed.blockSignals(True)
+        self.speed.setValue(int(max(-600, min(600, val))))
+        self.speed.blockSignals(False)
+
+    def on_auto(self, on):
+        self.tp["auto"] = bool(on)
+        if on and self.tp["running"]:
+            self.tp["last"] = time.monotonic()
+
+    def on_wheel(self, e):
+        notches = e.angleDelta().y() / 120.0
+        self.win.tp_wheel(self.it, notches)
+        self.speed.blockSignals(True)
+        self.speed.setValue(int(max(-600, min(600, self.tp["speed"]))))
+        self.speed.blockSignals(False)
+        self.speed_e.setText(f"{self.tp['speed']:.0f}")
+        e.accept()
+
+    def keyPressEvent(self, e):
+        if not self.tp.get("auto", True):
+            n = {Qt.Key_Up: 1, Qt.Key_Down: -1, Qt.Key_PageUp: 3, Qt.Key_PageDown: -3}.get(e.key())
+            if n is not None:
+                self.win.tp_wheel(self.it, n)
+                return
+        super().keyPressEvent(e)
+
+    def follow(self):
+        tp = self.tp
+        if self.shown == tp["off"] and not tp["running"]:
+            return
+        self.shown = tp["off"]
+        th = max(60, int(self.TW / self.asp()))
+        px = max(0.0, tp["off"] - (720 if tp["from_bottom"] else 0)) * th / 720.0
+        sb = self.txt.verticalScrollBar()
+        doc_h = self.txt.document().size().height() * QFontMetricsF(self.txt.font()).lineSpacing()
+        if sb.maximum() > 0 and doc_h > 0:
+            sb.setValue(int(min(sb.maximum(), sb.maximum() * px / max(1.0, doc_h - th))))
+        else:
+            sb.setValue(0)
+
+    def do_play(self):
+        self.on_out(self.out_cb.currentIndex())
+        self.win.play_item(self.it)
+        self.shown = None
+        if not self.tp["running"] and self.win.tp_players(self.it):
+            self.win.tp_start(self.it)
+
+    def do_stop(self):
+        self.win.tp_stop(self.it)
+        o = self.win.out_by_num(self.it.get("output"))
+        if o is not None and o.eng.cur is self.it:
+            self.win.stop_output(o)
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        TpDialog._open.pop(self.it["id"], None)
+        super().closeEvent(e)
+
+
+class Teleprompter:
+    def add_teleprompter(self):
+        cd = P.cd_default()
+        cd.update(auto_start=False, tp=P.tp_default())
+        base = self.T("tp_default_name")
+        used = {it.get("name") for it in self.items}
+        n = 1
+        while f"{base} {n}" in used:
+            n += 1
+        it = self._new_item("countdown://pending", is_countdown=True, cd=cd, name=f"{base} {n}")
+        it["path"] = "countdown://" + it["id"]
+        self._add_item(it)
+        TpDialog.open_for(self, it)
+        return it
+
+    def tp_res(self, it):
+        """Script resolution of the teleprompter picture: 720 lines high, width from the aspect of the item's output."""
+        o = self.out_by_num(it.get("output"))
+        W, H = o.out_size() if o is not None else (1280, 720)
+        asp = W / max(1, H)
+        return max(160, int(round(720 * asp / 2.0)) * 2), 720
+
+    def tp_players(self, it):
+        res = [o.eng for o in self.outs if o.src is None and o.eng.cur is it]
+        if self.pv_item is it and self.stack.currentIndex() == 2:
+            res.append(self.pv_eng)
+        for o in self.outs:
+            res += [o.eng.pips[n]["eng"] for n, x in o.eng.pip_items().items() if x is it]
+        return res
+
+    def tp_redraw(self, it):
+        for e in self.tp_players(it):
+            e._cd_last = None
+            e._cd_tick()
+
+    def tp_start(self, it):
+        tp = it["cd"]["tp"]
+        tp["off"], tp["running"], tp["last"] = 0.0, True, time.monotonic()
+        self.refresh_rows()
+        self.tp_redraw(it)
+
+    def tp_stop(self, it):
+        tp = it["cd"]["tp"]
+        tp["running"], tp["off"] = False, 0.0
+        self.refresh_rows()
+        self.tp_redraw(it)
+
+    def tp_tick(self):
+        now = time.monotonic()
+        for it in self.items:
+            cd = it.get("cd")
+            tp = cd.get("tp") if (it.get("is_countdown") and cd) else None
+            if tp is None or not tp["running"]:
+                continue
+            if not self.tp_players(it):
+                tp["running"] = False
+                self.refresh_rows()
+                continue
+            dt, tp["last"] = min(0.25, now - tp["last"]), now
+            if not tp.get("auto", True):
+                continue
+            tp["off"] = max(0.0, tp["off"] + tp["speed"] * dt)
+            rx, ry = self.tp_res(it)
+            if tp["speed"] > 0 and tp["off"] >= P.tp_end(tp, len(tp_lines_for(it, rx)), ry):
+                tp["running"] = False
+                self.refresh_rows()
+            self.tp_redraw(it)
+
+    def tp_wheel(self, it, notches):
+        tp = it["cd"]["tp"]
+        if tp.get("auto", True):
+            tp["speed"] = max(-1000.0, min(1000.0, tp["speed"] - 10.0 * notches))
+            return
+        rx, ry = self.tp_res(it)
+        end = P.tp_end(tp, len(tp_lines_for(it, rx)), ry)
+        tp["off"] = max(0.0, min(end, tp["off"] - notches * P.tp_line_h(tp) * 3))
+        self.tp_redraw(it)
+
+
+# ---------------------------------------------------------------------------------------------------------------- Output Composto
+CO_VS = """
+attribute highp vec4 pos;
+attribute highp vec2 tc;
+attribute highp vec2 uv;
+varying highp vec2 v_tc;
+varying highp vec2 v_uv;
+void main() { gl_Position = pos; v_tc = tc; v_uv = uv; }
+"""
+CO_FS = """
+uniform sampler2D tex;
+uniform highp vec4 blend;
+uniform highp float alpha;
+varying highp vec2 v_tc;
+varying highp vec2 v_uv;
+highp float ramp(highp float c, highp float s) { return s <= 0.0 ? 1.0 : (1.0 - cos(3.14159265 * clamp(c / s, 0.0, 1.0))) / 2.0; }
+void main() {
+    highp float a = ramp(v_uv.x, blend.x) * ramp(1.0 - v_uv.x, blend.z) * ramp(v_uv.y, blend.y) * ramp(1.0 - v_uv.y, blend.w);
+    gl_FragColor = vec4(texture2D(tex, v_tc).rgb, a * alpha);
+}
+"""
+
+
+def homography(src, dst):
+    """3x3 matrix mapping 4 points src -> dst (lists of (x, y))."""
+    A, b = [], []
+    for (x, y), (u, v) in zip(src, dst):
+        A.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
+        b.append(u)
+        A.append([0, 0, 0, x, y, 1, -v * x, -v * y])
+        b.append(v)
+    try:
+        h = np.linalg.solve(np.array(A, dtype=float), np.array(b, dtype=float))
+    except Exception:
+        return None
+    return np.array([[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1.0]])
+
+
+class CoState:
+    """The composite canvas (the classic interface's data): screens (geometry, ticked, place on the layout, rotation, scale) and slices
+    (output / input, place as fractions of the canvas, crop, rotation, mirror, fit, edge blend, corner pin)."""
+
+    def __init__(self):
+        self.scr, self.tiles, self.uid = [], [], 0
+        self.ox = self.oy = 0
+        self.cw, self.ch = 1920, 1080
+        self.on = False
+        self.out_num, self.out_res_auto = None, None
+
+    def sync_screens(self):
+        have = {tuple(s["geo"]) for s in self.scr}
+        for sc in QGuiApplication.screens():
+            g = tuple(qt_screen_geo(sc))
+            if g not in have:
+                have.add(g)
+                self.scr.append({"geo": g, "on": False, "px": float(g[0]), "py": float(g[1]), "rot": 0, "k": [1.0, 1.0], "lock": True})
+        self.recalc()
+
+    def present(self):
+        return {tuple(qt_screen_geo(sc)) for sc in QGuiApplication.screens()}
+
+    def active(self):
+        pres = self.present()
+        return [s for s in self.scr if s["on"] and tuple(s["geo"]) in pres]
+
+    def recalc(self):
+        act = self.active()
+        if act:
+            boxes = [P.co_scr_box(s) for s in act]
+            x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+            x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+            self.ox, self.oy = int(round(x0)), int(round(y0))
+            self.cw, self.ch = max(2, int(round(x1 - x0))), max(2, int(round(y1 - y0)))
+        else:
+            self.ox, self.oy, self.cw, self.ch = 0, 0, 1920, 1080
+
+    def relayout(self, fn):
+        """fn changes the screens: every slice keeps its place on the layout (not on the resized canvas)."""
+        had = bool(self.active())
+        ox, oy, cw, ch = self.ox, self.oy, self.cw, self.ch
+        boxes = [(t, ox + t["x"] * cw, oy + t["y"] * ch, t["w"] * cw, t["h"] * ch) for t in self.tiles]
+        fn()
+        self.recalc()
+        if had and self.active():
+            for t, X, Y, W, H in boxes:
+                t["w"], t["h"] = max(0.02, min(1.0, W / self.cw)), max(0.02, min(1.0, H / self.ch))
+                t["x"] = max(0.0, min(1 - t["w"], (X - self.ox) / self.cw))
+                t["y"] = max(0.0, min(1 - t["h"], (Y - self.oy) / self.ch))
+
+    def add_tile(self, kind, ref, box=None):
+        self.uid += 1
+        w = 0.3
+        h = min(0.9, w * (self.cw / self.ch) * 9 / 16)
+        x, y, w, h = box if box else (0.5 - w / 2, 0.5 - h / 2, w, h)
+        t = {"uid": self.uid, "kind": kind, "ref": ref, "x": x, "y": y, "w": w, "h": h, "crop": [0.0] * 4, "rot": 0,
+             "fx": False, "fy": False, "pin": None, "blend": [0.0] * 4, "aspect": "fit", "keep_ar": False}
+        self.tiles.append(t)
+        return t
+
+    def to_data(self, items):
+        idx = {it["id"]: k for k, it in enumerate(items)}
+        tiles = []
+        for t in self.tiles:
+            ref = t["ref"] if t["kind"] == "out" else idx.get(t["ref"])
+            if ref is None:
+                continue
+            tiles.append({"kind": t["kind"], "ref": ref, **{k: round(t[k], 5) for k in ("x", "y", "w", "h")},
+                          "crop": [round(v, 4) for v in t["crop"]], "rot": t["rot"], "fx": t["fx"], "fy": t["fy"],
+                          "pin": [round(v, 4) for v in t["pin"]] if t["pin"] else None,
+                          "blend": [round(v, 4) for v in t["blend"]], "aspect": t["aspect"], "keep_ar": bool(t.get("keep_ar"))})
+        return {"screens": [{"geo": list(s["geo"]), "on": bool(s["on"]), "x": round(s["px"]), "y": round(s["py"]), "rot": s["rot"],
+                             "k": [round(v, 5) for v in P.co_scr_k(s)], "lock": s.get("lock", True) is not False} for s in self.scr],
+                "tiles": tiles, "out_num": self.out_num, "out_res_auto": self.out_res_auto}
+
+    def load(self, raw, items):
+        self.scr, self.tiles = [], []
+
+        def num(v, d, lo, hi):
+            return float(max(lo, min(hi, v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else d
+
+        def isgeo(g):
+            return isinstance(g, (list, tuple)) and len(g) == 4 and all(isinstance(v, int) and not isinstance(v, bool) for v in g)
+        if isinstance(raw, dict):
+            self.out_num = raw.get("out_num") if isinstance(raw.get("out_num"), int) and not isinstance(raw.get("out_num"), bool) else None
+            self.out_res_auto = raw["out_res_auto"][:20] if isinstance(raw.get("out_res_auto"), str) else None
+            for r in raw.get("screens") or []:
+                if isinstance(r, dict) and isgeo(r.get("geo")) and not any(tuple(r["geo"]) == tuple(s["geo"]) for s in self.scr):
+                    self.scr.append({"geo": tuple(r["geo"]), "on": r.get("on") is True,
+                                     "px": num(r.get("x"), r["geo"][0], -100000, 100000), "py": num(r.get("y"), r["geo"][1], -100000, 100000),
+                                     "rot": r.get("rot") if r.get("rot") in (0, 90, 180, 270) else 0,
+                                     "k": ([num(v, 1.0, 0.05, 20.0) for v in r["k"][:2]] if isinstance(r.get("k"), list) and len(r["k"]) == 2
+                                           else [1.0, 1.0]), "lock": r.get("lock") is not False})
+            for r in raw.get("tiles") or []:
+                if not isinstance(r, dict) or r.get("kind") not in ("out", "in") or not isinstance(r.get("ref"), int):
+                    continue
+                if r["kind"] == "in":
+                    if not (0 <= r["ref"] < len(items)):
+                        continue
+                    ref = items[r["ref"]]["id"]
+                else:
+                    ref = r["ref"]
+                crop, blend, pin = r.get("crop"), r.get("blend"), r.get("pin")
+                t = self.add_tile(r["kind"], ref, (num(r.get("x"), 0.0, 0.0, 1.0), num(r.get("y"), 0.0, 0.0, 1.0),
+                                                   max(0.03, num(r.get("w"), 0.3, 0.0, 1.0)), max(0.03, num(r.get("h"), 0.3, 0.0, 1.0))))
+                t.update({"crop": [num(v, 0.0, 0.0, 0.9) for v in crop[:4]] if isinstance(crop, list) and len(crop) == 4 else [0.0] * 4,
+                          "blend": [num(v, 0.0, 0.0, 0.5) for v in blend[:4]] if isinstance(blend, list) and len(blend) == 4 else [0.0] * 4,
+                          "rot": r.get("rot") if r.get("rot") in (0, 90, 180, 270) else 0, "fx": bool(r.get("fx")), "fy": bool(r.get("fy")),
+                          "pin": [num(v, 0.0, 0.0, 1.0) for v in pin[:8]] if isinstance(pin, list) and len(pin) == 8 else None,
+                          "aspect": r.get("aspect") if r.get("aspect") in ("fit", "stretch", "fill") else "fit",
+                          "keep_ar": r.get("keep_ar") is True})
+        self.sync_screens()
+
+
+class CoScreen(QOpenGLWidget):
+    """One screen of the composite output (full screen, no frame): the part of the canvas that falls on it, every slice drawn with
+    its crop / rotation / mirror / fit, corner pin (perspective) and soft edge blend - the same picture as the classic interface."""
+
+    def __init__(self, win, s):
+        super().__init__(None, Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.win, self.s = win, s
+        self.prog = None
+        self.setCursor(Qt.BlankCursor)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        g = s["geo"]
+        sc = next((x for x in QGuiApplication.screens() if tuple(qt_screen_geo(x)) == tuple(g)), None)
+        if sc is not None:
+            self.setScreen(sc)
+            self.setGeometry(sc.geometry())
+
+    def initializeGL(self):
+        from PySide6.QtOpenGL import QOpenGLShaderProgram, QOpenGLShader
+        self.prog = QOpenGLShaderProgram(self)
+        self.prog.addShaderFromSourceCode(QOpenGLShader.Vertex, CO_VS)
+        self.prog.addShaderFromSourceCode(QOpenGLShader.Fragment, CO_FS)
+        self.prog.bindAttributeLocation("pos", 0)
+        self.prog.bindAttributeLocation("tc", 1)
+        self.prog.bindAttributeLocation("uv", 2)
+        if not self.prog.link():
+            P.diag_log(f"qt composite shader: {self.prog.log()}")
+
+    def mouseDoubleClickEvent(self, e):
+        self.win.co_stop()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.win.co_stop()
+
+    def paintGL(self):
+        f = self.context().functions()
+        f.glClearColor(0, 0, 0, 1)
+        f.glClear(0x4000)
+        if self.win.acts["blackout"].isChecked() or self.prog is None or not self.prog.isLinked() or np is None:
+            return
+        dpr = self.devicePixelRatio()
+        W, H = self.width() * dpr, self.height() * dpr
+        co = self.win.co
+        s = self.s
+        bx, by, bw, bh = P.co_scr_box(s)
+        rot = s.get("rot", 0)
+        pw, ph = (W, H) if rot in (0, 180) else (H, W)       # the picture (before the screen's rotation)
+
+        def to_ndc(X, Y):
+            lx, ly = (X - bx) / bw * pw, (Y - by) / bh * ph
+            if rot == 90:
+                px_, py_ = ph - ly, lx
+            elif rot == 180:
+                px_, py_ = pw - lx, ph - ly
+            elif rot == 270:
+                px_, py_ = ly, pw - lx
+            else:
+                px_, py_ = lx, ly
+            return 2.0 * px_ / W - 1.0, 1.0 - 2.0 * py_ / H
+        f.glEnable(0x0BE2)
+        f.glBlendFunc(0x0302, 0x0303)
+        self.prog.bind()
+        self.prog.setUniformValue1i("tex", 0)
+        for t in co.tiles:
+            eng = self.win.co_engine(t)
+            if eng is None:
+                continue
+            tex = eng.texture()
+            if tex is None or eng.opacity <= 0.001:
+                continue
+            tx, ty, TW, TH = co.ox + t["x"] * co.cw, co.oy + t["y"] * co.ch, t["w"] * co.cw, t["h"] * co.ch
+            if tx > bx + bw or ty > by + bh or tx + TW < bx or ty + TH < by:
+                continue
+            tid, sw, sh = tex
+            l, tp, r, b = [min(0.9, max(0.0, float(v))) for v in t["crop"]]
+            s0, t0, s1, t1 = l, tp, 1 - r, 1 - b                 # the source part (texture coords, top-down)
+            cw_src, ch_src = sw * (s1 - s0), sh * (t1 - t0)
+            if t["rot"] in (90, 270):
+                cw_src, ch_src = ch_src, cw_src
+            asp = t["aspect"]
+            u0, v0, u1, v1 = 0.0, 0.0, 1.0, 1.0                 # the content in the tile (fractions)
+            if asp == "fit" and cw_src > 0 and ch_src > 0:
+                k = min(TW / cw_src, TH / ch_src)
+                fw, fh = cw_src * k / TW, ch_src * k / TH
+                u0, v0, u1, v1 = (1 - fw) / 2, (1 - fh) / 2, (1 + fw) / 2, (1 + fh) / 2
+            elif asp == "fill" and cw_src > 0 and ch_src > 0:  # (the source is cut more so it fills the tile exactly)
+                k = max(TW / cw_src, TH / ch_src)
+                kx, ky = (TW / k) / cw_src, (TH / k) / ch_src  # kept part of the (rotated) content
+                if t["rot"] in (90, 270):
+                    kx, ky = ky, kx
+                ds, dt = (s1 - s0) * (1 - kx) / 2, (t1 - t0) * (1 - ky) / 2
+                s0, s1, t0, t1 = s0 + ds, s1 - ds, t0 + dt, t1 - dt
+            # texture corners as shown: TL TR BL BR after rotation (clockwise) and mirrors
+            src = [(s0, t0), (s1, t0), (s0, t1), (s1, t1)]
+            if t["rot"] == 90:
+                src = [src[2], src[0], src[3], src[1]]
+            elif t["rot"] == 180:
+                src = [src[3], src[2], src[1], src[0]]
+            elif t["rot"] == 270:
+                src = [src[1], src[3], src[0], src[2]]
+            if t["fx"]:
+                src = [src[1], src[0], src[3], src[2]]
+            if t["fy"]:
+                src = [src[2], src[3], src[0], src[1]]
+            pin = t.get("pin")
+            Hp = homography([(0, 0), (1, 0), (0, 1), (1, 1)], [(pin[0], pin[1]), (pin[2], pin[3]), (pin[4], pin[5]), (pin[6], pin[7])]) \
+                if pin else None
+            Hn = homography([(0, 0), (1, 0), (0, 1), (1, 1)], [to_ndc(tx, ty), to_ndc(tx + TW, ty), to_ndc(tx, ty + TH),
+                                                               to_ndc(tx + TW, ty + TH)])
+            if Hn is None:
+                continue
+            Hm = Hn @ Hp if Hp is not None else Hn
+            corners = [(u0, v0), (u1, v0), (u0, v1), (u1, v1)]
+            verts = []
+            for (u, v), (ts, tt) in zip(corners, src):
+                X, Y, Wc = Hm @ np.array([u, v, 1.0])
+                verts.append((X, Y, 0.0, Wc, ts, tt, u, v))
+            order = [0, 1, 2, 3]
+            data = np.array([verts[k] for k in order], dtype=np.float32)
+            bl = [min(0.5, max(0.0, float(x_))) for x_ in t["blend"]]
+            self.prog.setUniformValue("blend", QVector4D(bl[0], bl[1], bl[2], bl[3]))
+            self.prog.setUniformValue1f("alpha", float(max(0.0, min(1.0, eng.opacity * eng.item_alpha))))
+            f.glActiveTexture(0x84C0)
+            f.glBindTexture(0x0DE1, tid)
+            gl = self._gl()
+            if gl is None:
+                break
+            stride = 8 * 4
+            buf = data.tobytes()
+            for loc, n_, off in ((0, 4, 0), (1, 2, 16), (2, 2, 24)):
+                gl.glEnableVertexAttribArray(loc)
+                gl.glVertexAttribPointer(loc, n_, gl.GL_FLOAT, gl.GL_FALSE, stride, ctypes_ptr(buf, off))
+            gl.glDrawArrays(gl.GL_TRIANGLE_STRIP, 0, 4)
+            for loc in (0, 1, 2):
+                gl.glDisableVertexAttribArray(loc)
+        self.prog.release()
+        f.glDisable(0x0BE2)
+
+    def _gl(self):
+        try:
+            from OpenGL import GL
+            return GL
+        except Exception:
+            return None
+
+
+def ctypes_ptr(buf, off):
+    import ctypes
+    if not hasattr(ctypes_ptr, "keep"):
+        ctypes_ptr.keep = []
+    b = ctypes.create_string_buffer(buf[off:], len(buf) - off) if off else ctypes.create_string_buffer(buf, len(buf))
+    ctypes_ptr.keep = [b] + ctypes_ptr.keep[:8]
+    return b
+
+
+class CoCanvas(QWidget):
+    """The composite editor's canvas: the screens (where they are and how big) and the slices, to place by dragging. Corners resize,
+    Ctrl + corner = corner pin; wheel = zoom; middle button / Shift + drag = move the view; arrows = 1 px (Shift: 10)."""
+
+    def __init__(self, dlg):
+        super().__init__()
+        self.dlg = dlg
+        self.setMinimumSize(520, 360)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.zoom, self.pan = 1.0, QPointF(0, 0)
+        self.drag = None
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, e):
+        if e.source() in self.dlg.lists.values():
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        kind = next((k for k, lw in self.dlg.lists.items() if lw is e.source()), None)
+        if kind is None:
+            return
+        sc, ox, oy = self.view()
+        co = self.dlg.win.co
+        X, Y = (e.position().x() - ox) / sc, (e.position().y() - oy) / sc
+        self.dlg.add_from(kind, ((X - co.ox) / co.cw, (Y - co.oy) / co.ch))
+        e.acceptProposedAction()
+
+    # layout px <-> widget px
+    def view(self):
+        co = self.dlg.win.co
+        boxes = [P.co_scr_box(s) for s in co.scr if tuple(s["geo"]) in co.present()]
+        boxes.append((co.ox, co.oy, co.cw, co.ch))
+        x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+        x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+        sc = min((self.width() - 40) / max(1, x1 - x0), (self.height() - 40) / max(1, y1 - y0)) * self.zoom
+        ox = (self.width() - (x1 - x0) * sc) / 2 - x0 * sc + self.pan.x()
+        oy = (self.height() - (y1 - y0) * sc) / 2 - y0 * sc + self.pan.y()
+        return sc, ox, oy
+
+    def L2W(self, X, Y):
+        sc, ox, oy = self.view()
+        return QPointF(ox + X * sc, oy + Y * sc)
+
+    def tile_rect(self, t):
+        co = self.dlg.win.co
+        a = self.L2W(co.ox + t["x"] * co.cw, co.oy + t["y"] * co.ch)
+        b = self.L2W(co.ox + (t["x"] + t["w"]) * co.cw, co.oy + (t["y"] + t["h"]) * co.ch)
+        return QRectF(a, b)
+
+    def tile_quad(self, t):
+        r = self.tile_rect(t)
+        pin = t.get("pin") or [0, 0, 1, 0, 0, 1, 1, 1]
+        return [QPointF(r.x() + pin[2 * k] * r.width(), r.y() + pin[2 * k + 1] * r.height()) for k in range(4)]
+
+    def scr_rect(self, s):
+        x, y, w, h = P.co_scr_box(s)
+        return QRectF(self.L2W(x, y), self.L2W(x + w, y + h))
+
+    def paintEvent(self, e):
+        win = self.dlg.win
+        co = win.co
+        th = P.THEMES[win.theme]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(), QColor("#050505"))
+        f = QFont(P.UI_FONT)
+        f.setPointSize(8)
+        p.setFont(f)
+        pres = co.present()
+        for k, s in enumerate(co.scr):
+            if tuple(s["geo"]) not in pres:
+                continue
+            r = self.scr_rect(s)
+            sel = self.dlg.sel == ("s", id(s))
+            p.setPen(QPen(QColor(th["ACCENT"] if sel else ("#5a6270" if s["on"] else "#33373d")), 2 if sel else 1,
+                          Qt.SolidLine if s["on"] else Qt.DashLine))
+            p.setBrush(QColor(24, 28, 34) if s["on"] else QColor(12, 12, 14))
+            p.drawRect(r)
+            p.setPen(QColor("#8a93a0"))
+            p.drawText(r.adjusted(6, 4, -4, -4), Qt.AlignLeft | Qt.AlignTop,
+                       f"{self.dlg.scr_label(s)}" + (f"  ↻{s['rot']}°" if s.get("rot") else ""))
+        if co.active():
+            p.setPen(QPen(QColor(th["ACCENT"]), 1, Qt.DotLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(self.L2W(co.ox, co.oy), self.L2W(co.ox + co.cw, co.oy + co.ch)))
+        from PySide6.QtGui import QPolygonF
+        for t in co.tiles:
+            q = self.tile_quad(t)
+            poly = QPolygonF([q[0], q[1], q[3], q[2]])
+            col = QColor(self.dlg.tile_color(t))
+            col.setAlpha(110)
+            sel = self.dlg.sel == ("t", t["uid"])
+            p.setBrush(col)
+            p.setPen(QPen(QColor("white" if sel else "#cfd3d8"), 2 if sel else 1))
+            p.drawPolygon(poly)
+            p.setPen(QColor("white"))
+            p.drawText(self.tile_rect(t).adjusted(6, 4, -4, -4), Qt.AlignLeft | Qt.AlignTop, self.dlg.tile_label(t))
+            if sel:
+                p.setBrush(QColor("white"))
+                for pt in q:
+                    p.drawRect(QRectF(pt.x() - 4, pt.y() - 4, 8, 8))
+        p.end()
+
+    def hits(self, pos):
+        co = self.dlg.win.co
+        res = [("t", t) for t in reversed(co.tiles) if self.tile_rect(t).contains(pos)]
+        res += [("s", s) for s in reversed(co.scr) if tuple(s["geo"]) in co.present() and self.scr_rect(s).contains(pos)]
+        return res
+
+    def mousePressEvent(self, e):
+        pos = e.position()
+        self.setFocus()
+        if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ShiftModifier):
+            self.drag = {"mode": "pan", "p": pos, "pan": QPointF(self.pan)}
+            return
+        if e.button() == Qt.RightButton:
+            self.context(pos, e.globalPosition().toPoint())
+            return
+        t = self.dlg.sel_tile()
+        if t is not None:                                  # a corner of the selected slice: resize / corner pin (Ctrl)
+            for k, pt in enumerate(self.tile_quad(t)):
+                if abs(pos.x() - pt.x()) <= 8 and abs(pos.y() - pt.y()) <= 8:
+                    if e.modifiers() & Qt.ControlModifier or t.get("pin"):
+                        self.drag = {"mode": "pin", "t": t, "k": k}
+                    else:
+                        self.drag = {"mode": "size", "t": t, "k": k, "p": pos, "o": (t["x"], t["y"], t["w"], t["h"])}
+                    return
+        hs = self.hits(pos)
+        if not hs:
+            self.dlg.select(None)
+            return
+        pick = hs[0]
+        cur = self.dlg.sel
+        ids = [("t", h[1]["uid"]) if h[0] == "t" else ("s", id(h[1])) for h in hs]
+        if cur in ids and getattr(self, "_last_click", None) == (round(pos.x()), round(pos.y())):
+            pick = hs[(ids.index(cur) + 1) % len(hs)]      # (clicked again on the same place: the one below)
+        self._last_click = (round(pos.x()), round(pos.y()))
+        if pick[0] == "t":
+            t = pick[1]
+            self.dlg.select(("t", t["uid"]))
+            self.drag = {"mode": "move", "t": t, "p": pos, "o": (t["x"], t["y"])}
+        else:
+            s = pick[1]
+            self.dlg.select(("s", id(s)))
+            self.drag = {"mode": "smove", "s": s, "p": pos, "o": (s["px"], s["py"])}
+
+    def mouseMoveEvent(self, e):
+        d = self.drag
+        if not d:
+            return
+        pos = e.position()
+        co = self.dlg.win.co
+        sc, _ox, _oy = self.view()
+        if d["mode"] == "pan":
+            self.pan = d["pan"] + (pos - d["p"])
+            self.update()
+            return
+        dx, dy = (pos.x() - d["p"].x()) / sc if "p" in d else 0, (pos.y() - d["p"].y()) / sc if "p" in d else 0
+        if d["mode"] == "move":
+            t = d["t"]
+            t["x"] = d["o"][0] + dx / co.cw
+            t["y"] = d["o"][1] + dy / co.ch
+        elif d["mode"] == "size":
+            t, k = d["t"], d["k"]
+            x, y, w, h = d["o"]
+            fx_, fy_ = dx / co.cw, dy / co.ch
+            if k in (0, 2):
+                x, w = x + fx_, w - fx_
+            else:
+                w = w + fx_
+            if k in (0, 1):
+                y, h = y + fy_, h - fy_
+            else:
+                h = h + fy_
+            if w > 0.01 and h > 0.01:
+                t["x"], t["y"], t["w"], t["h"] = x, y, w, h
+        elif d["mode"] == "pin":
+            t, k = d["t"], d["k"]
+            r = self.tile_rect(t)
+            pin = list(t.get("pin") or [0, 0, 1, 0, 0, 1, 1, 1])
+            pin[2 * k] = max(-0.5, min(1.5, (pos.x() - r.x()) / max(1, r.width())))
+            pin[2 * k + 1] = max(-0.5, min(1.5, (pos.y() - r.y()) / max(1, r.height())))
+            t["pin"] = [max(0.0, min(1.0, v)) for v in pin]
+        elif d["mode"] == "smove":
+            s = d["s"]
+            if s.get("lock", True) and s["on"]:
+                return
+            co.relayout(lambda: s.update(px=round(d["o"][0] + dx), py=round(d["o"][1] + dy)))
+        self.dlg.changed()
+
+    def mouseReleaseEvent(self, e):
+        self.drag = None
+
+    def wheelEvent(self, e):
+        self.zoom = max(0.2, min(8.0, self.zoom * (1.15 if e.angleDelta().y() > 0 else 1 / 1.15)))
+        self.dlg.zoom_lbl.setText(f"{round(self.zoom * 100)} %")
+        self.update()
+
+    def keyPressEvent(self, e):
+        t = self.dlg.sel_tile()
+        step = 10 if e.modifiers() & Qt.ShiftModifier else 1
+        d = {Qt.Key_Left: (-step, 0), Qt.Key_Right: (step, 0), Qt.Key_Up: (0, -step), Qt.Key_Down: (0, step)}.get(e.key())
+        co = self.dlg.win.co
+        if e.key() == Qt.Key_Delete and t is not None:
+            self.dlg.remove_tile(t)
+            return
+        if d is not None and t is not None:
+            t["x"] += d[0] / co.cw
+            t["y"] += d[1] / co.ch
+            self.dlg.changed()
+            return
+        super().keyPressEvent(e)
+
+    def context(self, pos, gpos):
+        T = self.dlg.win.T
+        hs = self.hits(pos)
+        if not hs:
+            return
+        m = QMenu(self)
+        kind, obj = hs[0]
+        if kind == "t":
+            self.dlg.select(("t", obj["uid"]))
+            m.addAction(T("co_remove"), lambda: self.dlg.remove_tile(obj))
+            m.addAction(T("co_pin_reset"), lambda: (obj.__setitem__("pin", None), self.dlg.changed()))
+        else:
+            self.dlg.select(("s", id(obj)))
+            sub = m.addMenu(T("co_scr_rot"))
+            for r_ in (0, 90, 180, 270):
+                a = sub.addAction(f"{r_}°", lambda r_=r_: self.dlg.set_rot(obj, r_))
+                a.setCheckable(True)
+                a.setChecked(obj.get("rot", 0) == r_)
+        m.exec(gpos)
+
+
+class CompositeDialog(QDialog):
+    """«Output Composto» editor (the classic window): screens of the canvas (ticked, rotation), outputs / inputs to place, the
+    canvas, and the selected slice's properties."""
+    _inst = None
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        win.co.sync_screens()
+        self.sel = None
+        self.setWindowTitle(T("co_title"))
+        self.resize(1240, 700)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 8, 10, 10)
+        top = QHBoxLayout()
+        self.on_btn = QPushButton()
+        self.on_btn.clicked.connect(win.co_toggle)
+        top.addWidget(self.on_btn)
+        top.addSpacing(8)
+        top.addWidget(win.ibtn("delete_sweep", "", self.clear, T("mv_clear")))
+        top.addWidget(win.kbtn("identify", win.identify, "accent"))
+        self.size_lbl = QLabel("")
+        self.size_lbl.setProperty("kind", "hint")
+        top.addWidget(self.size_lbl)
+        top.addStretch(1)
+        for txt, fn in (("−", lambda: self.zoom_by(1 / 1.25)), ("+", lambda: self.zoom_by(1.25))):
+            b = QPushButton(txt)
+            b.setFixedWidth(30)
+            b.clicked.connect(fn)
+            if txt == "+":
+                top.addWidget(self.zoom_lbl)
+            top.addWidget(b)
+            if txt == "−":
+                self.zoom_lbl = QLabel("100 %")
+                self.zoom_lbl.setFixedWidth(50)
+                self.zoom_lbl.setAlignment(Qt.AlignCenter)
+        bf = win.ibtn("fit_screen", "", self.zoom_fit, T("co_zoom_fit"))
+        bf.setToolTip(T("co_zoom_tip"))
+        top.addWidget(bf)
+        v.addLayout(top)
+        hl = QLabel(T("co_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        body = QHBoxLayout()
+        v.addLayout(body, 1)
+        left = QVBoxLayout()
+        left.addWidget(QLabel(T("co_screens")))
+        self.scr_box = QVBoxLayout()
+        left.addLayout(self.scr_box)
+        from PySide6.QtWidgets import QListWidget
+        self.lists = {}
+        for kind, key in (("out", "mv_outputs"), ("in", "mv_inputs")):
+            left.addSpacing(6)
+            left.addWidget(QLabel(T(key)))
+            lw = QListWidget()
+            lw.setFixedWidth(250)
+            lw.itemDoubleClicked.connect(lambda _i, k=kind: self.add_from(k))
+            lw.setSelectionMode(QAbstractItemView.ExtendedSelection)
+            lw.setDragEnabled(True)                   # (dragged onto the canvas: a slice where it is dropped)
+            lw.setDragDropMode(QAbstractItemView.DragOnly)
+            left.addWidget(lw, 1 if kind == "in" else 0)
+            self.lists[kind] = lw
+        bb = win.ibtn("add", "accent", lambda: self.add_from("out" if self.lists["out"].currentRow() >= 0 and
+                                                             self.lists["out"].hasFocus() else "in" if self.lists["in"].currentRow() >= 0
+                                                             else "out"), "＋")
+        bb.setText({"pt": "Adicionar ao canvas"}.get(win.lang, "Add to canvas"))
+        left.addWidget(bb)
+        body.addLayout(left)
+        self.cv = CoCanvas(self)
+        body.addWidget(self.cv, 1)
+        self.props = QWidget()
+        self.props.setFixedWidth(300)
+        self._build_props()
+        body.addWidget(self.props)
+        self.fill_lists()
+        self.fill_scr()
+        self.style_btn()
+        self.select(None)
+
+    # ---- helpers
+    def scr_label(self, s):
+        k = next((i for i, sc in enumerate(QGuiApplication.screens()) if tuple(qt_screen_geo(sc)) == tuple(s["geo"])), None)
+        return f"{k + 1 if k is not None else '?'}: {s['geo'][2]}×{s['geo'][3]}"
+
+    def tile_label(self, t):
+        if t["kind"] == "out":
+            o = self.win.out_by_num(t["ref"])
+            return o.name.text() if o is not None else f"Output {t['ref']}"
+        it = self.win.item_by_id(t["ref"])
+        return self.win.item_name(it) if it is not None else "?"
+
+    def tile_color(self, t):
+        if t["kind"] == "out":
+            o = self.win.out_by_num(t["ref"])
+            return o.color if o is not None else "#777"
+        return "#6a5acd"
+
+    def sel_tile(self):
+        if self.sel and self.sel[0] == "t":
+            return next((t for t in self.win.co.tiles if t["uid"] == self.sel[1]), None)
+        return None
+
+    def sel_scr(self):
+        if self.sel and self.sel[0] == "s":
+            return next((s for s in self.win.co.scr if id(s) == self.sel[1]), None)
+        return None
+
+    def zoom_by(self, k):
+        self.cv.zoom = max(0.2, min(8.0, self.cv.zoom * k))
+        self.zoom_lbl.setText(f"{round(self.cv.zoom * 100)} %")
+        self.cv.update()
+
+    def zoom_fit(self):
+        self.cv.zoom, self.cv.pan = 1.0, QPointF(0, 0)
+        self.zoom_lbl.setText("100 %")
+        self.cv.update()
+
+    def style_btn(self):
+        T = self.win.T
+        on = self.win.co.on
+        self.win._decorate(self.on_btn, T("out_off" if on else "out_on"), "red" if on else "accent")
+        self.on_btn.setProperty("kind", "red" if on else "accent")
+        self.on_btn.style().unpolish(self.on_btn)
+        self.on_btn.style().polish(self.on_btn)
+        co = self.win.co
+        self.size_lbl.setText(f"{co.cw} × {co.ch}" if co.active() else "")
+
+    def fill_lists(self):
+        self.lists["out"].clear()
+        self.out_refs = [o.num for o in self.win.outs if o.src is None]
+        self.lists["out"].addItems([f"{o.num}  {o.name.text()}" for o in self.win.outs if o.src is None])
+        self.lists["in"].clear()
+        self.in_refs = [it["id"] for it in self.win.items if not it.get("is_group")]
+        self.lists["in"].addItems([f"{k + 1}. {self.win.item_name(it)}" for k, it in enumerate(self.win.items) if not it.get("is_group")])
+
+    def fill_scr(self):
+        while self.scr_box.count():
+            w = self.scr_box.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        co = self.win.co
+        pres = co.present()
+        for s in co.scr:
+            if tuple(s["geo"]) not in pres:
+                continue
+            row = QWidget()
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(0, 0, 0, 0)
+            c = QCheckBox(self.scr_label(s))
+            c.setChecked(s["on"])
+            c.toggled.connect(lambda on, s=s: self.scr_toggle(s, on))
+            rl.addWidget(c)
+            cb = QComboBox()
+            cb.addItems(["0°", "90°", "180°", "270°"])
+            cb.setCurrentIndex((0, 90, 180, 270).index(s.get("rot", 0)))
+            cb.setToolTip(self.win.T("co_scr_rot"))
+            cb.activated.connect(lambda k, s=s: self.set_rot(s, (0, 90, 180, 270)[k]))
+            rl.addWidget(cb)
+            lk = QCheckBox("🔒")
+            lk.setChecked(s.get("lock", True) is not False)
+            lk.toggled.connect(lambda on, s=s: s.__setitem__("lock", bool(on)))
+            rl.addWidget(lk)
+            self.scr_box.addWidget(row)
+
+    def scr_toggle(self, s, on):
+        co = self.win.co
+        co.relayout(lambda: s.__setitem__("on", bool(on)))
+        self.changed(rebuild=True)
+
+    def set_rot(self, s, rot):
+        co = self.win.co
+        co.relayout(lambda: s.__setitem__("rot", rot))
+        self.fill_scr()
+        self.changed(rebuild=True)
+
+    def add_from(self, kind, at=None):
+        lw = self.lists[kind]
+        rows = sorted({i.row() for i in lw.selectedIndexes()}) or ([lw.currentRow()] if lw.currentRow() >= 0 else [])
+        refs = self.out_refs if kind == "out" else self.in_refs
+        co = self.win.co
+        for k, r_ in enumerate(rows):
+            if 0 <= r_ < len(refs):
+                t = co.add_tile(kind, refs[r_])
+                if at is not None:
+                    t["x"], t["y"] = at[0] - t["w"] / 2 + 0.03 * k, at[1] - t["h"] / 2 + 0.03 * k
+                else:
+                    t["x"], t["y"] = min(1 - t["w"], 0.05 + 0.05 * k), min(1 - t["h"], 0.05 + 0.05 * k)
+                self.select(("t", t["uid"]))
+        self.changed(rebuild=True)
+
+    def remove_tile(self, t):
+        co = self.win.co
+        co.tiles = [x for x in co.tiles if x is not t]
+        self.select(None)
+        self.changed(rebuild=True)
+
+    def clear(self):
+        self.win.co.tiles = []
+        self.select(None)
+        self.changed(rebuild=True)
+
+    def select(self, what):
+        self.sel = what
+        self.props_load()
+        self.cv.update()
+
+    def changed(self, rebuild=False):
+        self.win.co_changed(rebuild)
+        self.props_load()
+        self.style_btn()
+        self.cv.update()
+
+    # ---- properties of the selected slice
+    def _build_props(self):
+        T = self.win.T
+        from PySide6.QtWidgets import QDoubleSpinBox, QGroupBox
+        v = QVBoxLayout(self.props)
+        v.setContentsMargins(6, 0, 0, 0)
+        self.p_title = QLabel(T("co_none_sel"))
+        self.p_title.setStyleSheet("font-weight:bold;")
+        v.addWidget(self.p_title)
+        g = QGridLayout()
+        self.pos = {}
+        for k, (key, lab) in enumerate((("x", "X"), ("y", "Y"), ("w", "W"), ("h", "H"))):
+            g.addWidget(QLabel(lab), k // 2, (k % 2) * 2)
+            sp = QDoubleSpinBox()
+            sp.setRange(-100000, 100000)
+            sp.setDecimals(0)
+            sp.editingFinished.connect(self.props_apply)
+            g.addWidget(sp, k // 2, (k % 2) * 2 + 1)
+            self.pos[key] = sp
+        v.addLayout(g)
+
+        def four(title, rng):
+            box = QGroupBox(T(title))
+            gl = QGridLayout(box)
+            sps = []
+            for k, lab in enumerate(("co_l", "co_t", "co_r", "co_b")):
+                gl.addWidget(QLabel(T(lab)), k // 2, (k % 2) * 2)
+                sp = QDoubleSpinBox()
+                sp.setRange(0, rng)
+                sp.setDecimals(1)
+                sp.editingFinished.connect(self.props_apply)
+                gl.addWidget(sp, k // 2, (k % 2) * 2 + 1)
+                sps.append(sp)
+            v.addWidget(box)
+            return sps
+        self.crop = four("co_crop", 90)
+        self.blend = four("co_blend", 50)
+        g2 = QGridLayout()
+        g2.addWidget(QLabel(T("co_rot")), 0, 0)
+        self.rot = QComboBox()
+        self.rot.addItems(["0°", "90°", "180°", "270°"])
+        self.rot.activated.connect(lambda _k: self.props_apply())
+        g2.addWidget(self.rot, 0, 1)
+        g2.addWidget(QLabel(T("co_fit")), 1, 0)
+        self.fit = QComboBox()
+        self.fit.addItems([T("co_fit_fit"), T("co_fit_stretch"), T("co_fit_fill")])
+        self.fit.activated.connect(lambda _k: self.props_apply())
+        g2.addWidget(self.fit, 1, 1)
+        v.addLayout(g2)
+        self.fh, self.fv = QCheckBox(T("co_flip_h")), QCheckBox(T("co_flip_v"))
+        self.kar = QCheckBox(T("co_keep_ar"))
+        self.kar.setToolTip(T("co_keep_ar_tip"))
+        for c in (self.fh, self.fv, self.kar):
+            c.toggled.connect(lambda _x: self.props_apply())
+            v.addWidget(c)
+        row = QHBoxLayout()
+        row.addWidget(self.win.ibtn("restart_alt", "", self.reset_size, T("co_reset_size")))
+        row.addWidget(self.win.ibtn("crop_free", "", lambda: self.sel_tile() is not None and (self.sel_tile().__setitem__("pin", None),
+                                                                                             self.changed()), T("co_pin_reset")))
+        v.addLayout(row)
+        v.addWidget(self.win.ibtn("delete", "", lambda: self.sel_tile() is not None and self.remove_tile(self.sel_tile()), T("co_remove")))
+        v.addStretch(1)
+        self.lock = False
+
+    def props_load(self):
+        T = self.win.T
+        t = self.sel_tile()
+        co = self.win.co
+        self.lock = True
+        for w in self.props.findChildren(QWidget):
+            if w is not self.p_title:
+                w.setEnabled(t is not None)
+        if t is None:
+            s = self.sel_scr()
+            self.p_title.setText(self.scr_label(s) if s is not None else T("co_none_sel"))
+            self.lock = False
+            return
+        self.p_title.setText(self.tile_label(t))
+        for key, val in (("x", co.ox + t["x"] * co.cw), ("y", co.oy + t["y"] * co.ch), ("w", t["w"] * co.cw), ("h", t["h"] * co.ch)):
+            self.pos[key].setValue(round(val))
+        for sps, vals in ((self.crop, t["crop"]), (self.blend, t["blend"])):
+            for sp, val in zip(sps, vals):
+                sp.setValue(round(val * 100, 1))
+        self.rot.setCurrentIndex((0, 90, 180, 270).index(t["rot"]))
+        self.fit.setCurrentIndex(("fit", "stretch", "fill").index(t["aspect"]))
+        self.fh.setChecked(t["fx"])
+        self.fv.setChecked(t["fy"])
+        self.kar.setChecked(bool(t.get("keep_ar")))
+        self.lock = False
+
+    def props_apply(self):
+        t = self.sel_tile()
+        if t is None or self.lock:
+            return
+        co = self.win.co
+        t["x"] = (self.pos["x"].value() - co.ox) / co.cw
+        t["y"] = (self.pos["y"].value() - co.oy) / co.ch
+        t["w"] = max(0.005, self.pos["w"].value() / co.cw)
+        t["h"] = max(0.005, self.pos["h"].value() / co.ch)
+        t["crop"] = [sp.value() / 100.0 for sp in self.crop]
+        t["blend"] = [sp.value() / 100.0 for sp in self.blend]
+        t["rot"] = (0, 90, 180, 270)[self.rot.currentIndex()]
+        t["aspect"] = ("fit", "stretch", "fill")[self.fit.currentIndex()]
+        t["fx"], t["fy"] = self.fh.isChecked(), self.fv.isChecked()
+        t["keep_ar"] = self.kar.isChecked()
+        if t["keep_ar"]:
+            eng = self.win.co_engine(t)
+            tex = eng.texture() if eng is not None else None
+            if tex is not None:
+                w_, h_ = tex[1], tex[2]
+                if t["rot"] in (90, 270):
+                    w_, h_ = h_, w_
+                t["h"] = t["w"] * co.cw * h_ / w_ / co.ch
+        self.changed()
+
+    def reset_size(self):
+        t = self.sel_tile()
+        if t is None:
+            return
+        co = self.win.co
+        eng = self.win.co_engine(t)
+        tex = eng.texture() if eng is not None else None
+        w_, h_ = (tex[1], tex[2]) if tex is not None else (1920, 1080)
+        if t["rot"] in (90, 270):
+            w_, h_ = h_, w_
+        k = min(1.0, co.cw / w_, co.ch / h_)
+        t["w"], t["h"] = w_ * k / co.cw, h_ * k / co.ch
+        t["x"], t["y"] = max(0.0, min(t["x"], 1 - t["w"])), max(0.0, min(t["y"], 1 - t["h"]))
+        self.changed()
+
+    def closeEvent(self, e):
+        CompositeDialog._inst = None
+        super().closeEvent(e)
+
+
+class Composite:
+    """Output Composto: one big canvas made of the ticked screens; outputs / inputs are laid on it as slices."""
+
+    def co_btn_(self, b):
+        self.__dict__.setdefault("co_btns", []).append(b)
+        return b
+
+    def co_init(self):
+        self.co = CoState()
+        self.co_wins = {}
+        self.co_engs = {}                              # input slice uid -> its own player
+
+    def open_composite(self):
+        d = CompositeDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = CompositeDialog._inst = CompositeDialog(self)
+        d.show()
+
+    def co_engine(self, t):
+        if t["kind"] == "out":
+            o = self.out_by_num(t["ref"])
+            return o.eng if o is not None else None
+        return (self.co_engs.get(t["uid"]) or {}).get("eng")
+
+    def co_toggle(self):
+        if self.co.on:
+            self.co_stop()
+        else:
+            self.co_start()
+
+    def co_start(self):
+        if not self.co.active():
+            self.status(self.T("co_screens"))
+            return
+        self.co.on = True
+        self.co_reconcile()
+        self._co_style()
+        self.mark_dirty()
+
+    def co_stop(self):
+        self.co.on = False
+        self.co_reconcile()
+        self._co_style()
+
+    def _co_style(self):
+        d = CompositeDialog._inst
+        if d is not None:
+            d.style_btn()
+        th = P.THEMES[self.theme]
+        for b in getattr(self, "co_btns", []):
+            b.setStyleSheet(f"background:{th['RED']}; color:white;" if self.co.on else "")
+
+    def co_changed(self, rebuild=False):
+        self.mark_dirty()
+        if rebuild:
+            self.co_reconcile()
+        for w in self.co_wins.values():
+            w.update()
+
+    def co_reconcile(self):
+        """The screen windows and the input slices' players follow the canvas (on / off, screens ticked, slices)."""
+        want = {tuple(s["geo"]): s for s in self.co.active()} if self.co.on else {}
+        for g in [g for g in self.co_wins if g not in want]:
+            w = self.co_wins.pop(g)
+            self._co_detach(w)
+            w.close()
+        for g, s in want.items():
+            w = self.co_wins.get(g)
+            if w is None:
+                w = self.co_wins[g] = CoScreen(self, s)
+                w.showFullScreen()
+            w.s = s
+        # input slices: one player each (looped), while the composite is on
+        uids = {t["uid"]: t for t in self.co.tiles if t["kind"] == "in"} if self.co.on else {}
+        for u in [u for u in self.co_engs if u not in uids or self.co_engs[u]["ref"] != uids[u]["ref"]]:
+            ent = self.co_engs.pop(u)
+            try:
+                ent["eng"].stop()
+                ent["eng"].close()
+            except Exception:
+                pass
+        for u, t in uids.items():
+            if u in self.co_engs:
+                continue
+            it = self.item_by_id(t["ref"])
+            if it is None:
+                continue
+            e = OutputEngine()
+            e.set_volume(0)
+            self.co_engs[u] = {"eng": e, "ref": t["ref"]}
+            e.cur = it
+            if it.get("is_countdown"):
+                self.load_countdown(e, it, 1)
+            elif it.get("is_slideshow"):
+                self.ss_attach(e, it)
+            elif is_live_item(it):
+                self._live_on(e, it, 1)
+            else:
+                self.load_media(e, it, "pv", loop=True)
+        engs = [self.co_engine(t) for t in self.co.tiles]
+        for w in self.co_wins.values():
+            self._co_detach(w)
+            for e in engs:
+                if e is not None and w not in e.views:
+                    e.views.append(w)
+            w._engs = [e for e in engs if e is not None]
+            w.update()
+        QTimer.singleShot(1500, self._feeds_gc)
+
+    @staticmethod
+    def _co_detach(w):
+        for e in getattr(w, "_engs", []):
+            if w in e.views:
+                e.views.remove(w)
+        w._engs = []
+
+    def co_close(self):
+        self.co.on = False
+        self.co_reconcile()
+
+
 class NetMixin:
     """Network (the classic interface's servers, same ports and formats): the web server (the app in a browser: outputs, list, the
     output's picture as MJPEG, the full DMX window) and Main / Backup synchronisation."""
@@ -10177,7 +11548,7 @@ class NetMixin:
                          "v": int(o.vol.value()), "mu": bool(o.mute.isChecked())})
         sh = set(self.shuffle_cfg.values())
         g = {"mute": self.acts["mute_all"].isChecked(), "black": self.acts["blackout"].isChecked(),
-             "mv": bool(self.mv is not None and self.mv.isVisible()), "co": False,
+             "mv": bool(self.mv is not None and self.mv.isVisible()), "co": bool(self.co.on),
              "shuf": "off" if not sh else ("selected" if sh == {"selected"} else "all"), "lock": bool(self.kb_locked)}
         return {"t": "play", "outs": outs, "g": g}
 
@@ -10347,6 +11718,8 @@ class NetMixin:
             self.blackout(bool(g.get("black")))
         if bool(self.kb_locked) != bool(g.get("lock")):
             self.toggle_lock()
+        if self.co.active() and bool(self.co.on) != bool(g.get("co")):
+            (self.co_start if g.get("co") else self.co_stop)()
         if g.get("shuf") in ("off", "all", "selected", "output"):
             want = {} if g["shuf"] == "off" else {o.num: ("selected" if g["shuf"] == "selected" else "own") for o in self.outs
                                                   if o.src is None}
@@ -10617,12 +11990,14 @@ class WebDialog(QDialog):
         super().closeEvent(e)
 
 
-class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
+class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite):
     api_kick = Signal()
     ui_call = Signal(object)
 
     def __init__(self, show=None):
         super().__init__()
+        self.co_init()
+        OutputEngine.tp_res_fn = self.tp_res
         self._api_q = queue.Queue()
         self._api_state = {}
         self.api_kick.connect(self._api_run, Qt.QueuedConnection)
@@ -10660,6 +12035,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
         self._net_tm.timeout.connect(lambda: (self._web_tick(), self._sync_prog_tick()))
         self._net_tm.start(400)
         QTimer.singleShot(500, self.web_start)
+        self._tp_tm = QTimer(self)
+        self._tp_tm.timeout.connect(self.tp_tick)
+        self._tp_tm.start(33)
         self._ss_tm = QTimer(self)
         self._ss_tm.timeout.connect(self._ss_safe)
         self._ss_tm.start(40)
@@ -10890,7 +12268,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
         self.pp_bar2 = QWidget()
         b2 = FlowLayout(self.pp_bar2, 4, 4)
         for w in (self.kbtn("identify", self.identify, "accent"), self.kbtn("btn_multiview", self.multiview, "accent"),
-                  self.kbtn("btn_composite", self.todo, "accent")):
+                  self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             b2.addWidget(w)
         self.pp_decks = QCheckBox(self.T("opt_engine"))
         self.pp_decks.setChecked(True)
@@ -10987,7 +12365,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
         hw.setObjectName("panel")
         hb = FlowLayout(hw, 4, 4)
         for w in (self.kbtn("add_output", lambda: self.add_output(), "green"), self.kbtn("identify", self.identify, "accent"),
-                  self.kbtn("btn_multiview", self.multiview, "accent"), self.kbtn("btn_composite", self.todo, "accent")):
+                  self.kbtn("btn_multiview", self.multiview, "accent"), self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             hb.addWidget(w)
         self.decks = QCheckBox(self.T("opt_engine"))
         self.decks.setChecked(True)
@@ -11485,7 +12863,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
         hw.setObjectName("panel")
         hb = FlowLayout(hw, 4, 4)
         for b in (self.kbtn("add_output", lambda: self.add_output(), "green"), self.kbtn("identify", self.identify, "accent"),
-                  self.kbtn("btn_multiview", self.multiview, "accent"), self.kbtn("btn_composite", self.todo, "accent")):
+                  self.kbtn("btn_multiview", self.multiview, "accent"), self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             hb.addWidget(b)
         dk = QCheckBox(self.T("opt_engine"))
         dk.setChecked(True)
@@ -12084,7 +13462,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
         m.addSeparator()
         A("btn_slideshow", self.add_slideshow)
         A("btn_countdown", self.add_countdown)
-        A("btn_teleprompter", self.todo)
+        A("btn_teleprompter", self.add_teleprompter)
         m.addSeparator()
         A("btn_vcall_bar", self.todo)
         m.exec(self.import_btn.mapToGlobal(self.import_btn.rect().bottomLeft()))
@@ -12565,7 +13943,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
                 next((f"→ {k + 1}" for k, x in enumerate(self.items) if x.get("id") == nx), self.T("nx_none"))
             vals = {
                 "pos": str(r + 1),
-                "nome": ("⚠ " if missing else "") + ("⏱ " if it.get("is_countdown") else "") + name,
+                "nome": ("⚠ " if missing else "") + (("▤ " if (it.get("cd") or {}).get("tp") is not None else "⏱ ") if it.get("is_countdown") else "") + name,
                 "out": f"{names.get(int(it.get('output') or 0), 'Output ' + str(it.get('output')))} ▾",
                 "pips": "   ".join(("●" if any(o_.eng.pip_items().get(n) is it for o_ in self.outs) else "") + str(n)
                                    for n in range(1, 5)),
@@ -12778,6 +14156,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
                 cd["running"], cd["t0"] = True, time.monotonic()
             eng.cur = it
             self.load_countdown(eng, it, 0)
+            if cd.get("tp") is not None:
+                QTimer.singleShot(0, lambda: self.tp_start(it))
         elif it.get("is_capture") and P.cap_is_direct(it):
             url, opts = P.cap_direct_load(it["cap"])
             eng.cur = it
@@ -12842,7 +14222,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
 
     def load_countdown(self, eng, it, slot=0):
         cd = it.setdefault("cd", P.cd_default())
-        if P.cda_scene(cd) is not None:                 # a scene of the Countdown Arena plugin: rendered by CdaSource
+        if cd.get("tp") is None and P.cda_scene(cd) is not None:                 # a scene of the Countdown Arena plugin: rendered by CdaSource
             eng._end_cd()
             self._live_on(eng, it, slot)
         else:
@@ -13334,7 +14714,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
             a.setChecked(bool(it.get("ndi_low_bw")))
         if it.get("is_countdown"):
             m.addSeparator()
-            m.addAction(self.T("ctx_cd_panel"), lambda: self.open_cd_panel(it))
+            if (it.get("cd") or {}).get("tp") is not None:
+                m.actions()[-1].setVisible(False)
+                m.addAction(self.T("ctx_tp_panel"), lambda: TpDialog.open_for(self, it))
         if it.get("is_slideshow"):
             m.addSeparator()
             m.addAction(self.T("ctx_options"), lambda: SlideshowDialog.open_for(self, it))
@@ -14099,6 +15481,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
         self.presets = ps_from_file(d.get("presets"), self.items)
         self._regroup_order()                           # (after the references by position in the file)
         self.ps_pv = {}
+        self.co_close()
+        self.co.load(d.get("composite"), self.items)
+        if CompositeDialog._inst is not None:
+            CompositeDialog._inst.close()
         self.bind_shortcuts()                         # (the shortcuts of the items / outputs of this show)
         if path is not None:
             self.show_path = path
@@ -14127,6 +15513,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
         st_.update({"eq_master": P.eq_clean(self.eq_master), "agc_master": P.agc_level(self.agc_master) or False})
         base["settings"] = st_
         base["triggers"] = [{k: v for k, v in t.items() if not k.startswith("_")} for t in self.trg_list()]
+        if self.co.tiles or any(s_["on"] for s_ in self.co.scr) or "composite" in base:
+            base["composite"] = self.co.to_data(self.items)
         outs = []
         for o in self.outs:
             outs.append(o.spec_out())
@@ -14217,6 +15605,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
             return
         self.web_stop()
         self.sync_stop(quiet=True)
+        self.co_close()
         for o in self.outs:
             o.close_()
         self.pv_eng.close()

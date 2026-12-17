@@ -32,10 +32,10 @@ try:
 except ImportError:                                           # (NDI output, recording and camera need it)
     np = None
 
-from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF
+from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF, QMimeData
 from PySide6.QtGui import (QFontMetricsF, QVector4D, QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
                            QPixmap, QShortcut, QImage, QPen, QFont)
-from PySide6.QtWidgets import (QGroupBox, QTreeWidget, QTreeWidgetItem, QPlainTextEdit, QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QRadioButton, QGroupBox, QTreeWidget, QTreeWidgetItem, QPlainTextEdit, QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QSpinBox, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
                                QScrollArea, QSlider, QSplitter, QTableWidget, QTableWidgetItem, QHeaderView,
@@ -479,6 +479,8 @@ class OutputEngine(QObject):
             self.timepos.emit(self._pos[0], self._pos[1])
 
     def _on_state(self, name, value):
+        if getattr(self, "_closing", False):
+            return
         try:
             paused, idle = bool(self.m.pause), bool(self.m.idle_active)
         except Exception:
@@ -491,6 +493,8 @@ class OutputEngine(QObject):
             self.state.emit(paused, idle)
 
     def _render(self):
+        if getattr(self, "_closing", False):
+            return                                      # (a frame queued before the player was closed)
         if self.synth is not None:
             self.rc.update()
             return
@@ -812,6 +816,11 @@ class OutputEngine(QObject):
                 then()
 
     def close(self):
+        self._closing = True                            # (no more frames / state reads: the player goes)
+        try:
+            self.rc.update_cb = None
+        except Exception:
+            pass
         for pp in self.pips.values():
             pp["eng"].close()
         self.pips = {}
@@ -823,8 +832,21 @@ class OutputEngine(QObject):
             self.ctx.doneCurrent()
         except Exception:
             pass
+        m = self.m
+        for name in ("time-pos", "duration"):
+            try:
+                m.unobserve_property(name, self._on_time)
+            except Exception:
+                pass
+        for name in ("pause", "idle-active"):
+            try:
+                m.unobserve_property(name, self._on_state)
+            except Exception:
+                pass
+
+        time.sleep(0.05)                                # (a callback already running finishes)
         try:
-            self.m.terminate()
+            m.terminate()
         except Exception:
             pass
 
@@ -921,6 +943,10 @@ class VideoView(QOpenGLWidget):
         """The output's finished picture (aspect, PiPs, transition, Output Transform) into framebuffer `target` (W x H): the
         views and the Output Tap (NDI, recording, camera) draw the very same way."""
         xf = self.eng.xf if (self.eng.xf and not P.xf_is_default(self.eng.xf) and self.use_xf) else None
+        rot_ = getattr(self, "mv_rot", 0)
+        if rot_:                                        # (a Multiview tile turned 90 / 180 / 270)
+            xf = dict(xf or {"sx": 100, "sy": 100, "fh": False, "fv": False, "l": 0, "r": 0, "t": 0, "b": 0, "rot": 0})
+            xf["rot"] = (xf.get("rot", 0) + rot_) % 360
         if xf is None:
             self._compose(f, W, H, target)
             return
@@ -1417,54 +1443,6 @@ def paint_testpat(p, CW, CH, mode, label, el):
     p.setFont(f)
     p.drawText(QRectF(0, max(28, c // 2) - c / 2, CW, c), Qt.AlignCenter, label)
     return moving
-
-class MultiviewWindow(QWidget):
-    """Multiview: every output's picture in one window (a grid), with its name in its colour."""
-
-    def __init__(self, win):
-        super().__init__(None, Qt.Window)
-        self.win = win
-        self.setWindowTitle(P._ico_split(win.T("btn_multiview"))[1])
-        self.setStyleSheet("background:black;")
-        self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(4, 4, 4, 4)
-        self.grid.setSpacing(4)
-        self.views = []
-        self.rebuild()
-        self.resize(1280, 760)
-
-    def rebuild(self):
-        for v in self.views:
-            if v in v.eng.views:
-                v.eng.views.remove(v)
-        while self.grid.count():
-            w = self.grid.takeAt(0).widget()
-            if w is not None:
-                w.setParent(None)
-                w.deleteLater()
-        self.views = []
-        outs = [o for o in self.win.outs if o.src is None]
-        cols = 1 if len(outs) <= 1 else (2 if len(outs) <= 4 else 3)
-        for k, o in enumerate(outs):
-            box = QWidget()
-            bl = QVBoxLayout(box)
-            bl.setContentsMargins(0, 0, 0, 0)
-            bl.setSpacing(0)
-            lb = QLabel(f"{o.num}  {o.name.text()}")
-            lb.setStyleSheet(f"background:{o.color}; color:white; font-weight:bold; padding:2px 8px;")
-            bl.addWidget(lb)
-            v = VideoView(o.eng, "")
-            bl.addWidget(v, 1)
-            self.views.append(v)
-            self.grid.addWidget(box, k // cols, k % cols)
-
-    def closeEvent(self, e):
-        for v in self.views:
-            if v in v.eng.views:
-                v.eng.views.remove(v)
-        self.win.mv = None
-        e.accept()
-
 
 class CountdownWindow(QDialog):
     """The countdown's settings window: the classic interface's panel, section by section (the same keys, the same values)."""
@@ -7268,6 +7246,15 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
 
 
 # ---------------------------------------------------------------------------------------------------------------- list
+def dropped_paths(md):
+    """Local files of a drop; a link or text (YouTube, Spotify, a stream) comes as one «\0text:» entry."""
+    paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile()] if md.hasUrls() else []
+    if paths:
+        return paths
+    txt = md.text() if md.hasText() else " ".join(u.toString() for u in md.urls())
+    return ["\0text:" + txt] if txt.strip() else []
+
+
 class ItemTable(QTableWidget):
     files_dropped = Signal(list)
 
@@ -7291,7 +7278,7 @@ class ItemTable(QTableWidget):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
+        if e.mimeData().hasUrls() or e.mimeData().hasText():
             e.acceptProposedAction()
         else:
             super().dragEnterEvent(e)
@@ -7299,9 +7286,8 @@ class ItemTable(QTableWidget):
     dragMoveEvent = dragEnterEvent
 
     def dropEvent(self, e):
-        if e.mimeData().hasUrls():
-            paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
-            self.files_dropped.emit(paths)
+        if e.mimeData().hasUrls() or e.mimeData().hasText():
+            self.files_dropped.emit(dropped_paths(e.mimeData()))
             e.acceptProposedAction()
         else:
             super().dropEvent(e)
@@ -7331,14 +7317,14 @@ class IconList(QListWidget):
         self.setSpacing(4)
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
+        if e.mimeData().hasUrls() or e.mimeData().hasText():
             e.acceptProposedAction()
 
     dragMoveEvent = dragEnterEvent
 
     def dropEvent(self, e):
-        if e.mimeData().hasUrls():
-            self.files_dropped.emit([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+        if e.mimeData().hasUrls() or e.mimeData().hasText():
+            self.files_dropped.emit(dropped_paths(e.mimeData()))
             e.acceptProposedAction()
 
 
@@ -7964,6 +7950,9 @@ class Feeds(QObject):
         if iid in self.ls:
             return self.ls[iid]
         ff = find_ffmpeg()
+        if not ff and not it.get("is_countdown") and self.app is not None and hasattr(self.app, "ffmpeg_missing") \
+                and not str(iid).startswith("_"):
+            self.app.ffmpeg_missing(it)                # (a live input needs ffmpeg: downloaded once, then the input starts)
         notify = lambda _l, i=iid: self.changed.emit(i)
         listener = None
         try:
@@ -8402,9 +8391,9 @@ class TriggerEngine:
                 self.blackout(a == "blackout_on")
             elif a in ("mv_on", "mv_off"):
                 if a == "mv_on":
-                    self.multiview()
-                elif self.mv is not None:
-                    self.mv.close()
+                    self.mv_start()
+                else:
+                    self.mv_stop()
             elif a in ("co_on", "co_off"):
                 (self.co_start if a == "co_on" else self.co_stop)()
             elif a in ("trigger_on", "trigger_off"):
@@ -9026,7 +9015,12 @@ class YtDialog(QDialog):
         self.plbox.hide()
         v.addWidget(self.plbox)
         row = QHBoxLayout()
-        row.addWidget(win.ibtn("cookie", "", lambda: win.yt_consent_flow(self), T("yt_cookies_btn")))
+        self.ck_lbl = QLabel(win.yt_cookie_summary())
+        self.ck_lbl.setProperty("kind", "hint")
+        row.addWidget(win.ibtn("cookie", "", lambda: (win.yt_consent_flow(self), self.ck_lbl.setText(win.yt_cookie_summary())),
+                               T("yt_cookies_btn")))
+        row.addWidget(win.ibtn(None, "small", lambda: (YtCookiesDialog(win).exec(), self.ck_lbl.setText(win.yt_cookie_summary())), "⚙"))
+        row.addWidget(self.ck_lbl)
         row.addStretch(1)
         self.ok = win.ibtn("download", "accent", self.accept, T("yt_btn_import"))
         self.ok.setEnabled(False)
@@ -10235,7 +10229,7 @@ class TpDialog(QDialog):
 
 
 class Teleprompter:
-    def add_teleprompter(self):
+    def add_teleprompter(self, *_a, open_win=True):
         cd = P.cd_default()
         cd.update(auto_start=False, tp=P.tp_default())
         base = self.T("tp_default_name")
@@ -10246,7 +10240,8 @@ class Teleprompter:
         it = self._new_item("countdown://pending", is_countdown=True, cd=cd, name=f"{base} {n}")
         it["path"] = "countdown://" + it["id"]
         self._add_item(it)
-        TpDialog.open_for(self, it)
+        if open_win:
+            TpDialog.open_for(self, it)
         return it
 
     def tp_res(self, it):
@@ -15153,7 +15148,7 @@ class CaptureDialog(QDialog):
             for sc in QGuiApplication.screens():
                 g, r = sc.geometry(), sc.devicePixelRatio()
                 self.mons.append((int(g.x() * r), int(g.y() * r), int(g.width() * r), int(g.height() * r)))
-        self.labels = [T("cap_screen_all")] + [self.win.t("screen_n", n=i + 1, w=w, h=h) for i, (_x, _y, w, h) in enumerate(self.mons)]
+        self.labels = [T("cap_screen_all")] + [self.win.t("screen_label", n=i + 1, w=w, h=h, tag="") for i, (_x, _y, w, h) in enumerate(self.mons)]
         self.scr = QComboBox()
         self.scr.addItems(self.labels)
         self.scr.setCurrentIndex(1 if len(self.labels) > 1 else 0)
@@ -16644,7 +16639,7 @@ class ListOutMixin:
             m.addAction(("✓  " if o.src is None else "     ") + self.T("split_none"), lambda: self.set_split(o, None))
             for x in others:
                 loop = x.src is o
-                a = m.addAction(("✓  " if o.src is x else "     ") + self.t("split_of", n=x.name.text()), lambda x=x: self.set_split(o, x))
+                a = m.addAction(("✓  " if o.src is x else "     ") + self.T("split_of").format(n=x.name.text()), lambda x=x: self.set_split(o, x))
                 a.setEnabled(not loop)
         m.exec(o.screen.mapToGlobal(o.screen.rect().bottomLeft()))
 
@@ -17132,6 +17127,990 @@ class WaveMixin:
         m.exec(gpos)
 
 
+class ApiFfMixin:
+    """The Companion indicator as the classic one (green with clients, red when the API could not start, yellow for a wrong key,
+    a flash on each command; hover = details, click = how to connect) and ffmpeg downloaded when a live input needs it."""
+
+    def api_clients(self, within=4.0):
+        api = getattr(self, "api", None)
+        if api is None:
+            return []
+        now = time.time()
+        res = []
+        for k, v in list(api.httpd.seen.items()):
+            t, ok = (v if isinstance(v, tuple) else (v, True))
+            ip, who = (k if isinstance(k, tuple) else (k, ""))
+            if now - t <= within:
+                res.append((ip, who, ok))
+        return res
+
+    def api_indicator(self):
+        lbl = self.api_lbl
+        th = P.THEMES[self.theme]
+        api = getattr(self, "api", None)
+        c = load_cfg() if not hasattr(self, "_api_cfg_t") or time.time() - self._api_cfg_t > 5 else self._api_cfg
+        self._api_cfg, self._api_cfg_t = c, time.time()
+
+        def put(text, fg, bg, tip):
+            lbl.setText(text)
+            lbl.setStyleSheet(f"color:{fg}; background:{bg}; font-weight:bold; padding:2px 8px;")
+            lbl.setToolTip(tip)
+        if c.get("api_on") is False:
+            put("○ Companion", th["MUTED"], th["PANEL"], self.T("api_tip_disabled"))
+            return
+        if api is None:
+            put("⚠ Companion", "white", th["RED"], self.t("api_tip_fail", port=c.get("api_port") or P.API_PORT))
+            return
+        cl = self.api_clients()
+        good = [x for x in cl if x[2]]
+        bad = [x for x in cl if not x[2]]
+        lc = getattr(api.httpd, "last_cmd", None)
+        flash = lc is not None and time.time() - lc[0] < 0.6
+        if good:
+            name = "Companion" if any("companion" in str(w).lower() for _i, w, _o in good) else "API"
+            lines = [self.t("api_tip_on", port=api.port)] + [f"• {ip}  ({w})" for ip, w, _o in good]
+            if lc is not None:
+                lines.append(self.t("api_tip_last", cmd=lc[1], ago=int(time.time() - lc[0])))
+            put(f"● {name}" + (f" ×{len(good)}" if len(good) > 1 else ""), "white", th["ACCENT"] if flash else th["GREEN"], "\n".join(lines))
+        elif bad:
+            put("⚠ Companion", "black", "#f5c518", self.t("api_tip_key", who=", ".join(ip for ip, _w, _o in bad)))
+        else:
+            put("○ Companion", th["MUTED"], th["PANEL"], self.t("api_tip_wait", port=api.port))
+
+    def api_info(self):
+        api = getattr(self, "api", None)
+        ips = []
+        try:
+            for _f, _t, _p, _c, addr in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+                if addr[0] not in ips and not addr[0].startswith("127."):
+                    ips.append(addr[0])
+        except OSError:
+            pass
+        port = api.port if api is not None else (load_cfg().get("api_port") or P.API_PORT)
+        cl = self.api_clients(10.0)
+        txt = self.t("api_info", port=port, ips=", ".join(ips) or "127.0.0.1",
+                     lan=self.T("api_lan_yes") if (api is not None and api.lan) else self.T("api_lan_no"),
+                     akey=self.T("api_key_yes") if (api is not None and api.key) else self.T("api_key_no"),
+                     clients="\n".join(f"• {ip} ({w}){'' if ok else ' — ' + self.T('api_bad_key')}" for ip, w, ok in cl) or self.T("api_none"))
+        if api is None:
+            txt = self.t("api_tip_fail", port=port) + "\n\n" + txt
+        QMessageBox.information(self, "Companion", txt)
+
+    def ffmpeg_missing(self, it):
+        if self.__dict__.get("_ff_dl"):
+            return
+        self._ff_dl = "busy"
+        P.diag_log(f"qt ffmpeg missing: needed by '{(it.get('name') or it.get('path') or '')[:50]}', downloading it")
+        self.status(self.t("st_ffmpeg_dl", msg=""))
+
+        def work():
+            try:
+                err = P._install_ffmpeg(lambda m: self.ui_call.emit(lambda m=m: self.status(self.t("st_ffmpeg_dl", msg=m))))
+            except Exception as exc:
+                err = str(exc)[:200]
+            ok = bool(find_ffmpeg())
+
+            def done():
+                self._ff_dl = None if ok else "failed"
+                if ok:
+                    self.status(self.T("st_ffmpeg_ok"))
+                    if any(x is it for x in self.items):
+                        self.feeds.start(it)
+                else:
+                    self.status(self.t("st_ffmpeg_fail", err=(err or "")[:160]))
+            self.ui_call.emit(done)
+        threading.Thread(target=work, daemon=True, name="ffmpeg-download").start()
+
+
+class SpotifyImportDialog(QDialog):
+    """A Spotify track / album / playlist link (or the account's playlists / liked songs): the song names come from Spotify,
+    each song is found on YouTube and imported (audio only, or the video) - the classic window."""
+
+    def __init__(self, win, initial=""):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.setWindowTitle(T("dlg_spotify"))
+        self.resize(560, 480)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(T("ask_spotify_url")))
+        self.e = QLineEdit(initial)
+        lay.addWidget(self.e)
+        acc = win.account_line("spotify")
+        ar = QHBoxLayout()
+        al = QLabel(win.t("lg_using", name=acc) if acc else T("lg_none_hint"))
+        al.setProperty("kind", "hint")
+        ar.addWidget(al)
+        ar.addStretch(1)
+        if acc:
+            ar.addWidget(win.kbtn("lg_liked", lambda: self.e.setText("spotify:collection:tracks"), ""))
+            ar.addWidget(win.kbtn("lg_my_playlists", self.pick_playlist, ""))
+        lay.addLayout(ar)
+        self.info = QLabel(T("sp_hint"))
+        self.info.setProperty("kind", "hint")
+        self.info.setWordWrap(True)
+        lay.addWidget(self.info)
+        self.lb = QListWidget()
+        self.lb.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        lay.addWidget(self.lb, 1)
+        self.video = QCheckBox(T("sp_video"))
+        lay.addWidget(self.video)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(win.kbtn("yt_btn_cancel", self.reject, ""))
+        self.imp = win.kbtn("sp_import", self.do_import, "accent")
+        self.imp.setEnabled(False)
+        row.addWidget(self.imp)
+        lay.addLayout(row)
+        self.res, self.tok, self._closed = None, 0, False
+        self._tm = QTimer(self)
+        self._tm.setSingleShot(True)
+        self._tm.timeout.connect(self.look)
+        self.e.textChanged.connect(lambda _t: self._tm.start(250))
+        self.e.returnPressed.connect(self.do_import)
+        self.lb.itemDoubleClicked.connect(lambda _w: self.do_import())
+        if initial:
+            self.look()
+
+    def _bg(self, fn, then):
+        def work():
+            try:
+                r, err = fn(), None
+            except Exception as exc:
+                r, err = None, exc
+            self.win.ui_call.emit(lambda: then(r, err) if not self._closed else None)
+        threading.Thread(target=work, daemon=True).start()
+
+    def pick_playlist(self):
+        tok = P.spotify_token()
+        if not tok:
+            QMessageBox.warning(self, self.win.T("dlg_spotify"), self.win.T("lg_expired"))
+            return
+        self.info.setText(self.win.T("sp_reading"))
+
+        def choose(items, err):
+            if err or not items:
+                self.info.setText(self.win.t("sp_err", err=str(err or "-")[:160]))
+                return
+            self.info.setText(self.win.T("sp_hint"))
+            labels = [f"{nm}  ({n})" for _id, nm, n in items]
+            lab, ok = QInputDialog.getItem(self, self.win.T("lg_my_playlists"), self.win.T("lg_my_playlists"), labels, 0, False)
+            if ok:
+                self.e.setText("https://open.spotify.com/playlist/" + items[labels.index(lab)][0])
+        self._bg(lambda: P.sp_my_playlists(tok), choose)
+
+    def look(self):
+        link = self.e.text().strip()
+        T = self.win.T
+        if not P.spotify_parse_link(link):
+            self.lb.clear()
+            self.info.setText(T("sp_hint") if not link else T("sp_not_link"))
+            self.imp.setEnabled(False)
+            return
+        self.tok += 1
+        tok = self.tok
+        self.info.setText(T("sp_reading"))
+
+        def show(res, err):
+            if tok != self.tok:
+                return
+            self.lb.clear()
+            self.res = res
+            if err:
+                self.info.setText(self.win.t("sp_err", err=str(err)[:160]))
+                self.imp.setEnabled(False)
+                return
+            for k, t in enumerate(res["tracks"], 1):
+                self.lb.addItem(f"{k:>3}. {t['artist']} – {t['title']}" + (f"   ({P.fmt_ms(t['dur'])[:-4]})" if t.get("dur") else ""))
+            self.lb.selectAll()
+            self.info.setText(self.win.t("sp_found", title=res["title"][:70], n=len(res["tracks"])) +
+                              (T("lg_via") if res.get("via") == "account" else ""))
+            self.imp.setEnabled(True)
+        self._bg(lambda: P.fetch_spotify(link), show)
+
+    def do_import(self):
+        if not self.res:
+            return
+        rows = sorted(self.lb.row(w) for w in self.lb.selectedItems()) or range(len(self.res["tracks"]))
+        tracks = [self.res["tracks"][k] for k in rows if k < len(self.res["tracks"])]
+        if not tracks:
+            return
+        self.win.spotify_import(tracks, self.res["title"], self.e.text().strip(), audio_only=not self.video.isChecked())
+        self.accept()
+
+    def done(self, r):
+        self._closed = True
+        super().done(r)
+
+
+class YtCookiesDialog(QDialog):
+    """Where the YouTube cookies come from: none / a browser / a cookies.txt file, or sign in now (the classic window)."""
+
+    def __init__(self, win, prefer_file=False):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.setWindowTitle(T("yt_cookies_title"))
+        self.resize(560, 400)
+        lay = QVBoxLayout(self)
+        h = QLabel(T("yt_cookies_help"))
+        h.setProperty("kind", "hint")
+        h.setWordWrap(True)
+        lay.addWidget(h)
+        cur = dict(P.YT_COOKIES)
+        if prefer_file and cur["mode"] == "browser" and cur["browser"] != "firefox":
+            cur["mode"] = "file"
+        self.r_none = QRadioButton(T("yt_cookies_none"))
+        lay.addWidget(self.r_none)
+        r1 = QHBoxLayout()
+        self.r_br = QRadioButton(T("yt_cookies_browser"))
+        r1.addWidget(self.r_br)
+        self.br = QComboBox()
+        self.br.addItems(list(P.YT_BROWSERS))
+        self.br.setCurrentText(cur["browser"])
+        r1.addWidget(self.br)
+        r1.addStretch(1)
+        lay.addLayout(r1)
+        r2 = QHBoxLayout()
+        self.r_file = QRadioButton(T("yt_cookies_file"))
+        r2.addWidget(self.r_file)
+        self.path = QLineEdit(cur["file"])
+        r2.addWidget(self.path, 1)
+        r2.addWidget(win.ibtn(None, "small", self.browse, "…"))
+        lay.addLayout(r2)
+        {"none": self.r_none, "browser": self.r_br, "file": self.r_file}.get(cur["mode"], self.r_none).setChecked(True)
+        n = QLabel(T("yt_cookies_note"))
+        n.setProperty("kind", "hint")
+        n.setWordWrap(True)
+        lay.addWidget(n)
+        lb = win.kbtn("yt_login_btn", self.login, "accent")
+        lay.addWidget(lb, 0, Qt.AlignLeft)
+        lay.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(win.kbtn("yt_cookies_save", self.save, "accent"))
+        row.addWidget(win.kbtn("btn_close", self.reject, ""))
+        lay.addLayout(row)
+        self.saved = False
+
+    def browse(self):
+        p, _ = QFileDialog.getOpenFileName(self, self.win.T("yt_cookies_file"), "", "cookies.txt (*.txt);;* (*.*)")
+        if p:
+            self.path.setText(p)
+            self.r_file.setChecked(True)
+
+    def login(self):
+        res = self.win.login_window(self)
+        if res:
+            self.path.setText(res[0])
+            self.r_file.setChecked(True)
+            self.save()
+            QMessageBox.information(self, self.win.T("yt_login_title"), self.win.t("yt_login_ok", n=res[1]))
+
+    def save(self):
+        mode = "browser" if self.r_br.isChecked() else ("file" if self.r_file.isChecked() else "none")
+        P.YT_COOKIES.update(P.yt_cookie_settings({"mode": mode, "browser": self.br.currentText(), "file": self.path.text().strip()}))
+        save_cfg({"yt_cookies": dict(P.YT_COOKIES)})
+        YT_CACHE.clear()
+        self.saved = True
+        self.accept()
+
+
+class SpotifyDropMixin:
+    def yt_cookie_summary(self):
+        c = P.YT_COOKIES
+        if c["mode"] == "browser":
+            return self.t("yt_cookies_st_browser", b=c["browser"])
+        if c["mode"] == "file":
+            return self.t("yt_cookies_st_file", f=os.path.basename(c["file"]))
+        return self.T("yt_cookies_st_none")
+
+    def add_spotify_import(self, initial=""):
+        SpotifyImportDialog(self, initial).exec()
+
+    def yt_search(self, query, n=5):
+        _e, ck, ex = yt_args()
+        r = yt_run(["--flat-playlist", "--no-warnings", "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s"] + ck + ex
+                   + [f"ytsearch{n}:{query}"])
+        out = []
+        for ln in (r.stdout or "").splitlines():
+            parts = ln.split("\t")
+            if len(parts) >= 4 and parts[0]:
+                try:
+                    d = float(parts[1])
+                except ValueError:
+                    d = 0.0
+                out.append({"id": parts[0], "duration": d, "channel": parts[2], "title": parts[3]})
+        return out
+
+    def spotify_import(self, tracks, title, link, audio_only=True):
+        n = len(tracks)
+        self.status(self.t("st_sp_searching", k=0, n=n))
+        opts = {"fmt": P.yt_audio_format(0), "hw": False, "audio_only": True} if audio_only else {"fmt": None, "hw": False, "audio_only": False}
+        added, missed = [], []
+
+        def add_one(track, entry, k):
+            if entry is not None:
+                url = f"https://www.youtube.com/watch?v={entry['id']}"
+                name = f"{track['artist']} – {track['title']}" if track.get("artist") else track["title"]
+                it = self._yt_item(url, name, opts, float(entry.get("duration") or track.get("dur") or 0))
+                if it is not None:
+                    it["spotify"] = {"link": link, "title": track["title"], "artist": track.get("artist", "")}
+                    added.append(it)
+            self.status(self.t("st_sp_searching", k=k, n=n))
+
+        def work():
+            for k, track in enumerate(tracks, 1):
+                q = f"{track.get('artist', '')} - {track['title']}".strip(" -")
+                try:
+                    best = P.spotify_pick(self.yt_search(q), track)
+                except Exception as exc:
+                    P.diag_log(f"qt spotify: search failed for '{q}' ({exc})")
+                    best = None
+                if best is None:
+                    missed.append(q)
+                self.ui_call.emit(lambda t=track, b=best, kk=k: add_one(t, b, kk))
+
+            def done():
+                self.refresh_rows()
+                if added:
+                    self._yt_formats_fetch(added)
+                if missed:
+                    self.status(self.t("st_sp_done_missing", n=len(added), m=len(missed)))
+                else:
+                    self.status(self.t("st_sp_done", n=len(added), title=title[:40]))
+            self.ui_call.emit(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def handle_drop_text(self, text):
+        """Text dropped on the list (a link): Spotify -> its import window, a live stream -> a stream input, any other link -> the
+        YouTube window (playlist aware); nothing usable: said in the status bar (as the classic interface)."""
+        m = re.search(r"https?://\S+", text or "")
+        if m and P.spotify_parse_link(m.group(0)):
+            self.add_spotify_import(m.group(0))
+            return
+        ms = re.search(r"(?i)\b(?:https?|rtsps?|rtmps?|srt|udp|rtp|rist)://\S+", text or "")
+        if ms and P.is_stream_url(ms.group(0)):
+            self.add_stream(initial=ms.group(0))
+            return
+        if m:
+            self.add_youtube(initial=m.group(0))
+            return
+        self.status(self.T("st_drop_none"))
+
+    def teleprompter_from_doc(self, doc, open_win=True):
+        text, err = P.tp_read_document(doc)
+        if err or not text.strip():
+            QMessageBox.critical(self, self.T("tp_import"), self.T("tp_import_pdf") if err == "pypdf" else
+                                 self.t("tp_import_fail", err=err or self.T("tp_import_empty")))
+            return None
+        it = self.add_teleprompter(open_win=open_win)
+        it["cd"]["tp"]["text"] = text
+        it["name"] = os.path.splitext(os.path.basename(doc))[0][:60] or it["name"]
+        self.mark_dirty()
+        self.refresh_rows()
+        return it
+
+
+MV_MIME = "application/x-mmp-mv"
+
+
+class MvSrcList(QListWidget):
+    """Outputs / inputs of the Multiview editor: dragged onto the screen (double click: a free place)."""
+
+    def __init__(self, kind, ed):
+        super().__init__()
+        self.kind, self.ed = kind, ed
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setDragEnabled(True)
+        self.setToolTip(ed.win.T("tip_mv_lists"))
+        self.itemDoubleClicked.connect(lambda _w: ed.add_selected(self.kind))
+
+    def mimeData(self, items):
+        md = QMimeData()
+        md.setData(MV_MIME, json.dumps([self.kind, [w.data(Qt.UserRole) for w in items]]).encode("utf-8"))
+        return md
+
+    def mimeTypes(self):
+        return [MV_MIME]
+
+
+class MvCanvas(QWidget):
+    """The Multiview screen in small: the tiles (drag = move, orange corner = resize, drag on empty = select; Delete / right
+    click = remove), inputs / outputs dropped from the lists."""
+    GRIP = 10
+
+    def __init__(self, ed):
+        super().__init__()
+        self.ed, self.win = ed, ed.win
+        self.setAcceptDrops(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMinimumSize(420, 260)
+        self.drag = None
+        self.band = None
+
+    def area(self):
+        geo = self.win.mvs["geo"]
+        ar = (geo[2] / geo[3]) if geo else 16 / 9
+        W, H = self.width() - 8, self.height() - 8
+        w, h = (W, W / ar) if W / ar <= H else (H * ar, H)
+        return QRectF(4 + (W - w) / 2, 4 + (H - h) / 2, w, h)
+
+    def trect(self, t):
+        a = self.area()
+        return QRectF(a.x() + t["x"] * a.width(), a.y() + t["y"] * a.height(), t["w"] * a.width(), t["h"] * a.height())
+
+    def tile_at(self, p):
+        for t in reversed(self.win.mvs["tiles"]):
+            if self.trect(t).contains(p):
+                return t
+        return None
+
+    def paintEvent(self, _e):
+        th = P.THEMES[self.win.theme]
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#050505"))
+        a = self.area()
+        p.fillRect(a, QColor("#101318"))
+        p.setPen(QPen(QColor(th["MUTED"]), 1))
+        p.drawRect(a)
+        f = QFont(P.UI_FONT)
+        f.setPointSize(8)
+        f.setBold(True)
+        p.setFont(f)
+        sels = self.win.mvs["sels"]
+        for t in self.win.mvs["tiles"]:
+            r = self.trect(t)
+            col = QColor(self.win.mv_tile_color(t))
+            bg = QColor(col)
+            bg.setAlpha(70)
+            p.fillRect(r, bg)
+            p.setPen(QPen(QColor(th["ACCENT"]) if t["uid"] in sels else col, 2 if t["uid"] in sels else 1))
+            p.drawRect(r)
+            p.setPen(QColor("white"))
+            p.drawText(r.adjusted(4, 2, -4, -2), Qt.AlignTop | Qt.AlignLeft | Qt.TextWordWrap,
+                       self.win.mv_tile_name(t) + (f"   ⟳{t.get('rot')}°" if t.get("rot") else ""))
+            g = QRectF(r.right() - self.GRIP, r.bottom() - self.GRIP, self.GRIP, self.GRIP)
+            p.fillRect(g, QColor("#ff9f1c"))
+        if self.band is not None:
+            p.setPen(QPen(QColor(th["ACCENT"]), 1, Qt.DashLine))
+            p.drawRect(QRectF(self.band[0], self.band[1]).normalized())
+
+    def mousePressEvent(self, e):
+        self.setFocus()
+        pos = e.position()
+        mvs = self.win.mvs
+        t = self.tile_at(pos)
+        if e.button() == Qt.RightButton:
+            if t is not None:
+                if t["uid"] not in mvs["sels"]:
+                    mvs["sels"] = {t["uid"]}
+                self.update()
+                self.ed.context(t, e.globalPosition().toPoint())
+            return
+        if t is None:
+            if not (e.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)):
+                mvs["sels"] = set()
+            self.band = [pos, pos]
+            self.update()
+            return
+        if e.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier):
+            mvs["sels"] ^= {t["uid"]}
+        elif t["uid"] not in mvs["sels"]:
+            mvs["sels"] = {t["uid"]}
+        r = self.trect(t)
+        grip = pos.x() >= r.right() - self.GRIP and pos.y() >= r.bottom() - self.GRIP
+        group = [x for x in mvs["tiles"] if x["uid"] in mvs["sels"]]
+        self.drag = {"t": t, "grip": grip, "p0": pos, "orig": {x["uid"]: (x["x"], x["y"], x["w"], x["h"]) for x in group}}
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        pos = e.position()
+        if self.band is not None:
+            self.band[1] = pos
+            rr = QRectF(self.band[0], self.band[1]).normalized()
+            self.win.mvs["sels"] = {t["uid"] for t in self.win.mvs["tiles"] if rr.intersects(self.trect(t))}
+            self.update()
+            return
+        d = self.drag
+        if d is None:
+            return
+        a = self.area()
+        dx, dy = (pos.x() - d["p0"].x()) / a.width(), (pos.y() - d["p0"].y()) / a.height()
+        for t in self.win.mvs["tiles"]:
+            o = d["orig"].get(t["uid"])
+            if o is None:
+                continue
+            if d["grip"]:
+                t["w"] = max(0.06, min(1.0 - o[0], o[2] + dx))
+                t["h"] = max(0.06, min(1.0 - o[1], o[3] + dy))
+                if e.modifiers() & Qt.ShiftModifier:
+                    t["h"] = max(0.06, min(1.0 - o[1], t["w"] * o[3] / max(0.01, o[2])))
+            else:
+                t["x"] = max(0.0, min(1.0 - t["w"], o[0] + dx))
+                t["y"] = max(0.0, min(1.0 - t["h"], o[1] + dy))
+        self.update()
+        self.win.mv_changed(live_only=True)
+
+    def mouseReleaseEvent(self, _e):
+        if self.drag is not None or self.band is not None:
+            self.win.mark_dirty()
+        self.drag = None
+        self.band = None
+        self.update()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+            for t in [x for x in self.win.mvs["tiles"] if x["uid"] in self.win.mvs["sels"]]:
+                self.win.mv_remove_tile(t)
+        else:
+            super().keyPressEvent(e)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(MV_MIME):
+            e.acceptProposedAction()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, e):
+        kind, refs = json.loads(bytes(e.mimeData().data(MV_MIME)).decode("utf-8"))
+        a = self.area()
+        p = e.position()
+        x, y = (p.x() - a.x()) / a.width(), (p.y() - a.y()) / a.height()
+        for k, ref in enumerate(refs):
+            self.win.mv_add_tile(kind, ref, x + 0.03 * k, y + 0.03 * k)
+        e.acceptProposedAction()
+
+
+class MultiviewEditor(QDialog):
+    """«Multiview» (the classic window): the screen it goes on, On / Off, clear, tile quality, play on double click, the outputs
+    and inputs to drag onto the screen."""
+    _inst = None
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.setWindowTitle(T("mv_title"))
+        self.resize(940, 560)
+        self.setMinimumSize(760, 480)
+        lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(QLabel(T("mv_screen")))
+        self.pick = QComboBox()
+        self.pick.setMinimumWidth(260)
+        self.pick.activated.connect(self.pick_changed)
+        top.addWidget(self.pick)
+        self.on_btn = QPushButton()
+        self.on_btn.clicked.connect(win.mv_toggle)
+        top.addWidget(self.on_btn)
+        top.addWidget(win.kbtn("mv_clear", win.mv_clear, ""))
+        top.addSpacing(10)
+        top.addWidget(QLabel(T("mv_quality")))
+        self.q = QComboBox()
+        self.q.addItems([P.MV_Q_LABEL[q] for q in P.MV_QUALITIES])
+        self.q.setCurrentIndex(P.MV_QUALITIES.index(win.mvs.get("q", "auto")) if win.mvs.get("q", "auto") in P.MV_QUALITIES else 0)
+        self.q.activated.connect(lambda k: (win.mvs.__setitem__("q", P.MV_QUALITIES[k]), win.mv_changed(), win.mark_dirty()))
+        top.addWidget(self.q)
+        self.dbl = QCheckBox(T("mv_play_dbl"))
+        self.dbl.setChecked(bool(win.mvs.get("dbl")))
+        self.dbl.toggled.connect(lambda v: (win.mvs.__setitem__("dbl", bool(v)), win.mark_dirty()))
+        top.addWidget(self.dbl)
+        top.addStretch(1)
+        lay.addLayout(top)
+        h = QLabel(T("mv_hint"))
+        h.setProperty("kind", "hint")
+        h.setWordWrap(True)
+        lay.addWidget(h)
+        body = QHBoxLayout()
+        left = QVBoxLayout()
+        self.lists = {}
+        for kind, key in (("out", "mv_outputs"), ("in", "mv_inputs")):
+            left.addWidget(QLabel(T(key)))
+            lb = MvSrcList(kind, self)
+            lb.setFixedWidth(240)
+            left.addWidget(lb, 1 if kind == "in" else 0)
+            self.lists[kind] = lb
+        body.addLayout(left)
+        self.cv = MvCanvas(self)
+        body.addWidget(self.cv, 1)
+        lay.addLayout(body, 1)
+        self.fill()
+
+    def fill(self):
+        win = self.win
+        self.pick.clear()
+        self.pick.addItem(win.T("screen_none"))
+        for i, sc in enumerate(QGuiApplication.screens()):
+            self.pick.addItem(win.screen_label(i, sc))
+        k = win.mv_screen_index()
+        self.pick.setCurrentIndex(0 if k is None else k + 1)
+        for kind, lb in self.lists.items():
+            lb.clear()
+            if kind == "out":
+                for o in win.outs:
+                    w = QListWidgetItem(f"{o.num}  {o.name.text()}")
+                    w.setData(Qt.UserRole, o.num)
+                    lb.addItem(w)
+            else:
+                for k_, it in enumerate(win.items):
+                    if it.get("is_group"):
+                        continue
+                    w = QListWidgetItem(f"{k_ + 1}. {win.item_name(it)}")
+                    w.setData(Qt.UserRole, it["id"])
+                    lb.addItem(w)
+        self.style_btn()
+        self.cv.update()
+
+    def style_btn(self):
+        on = self.win.mvs["on"]
+        self.on_btn.setText(P._ico_split(self.win.T("out_off" if on else "out_on"))[1])
+        self.on_btn.setProperty("kind", "danger" if on else "accent")
+        self.on_btn.style().unpolish(self.on_btn)
+        self.on_btn.style().polish(self.on_btn)
+
+    def pick_changed(self, k):
+        scs = QGuiApplication.screens()
+        if k <= 0 or k - 1 >= len(scs):
+            self.win.mvs["geo"] = None
+        else:
+            sc = scs[k - 1]
+            owner = next((o for o in self.win.outs if o.screen_idx == k - 1 and o.screen_win is not None), None)
+            if owner is not None:
+                self.win.status(self.win.t("st_mv_taken", o=owner.name.text()))
+            g, r = sc.geometry(), sc.devicePixelRatio()
+            self.win.mvs["geo"] = (int(g.x() * r), int(g.y() * r), int(g.width() * r), int(g.height() * r))
+        self.win.mark_dirty()
+        if self.win.mvs["on"]:
+            self.win.mv_start()
+        self.cv.update()
+
+    def add_selected(self, kind):
+        refs = [w.data(Qt.UserRole) for w in self.lists[kind].selectedItems()]
+        for k, ref in enumerate(refs):
+            x, y = self.win.mv_free_spot()
+            self.win.mv_add_tile(kind, ref, x, y)
+
+    def context(self, t, gpos):
+        win, T = self.win, self.win.T
+        group = [x for x in win.mvs["tiles"] if x["uid"] in win.mvs["sels"]] or [t]
+        m = QMenu(self)
+        m.addAction(T("mv_copy_size"), lambda: win.__dict__.__setitem__("_mv_size_clip", (t["w"], t["h"])))
+        m.addAction(T("mv_paste_size"), lambda: [win.mv_set(x, w=win._mv_size_clip[0], h=win._mv_size_clip[1]) for x in group]
+                    ).setEnabled(bool(win.__dict__.get("_mv_size_clip")))
+        m.addAction(T("mv_copy_pos"), lambda: win.__dict__.__setitem__("_mv_pos_clip", (t["x"], t["y"])))
+        m.addAction(T("mv_paste_pos"), lambda: [win.mv_set(x, x=win._mv_pos_clip[0], y=win._mv_pos_clip[1]) for x in group]
+                    ).setEnabled(bool(win.__dict__.get("_mv_pos_clip")))
+        m.addSeparator()
+        rm = m.addMenu(T("mv_rotate"))
+        for deg in (0, 90, 180, 270):
+            rm.addAction(("✓ " if t.get("rot", 0) == deg else "    ") + f"{deg}°", lambda d=deg: [win.mv_set(x, rot=d) for x in group])
+        rm.addSeparator()
+        rm.addAction(T("mv_rot_cw"), lambda: [win.mv_set(x, rot=(x.get("rot", 0) + 90) % 360) for x in group])
+        rm.addAction(T("mv_rot_ccw"), lambda: [win.mv_set(x, rot=(x.get("rot", 0) - 90) % 360) for x in group])
+        m.addAction(T("mv_fit_aspect"), lambda: [win.mv_fit_tile(x) for x in group])
+        m.addSeparator()
+        m.addAction(T("mv_front"), lambda: win.mv_order(t, True))
+        m.addAction(T("mv_back"), lambda: win.mv_order(t, False))
+        m.addSeparator()
+        m.addAction(T("mv_remove"), lambda: [win.mv_remove_tile(x) for x in group])
+        m.exec(gpos)
+
+    def closeEvent(self, e):
+        MultiviewEditor._inst = None
+        e.accept()
+
+
+class MvLive(QWidget):
+    """The Multiview on its screen: every tile's picture (an output, or an input played muted) with its name in its colour;
+    double click: plays the input under the mouse (option), otherwise closes the Multiview."""
+
+    def __init__(self, win):
+        super().__init__(None, Qt.Window | Qt.FramelessWindowHint)
+        self.win = win
+        self.setStyleSheet("background:black;")
+        self.boxes = {}
+        self.engs = {}
+
+    def place(self):
+        geo = self.win.mvs["geo"]
+        scs = QGuiApplication.screens()
+        k = self.win.mv_screen_index()
+        if k is not None:
+            self.setGeometry(scs[k].geometry())
+        elif geo:
+            self.setGeometry(*geo)
+        W, H = self.width(), self.height()
+        keep = set()
+        for t in self.win.mvs["tiles"]:
+            keep.add(t["uid"])
+            b = self.boxes.get(t["uid"])
+            key = (t["kind"], t["ref"], t.get("rot", 0), self.win.mvs.get("q", "auto"))
+            if b is None or b.key != key:
+                if b is not None:
+                    self._drop(t["uid"])
+                b = self._make(t)
+                b.key = key
+                self.boxes[t["uid"]] = b
+            b.setGeometry(int(t["x"] * W), int(t["y"] * H), max(20, int(t["w"] * W)), max(20, int(t["h"] * H)))
+            b.lbl.setText(self.win.mv_tile_name(t))
+            b.lbl.setStyleSheet(f"background:{self.win.mv_tile_color(t)}; color:white; font-weight:bold; padding:1px 6px;")
+            b.show()
+            b.raise_()
+        for uid in [u for u in self.boxes if u not in keep]:
+            self._drop(uid)
+
+    def _make(self, t):
+        b = QWidget(self)
+        bl = QVBoxLayout(b)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(0)
+        b.lbl = QLabel("")
+        bl.addWidget(b.lbl)
+        if t["kind"] == "out":
+            o = self.win.out_by_num(t["ref"])
+            eng = o.eng if o is not None else OutputEngine(muted=True)
+            own = o is None
+        else:
+            eng = OutputEngine(muted=True)
+            own = True
+            it = self.win.item_by_id(t["ref"])
+            if it is not None:
+                self.win.mv_load_input(eng, it)
+        v = VideoView(eng, "")
+        v.mv_rot = t.get("rot", 0)
+        bl.addWidget(v, 1)
+        b.view, b.eng, b.own, b.uid = v, eng, own, t["uid"]
+        if own:
+            self.engs[t["uid"]] = eng
+        q = self.win.mvs.get("q", "auto")
+        if own and q != "auto":
+            try:
+                eng.m.vf = f"lavfi=[scale=-2:ih*{1.0 / int(q.split('/')[1]):.4f}]"
+            except Exception:
+                pass
+        return b
+
+    def _drop(self, uid):
+        b = self.boxes.pop(uid, None)
+        if b is None:
+            return
+        if b.view in b.eng.views:
+            b.eng.views.remove(b.view)
+        if b.own:
+            self.engs.pop(uid, None)
+            try:
+                b.eng.close()
+            except Exception:
+                pass
+        b.setParent(None)
+        b.deleteLater()
+
+    def mouseDoubleClickEvent(self, e):
+        mvs = self.win.mvs
+        if mvs.get("dbl"):
+            p = e.position()
+            W, H = self.width(), self.height()
+            for t in reversed(mvs["tiles"]):
+                if t["x"] * W <= p.x() <= (t["x"] + t["w"]) * W and t["y"] * H <= p.y() <= (t["y"] + t["h"]) * H:
+                    if t["kind"] == "in":
+                        it = self.win.item_by_id(t["ref"])
+                        if it is not None:
+                            self.win.play_item(it)
+                    return
+            return
+        self.win.mv_stop()
+
+    def close_(self):
+        for uid in list(self.boxes):
+            self._drop(uid)
+        self.close()
+
+
+class MultiviewMixin:
+    """The classic Multiview: tiles of outputs / inputs placed freely on a screen of their own."""
+
+    def mv_init(self):
+        self.mvs = {"geo": None, "tiles": [], "q": "auto", "dbl": False, "on": False, "sels": set(), "uid": 0}
+        self.mv_live = None
+
+    def mv_screen_index(self):
+        g = self.mvs["geo"]
+        return screen_index_from_geo(list(g)) if g else None
+
+    def mv_tile_name(self, t):
+        if t["kind"] == "out":
+            o = self.out_by_num(t["ref"])
+            return f"{t['ref']}  {o.name.text() if o else '?'}"
+        it = self.item_by_id(t["ref"])
+        return self.item_name(it) if it else "?"
+
+    def mv_tile_color(self, t):
+        if t["kind"] == "out":
+            o = self.out_by_num(t["ref"])
+            return o.color if o else "#555"
+        it = self.item_by_id(t["ref"])
+        o = self.out_by_num((it or {}).get("output"))
+        return o.color if o else "#555"
+
+    def mv_free_spot(self):
+        for y in (0.0, 0.25, 0.5, 0.75):
+            for x in (0.0, 0.25, 0.5, 0.75):
+                if not any(t["x"] <= x + 0.01 < t["x"] + t["w"] and t["y"] <= y + 0.01 < t["y"] + t["h"] for t in self.mvs["tiles"]):
+                    return x, y
+        return 0.05, 0.05
+
+    def mv_add_tile(self, kind, ref, x, y):
+        self.mvs["uid"] += 1
+        t = {"uid": self.mvs["uid"], "kind": kind, "ref": ref, "w": 0.25, "h": 0.25, "rot": 0, "asp": None}
+        t["x"], t["y"] = max(0.0, min(0.75, x)), max(0.0, min(0.75, y))
+        self.mvs["tiles"].append(t)
+        self.mvs["sels"] = {t["uid"]}
+        self.mv_fit_tile(t)
+        self.mark_dirty()
+
+    def mv_set(self, t, **kw):
+        t.update(kw)
+        t["x"], t["y"] = max(0.0, min(1.0 - t["w"], t["x"])), max(0.0, min(1.0 - t["h"], t["y"]))
+        self.mv_changed()
+        self.mark_dirty()
+
+    def mv_fit_tile(self, t):
+        """The tile's height to its picture's aspect (turned 90°: the other way)."""
+        g = self.mvs["geo"] or (0, 0, 1920, 1080)
+        if t["kind"] == "out":
+            o = self.out_by_num(t["ref"])
+            W, H = o.out_size() if o is not None else (1920, 1080)
+        else:
+            W, H = 16, 9
+        if t.get("rot") in (90, 270):
+            W, H = H, W
+        t["h"] = max(0.06, min(1.0 - t["y"], t["w"] * (g[2] / g[3]) * H / max(1, W)))
+        self.mv_changed()
+
+    def mv_order(self, t, front):
+        ts = self.mvs["tiles"]
+        ts.remove(t)
+        (ts.append if front else lambda x: ts.insert(0, x))(t)
+        self.mv_changed()
+        self.mark_dirty()
+
+    def mv_remove_tile(self, t):
+        if t in self.mvs["tiles"]:
+            self.mvs["tiles"].remove(t)
+        self.mvs["sels"].discard(t["uid"])
+        self.mv_changed()
+        self.mark_dirty()
+
+    def mv_clear(self):
+        self.mvs["tiles"], self.mvs["sels"] = [], set()
+        self.mv_changed()
+        self.mark_dirty()
+
+    def mv_changed(self, live_only=False):
+        ed = MultiviewEditor._inst
+        if ed is not None and not live_only:
+            ed.cv.update()
+        if self.mv_live is not None:
+            self.mv_live.place()
+
+    def mv_load_input(self, eng, it):
+        if it.get("is_countdown"):
+            self.load_countdown(eng, it, 2)
+        elif it.get("is_slideshow"):
+            self.ss_attach(eng, it)
+        elif is_live_item(it):
+            self._live_on(eng, it, 2)
+        else:
+            self.load_media(eng, it, "pv", loop=True)
+        self.apply_item_xf(eng, None if it.get("is_countdown") else it)
+
+    def multiview(self):
+        """«Multiview» button: its editor (the classic window)."""
+        ed = MultiviewEditor._inst
+        if ed is None:
+            ed = MultiviewEditor._inst = MultiviewEditor(self)
+        else:
+            ed.fill()
+        ed.show()
+        ed.raise_()
+        ed.activateWindow()
+
+    def mv_toggle(self):
+        (self.mv_stop if self.mvs["on"] else self.mv_start)()
+
+    def mv_start(self):
+        if self.mv_screen_index() is None:
+            self.status(self.T("st_mv_no_screen"))
+            return
+        if self.mv_live is None:
+            self.mv_live = MvLive(self)
+        self.mvs["on"] = True
+        self.mv_live.place()
+        self.mv_live.showFullScreen()
+        self.mv = self.mv_live
+        self.status(self.T("st_mv_on"))
+        ed = MultiviewEditor._inst
+        if ed is not None:
+            ed.style_btn()
+
+    def mv_stop(self):
+        self.mvs["on"] = False
+        if self.mv_live is not None:
+            self.mv_live.close_()
+            self.mv_live = None
+        self.mv = None
+        ed = MultiviewEditor._inst
+        if ed is not None:
+            ed.style_btn()
+
+    def mv_load(self, raw):
+        self.mv_stop()
+        self.mv_init()
+        if not isinstance(raw, dict):
+            return
+        self.mvs["dbl"] = raw.get("play_dbl") is True
+        if raw.get("quality") in P.MV_QUALITIES:
+            self.mvs["q"] = raw["quality"]
+        g = raw.get("geo")
+        self.mvs["geo"] = tuple(int(v) for v in g) if (isinstance(g, list) and len(g) == 4 and all(isinstance(v, int) for v in g)) else None
+        for r in raw.get("tiles") or []:
+            if not isinstance(r, dict) or r.get("kind") not in ("out", "in") or not isinstance(r.get("ref"), int):
+                continue
+            if r["kind"] == "in":
+                if not (0 <= r["ref"] < len(self.items)):
+                    continue
+                ref = self.items[r["ref"]]["id"]
+            else:
+                ref = r["ref"]
+            vals = {k: P.num(r.get(k), 0.1, 0.0, 1.0) for k in ("x", "y", "w", "h")}
+            vals["w"], vals["h"] = max(0.06, vals["w"]), max(0.06, vals["h"])
+            self.mvs["uid"] += 1
+            vals["rot"] = r.get("rot") if r.get("rot") in (0, 90, 180, 270) else 0
+            a = r.get("asp")
+            vals["asp"] = float(a) if isinstance(a, (int, float)) and not isinstance(a, bool) and 0.1 < a < 10 else None
+            self.mvs["tiles"].append({"uid": self.mvs["uid"], "kind": r["kind"], "ref": ref, **vals})
+        ed = MultiviewEditor._inst
+        if ed is not None:
+            ed.fill()
+
+    def mv_data(self):
+        idx = {it["id"]: k for k, it in enumerate(self.items)}
+        tiles = []
+        for t in self.mvs["tiles"]:
+            ref = t["ref"] if t["kind"] == "out" else idx.get(t["ref"])
+            if ref is None:
+                continue
+            tiles.append({"kind": t["kind"], "ref": ref, **{k: round(t[k], 4) for k in ("x", "y", "w", "h")},
+                          "rot": t.get("rot", 0) if t.get("rot", 0) in (0, 90, 180, 270) else 0,
+                          "asp": round(t["asp"], 4) if isinstance(t.get("asp"), (int, float)) else None})
+        return {"geo": list(self.mvs["geo"]) if self.mvs["geo"] else None, "tiles": tiles, "quality": self.mvs.get("q", "auto"),
+                "play_dbl": bool(self.mvs.get("dbl"))}
+
+    def mv_input_ids(self):
+        return {t["ref"] for t in self.mvs["tiles"] if t["kind"] == "in"} if self.mvs["on"] else set()
+
+
 class NetMixin:
     """Network (the classic interface's servers, same ports and formats): the web server (the app in a browser: outputs, list, the
     output's picture as MJPEG, the full DMX window) and Main / Backup synchronisation."""
@@ -17471,7 +18450,7 @@ class NetMixin:
                          "v": int(o.vol.value()), "mu": bool(o.mute.isChecked())})
         sh = set(self.shuffle_cfg.values())
         g = {"mute": self.acts["mute_all"].isChecked(), "black": self.acts["blackout"].isChecked(),
-             "mv": bool(self.mv is not None and self.mv.isVisible()), "co": bool(self.co.on),
+             "mv": bool(self.mvs["on"]), "co": bool(self.co.on),
              "shuf": "off" if not sh else ("selected" if sh == {"selected"} else "all"), "lock": bool(self.kb_locked)}
         return {"t": "play", "outs": outs, "g": g}
 
@@ -17913,7 +18892,7 @@ class WebDialog(QDialog):
         super().closeEvent(e)
 
 
-class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite, MoreImports, VideoCall, InputTransform, ItemMenu, CaptureMixin, IsfMixin, NdiInMixin, UndoMixin, StartupMixin, ListOutMixin, WaveMixin):
+class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite, MoreImports, VideoCall, InputTransform, ItemMenu, CaptureMixin, IsfMixin, NdiInMixin, UndoMixin, StartupMixin, ListOutMixin, WaveMixin, ApiFfMixin, SpotifyDropMixin, MultiviewMixin):
     api_kick = Signal()
     ui_call = Signal(object)
 
@@ -17976,6 +18955,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.pv_item = None
         self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
         self.shuffle, self.kb_locked, self.mv = False, False, None
+        self.mv_init()
         self.shuffle_cfg, self.history, self.played = {}, [], set()
         self.resize(1320, 780)
         self.setMinimumSize(1200, 720)
@@ -18014,8 +18994,12 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     # ---- text
     def t(self, key, **kw):
-        s = QS.get(self.lang, QS["pt"]).get(key) or QS["pt"].get(key, key)
-        return s.format(**kw) if kw else s
+        s = QS.get(self.lang, QS["pt"]).get(key) or QS["pt"].get(key) or P.STR.get(self.lang, P.STR["pt"]).get(key) \
+            or P.STR["pt"].get(key, key)              # (the Qt interface's own texts, then the classic interface's)
+        try:
+            return s.format(**kw) if kw else s
+        except (KeyError, IndexError, ValueError):
+            return s
 
     def status(self, msg):
         """(The classic interface has no status bar: a short note over the bottom-left corner, gone after a few seconds.)"""
@@ -18179,6 +19163,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         tl.addWidget(self.web_lbl)
         tl.addWidget(vsep())
         self.api_lbl = QLabel("○ Companion")
+        self.api_lbl.setCursor(Qt.PointingHandCursor)
+        self.api_lbl.mousePressEvent = lambda _e: self.api_info()
         tl.addWidget(self.api_lbl)
         rl.addWidget(top)
         # body: [list / preview] | outputs
@@ -19348,14 +20334,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         save_cfg({"shortcuts": dict(P.sc_clean(sc))})
         self.bind_shortcuts()
 
-    def multiview(self):
-        if self.mv is None:
-            self.mv = MultiviewWindow(self)
-        else:
-            self.mv.rebuild()
-        self.mv.show()
-        self.mv.raise_()
-
     def pip_settings(self):
         """«PiP Settings»: one window for every output (the output is chosen in it, as the classic interface)."""
         if not [o for o in self.outs if o.src is None]:
@@ -19444,7 +20422,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             A("cap_mi_window", self.add_window, cap)
         cap.addSeparator()
         A("btn_rtmp", lambda: self.add_rtmp(), cap)
-        A("btn_ndi", self.add_ndi, cap)
+        A("btn_ndi", lambda: self.add_ndi(), cap)
         m.addSeparator()
         A("btn_slideshow", self.add_slideshow)
         A("btn_countdown", self.add_countdown)
@@ -19780,6 +20758,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     def add_files(self, paths):
         n = 0
+        texts = [p_[6:] for p_ in paths if p_.startswith("\0text:")]
+        if texts:
+            self.handle_drop_text(" ".join(texts))
+            return
+        docs = [p_ for p_ in paths if os.path.isfile(p_) and os.path.splitext(p_)[1].lower() in P.TP_DOC_EXT]
+        for d_ in docs:                                 # text documents: one teleprompter each
+            self.teleprompter_from_doc(d_, open_win=len(docs) == 1)
+        paths = [p_ for p_ in paths if p_ not in docs]
         for p_ in paths:
             if os.path.isdir(p_):
                 self.add_files(sorted(os.path.join(p_, f) for f in os.listdir(p_)))
@@ -20016,6 +21002,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                     if cell is not None:
                         cell.setTextAlignment((cell.textAlignment() & ~Qt.AlignVertical_Mask) | Qt.AlignTop)
         QTimer.singleShot(0, self.wave_layout)
+        if MultiviewEditor._inst is not None:
+            MultiviewEditor._inst.fill()
+        if self.mv_live is not None:
+            self.mv_live.place()
         self.pp_all.setText(f"{self.T('pp_tab_all')} ({len(self.items)})")
         if hasattr(self, "pg_pick") and self.pg_pick.count() != len([o for o in self.outs if o.src is None]):
             self._pp_fill()
@@ -20319,6 +21309,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if getattr(self, "ip_item", None) is not None:
             keep.add(self.ip_item.get("id"))
         keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") in ("web", "spotify")}   # (a web page / call keeps running)
+        keep |= self.mv_input_ids() | set(IsfPanel._open)
+        keep |= {i for i in self.feeds.ls if str(i).startswith("_")}       # (the windows' own previews: capture, NDI)
         self.feeds.gc(keep)
 
     def stop_output(self, card):
@@ -20843,10 +21835,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._add_cap({"kind": "isf", "src": src, "path": f, "size": "1280x720", "fps": "30"},
                       os.path.splitext(os.path.basename(f))[0])
 
-    def add_stream(self):
-        url, ok = QInputDialog.getText(self, self.t("add_stream"), "URL (HLS, RTSP, SRT, RTMP…):")
+    def add_stream(self, *_a, initial=""):
+        url, ok = QInputDialog.getText(self, P._ico_split(self.T("btn_stream"))[1], self.T("stream_ask"), text=initial)
         if ok and url.strip():
-            self._add_cap({"kind": "stream", "url": url.strip()})
+            u = url.strip()
+            if not P.is_stream_url(u):
+                P.STREAM_EXTRA.add(u)
+            self._add_cap({"kind": "stream", "url": u})
+            self.status(self.T("stream_added"))
 
     # ---- all outputs
     def blackout(self, on):
@@ -21368,6 +22364,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.ps_pv = {}
         self.co_close()
         self.co.load(d.get("composite"), self.items)
+        self.mv_load(d.get("multiview"))
         if CompositeDialog._inst is not None:
             CompositeDialog._inst.close()
         self.bind_shortcuts()                         # (the shortcuts of the items / outputs of this show)
@@ -21406,6 +22403,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         base["outputs"] = outs
         pos = {it["id"]: k + 1 for k, it in enumerate(self.items)}
         base["items"] = [item_to_raw(it, pos) for it in self.items]
+        base["multiview"] = self.mv_data()
         base["layers"] = ly_to_file(self.ly_data, pos)
         base["presets"] = ps_to_file(self.presets, pos)
         return base
@@ -21473,21 +22471,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 if lb_ is not None:
                     lb_.setText(txt)
                     lb_.setStyleSheet(f"color:{col}; font-size:8pt;")
-        on = False
-        try:
-            now = time.time()
-            on = any(now - (t[0] if isinstance(t, tuple) else t) <= 4 for t in self.api.httpd.seen.values())
-        except Exception:
-            pass
-        self.api_lbl.setText(("● " if on else "○ ") + "Companion")
-        self.api_lbl.setStyleSheet(f"color:{'white' if on else th['MUTED']}; background:{th['GREEN'] if on else th['PANEL']};"
-                                   " font-weight:bold; padding:2px 8px;")
+        self.api_indicator()
         self._web_indicator()
 
     def closeEvent(self, e):
         if not self._ask_keep(closing=True):
             e.ignore()
             return
+        self.mv_stop()
         self.web_stop()
         self.sync_stop(quiet=True)
         self.co_close()

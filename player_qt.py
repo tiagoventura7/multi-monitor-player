@@ -13,9 +13,11 @@ screen, volume, position, transport), what happens at the end of a file, Identif
 The rest of the app moves here in the next phases; until then player.py stays the complete one.
 """
 import json
+import math
 import locale
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -309,6 +311,7 @@ def qss(th):
     QPushButton:pressed {{ background:{th['ACCENT']}; }}
     QPushButton[kind="accent"] {{ background:{th['ACCENT']}; color:white; padding:6px 12px; }}
     QPushButton[kind="accent"]:hover {{ background:#6aa0ff; }}
+    QPushButton[kind="accent"]:disabled {{ background:#3a5a8c; color:#8fa6c8; }}
     QPushButton[kind="green"] {{ background:{th['GREEN']}; color:white; padding:6px 12px; }}
     QPushButton[kind="green"]:hover {{ background:#5edda0; }}
     QPushButton[kind="red"] {{ background:{th['RED']}; color:white; padding:6px 12px; }}
@@ -323,6 +326,7 @@ def qss(th):
     QWidget#panel QPushButton {{ background:{th['PANEL']}; }}
     QWidget#panel QPushButton:hover {{ background:{th['PICKER_ACTIVE']}; }}
     QWidget#panel QPushButton[kind="accent"] {{ background:{th['ACCENT']}; }}
+    QWidget#panel QPushButton[kind="accent"]:disabled {{ background:#3a5a8c; color:#8fa6c8; }}
     QWidget#panel QPushButton[kind="green"] {{ background:{th['GREEN']}; }}
     QWidget#panel QPushButton[kind="red"] {{ background:{th['RED']}; }}
     QWidget#panel QLabel, QWidget#panel QCheckBox {{ background:{th['PANEL']}; }}
@@ -345,6 +349,10 @@ def qss(th):
     QCheckBox {{ spacing:5px; }}
     QCheckBox::indicator {{ width:11px; height:11px; border:1px solid {th['MUTED']}; background:{th['ENTRY_BG']}; }}
     QCheckBox::indicator:checked {{ background:{th['ACCENT']}; image:none; }}
+    QRadioButton::indicator {{ width:11px; height:11px; border:1px solid {th['MUTED']}; border-radius:6px; background:{th['ENTRY_BG']}; }}
+    QRadioButton::indicator:checked {{ background:qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {th['ACCENT']},
+        stop:0.5 {th['ACCENT']}, stop:0.62 {th['ENTRY_BG']}, stop:1 {th['ENTRY_BG']}); }}
+    QRadioButton:disabled {{ color:{th['MUTED']}; }}
     QTableWidget {{ background:{th['TREE_BG']}; border:0; font-size:11pt; selection-background-color:{th['ROW_SELECTED']};
                     selection-color:{th['FG']}; outline:0; }}
     QHeaderView::section {{ background:{th['TREE_HEAD']}; color:{th['MUTED']}; border:0; padding:6px; font-weight:bold; font-size:9pt; }}
@@ -375,6 +383,7 @@ class OutputEngine(QObject):
     timepos = Signal(float, float)                    # position, duration
     state = Signal(bool, bool)                        # paused, idle
     ended = Signal()                                  # a file reached its end (not a Stop)
+    cd_done = Signal()                                # a countdown shown here reached zero
 
     def __init__(self, muted=False):
         super().__init__()
@@ -403,9 +412,11 @@ class OutputEngine(QObject):
         self.opacity, self.vol = 1.0, 80
         self.live_gen = -1
         self.blackout = False
+        self.cd_item, self._cd_timer, self._cd_last = None, None, None
         self.pips = {}                                # PiP layers over the picture: n -> {"eng", "rect" (x, y, w, h), "item"}
         self.xf = None                                # Output Transform (screen + monitors)
-        self.testpat = None                           # QImage while the test pattern is on
+        self.testpat = None                           # the test pattern's mode (TP_MODES) while it is on
+        self.tp_label, self.tp_t0 = "", 0.0
         self.stats = False
         self.item_alpha = 1.0                         # the item's own opacity (list column «Opacity»)
         self.aspect = "fit"                           # the item's aspect: fit / fill / stretch / orig / a169 / a43
@@ -444,7 +455,7 @@ class OutputEngine(QObject):
             self._pos[0] = float(value or 0)
         else:
             self._pos[1] = float(value or 0)
-        if self.synth is None:
+        if self.synth is None and self.cd_item is None:      # (a countdown has no file time: 00:00 as before)
             self.timepos.emit(self._pos[0], self._pos[1])
 
     def _on_state(self, name, value):
@@ -481,8 +492,93 @@ class OutputEngine(QObject):
             return
         self._refresh()
 
+    # ---- countdown (classic look): a black picture (or the background image) and the classic ASS drawing over it
+    def start_countdown(self, it, tfn):
+        self._end_synth()
+        self.cd_item, self._cd_last, self._cd_t = it, None, tfn
+        cd = it.get("cd") or {}
+        bg = cd.get("bg_image") or ""
+        self.user_stop = True                         # (the background never «ends»)
+        media = P.cd_end_media(cd) if P.cd_value(cd, time.monotonic())[1] else None
+        if media == "video":                          # «video at the end»: plays once, with its sound, instead of the countdown
+            self.cd_item = None
+            try:
+                self.m.command("osd-overlay", 1, "none", "")
+                self.m.keep_open, self.m.loop_file = "yes", "no"
+                self.m.start, self.m.end = "none", "none"
+                self.m.pause = False
+                self.m.play(cd["end_video"])
+            except Exception as exc:
+                P.diag_log(f"qt countdown end video: {exc}")
+            self.state.emit(False, False)
+            return
+        if media == "logo":
+            bg = cd["end_logo"]
+        try:
+            self.m.keep_open = "no"
+            self.m.loop_file = "inf"
+            self.m.image_display_duration = "inf"
+            self.m.start, self.m.end = "none", "none"
+            self.m.pause = False
+            if bg and (media == "logo" or not cd.get("transparent")) and os.path.isfile(bg):
+                self.m.play(bg)
+            else:
+                src = "color=c=black@0.0:s=1920x1080:r=25,format=rgba" if cd.get("transparent") else "color=c=black:s=1920x1080:r=25"
+                self.m.play("av://lavfi:" + src)
+        except Exception as exc:
+            P.diag_log(f"qt countdown: {exc}")
+        if self._cd_timer is None:
+            self._cd_timer = QTimer(self)
+            self._cd_timer.timeout.connect(self._cd_tick)
+        self._cd_timer.start(100)
+        self._cd_tick()
+        self.state.emit(False, False)
+        self.timepos.emit(0.0, 0.0)
+
+    def _cd_tick(self):
+        it = self.cd_item
+        if it is None:
+            return
+        cd = it.get("cd") or {}
+        import datetime
+        now = time.monotonic()
+        left, done = P.cd_value(cd, now)
+        if cd.get("running") and cd.get("mode") == "down" and done and not cd.get("negative"):
+            cd["acc"], cd["running"] = cd["total"], False      # (reached zero: stops on 00:00, as the classic interface)
+        if done and not cd.get("_done"):
+            cd["_done"] = True
+            self.cd_done.emit()
+        elif not done:
+            cd["_done"] = False
+        T = self._cd_t
+        try:
+            ass = P.cd_ass(cd, it.get("name") or "", now, "", wall=datetime.datetime.now(), days=T("cd_days"),
+                           months=T("cd_months"), full=T("cd_full_date"))
+        except Exception as exc:
+            P.diag_log(f"qt countdown draw: {exc}")
+            return
+        if ass != self._cd_last:
+            self._cd_last = ass
+            try:
+                self.m.command("osd-overlay", 1, "ass-events", ass, 1280, 720)
+            except Exception:
+                pass
+
+    def _end_cd(self):
+        if self.cd_item is None:
+            return
+        self.cd_item = None
+        if self._cd_timer is not None:
+            self._cd_timer.stop()
+        try:
+            self.m.command("osd-overlay", 1, "none", "")
+            self.m.image_display_duration = "5"
+        except Exception:
+            pass
+
     # ---- painted items
     def start_synth(self, fn, fps=10):
+        self._end_cd()
         self._mpv_stop()
         self.synth = fn
         self._synth_t.start(int(1000 / fps))
@@ -529,6 +625,7 @@ class OutputEngine(QObject):
 
     def play(self, path, loop=False, opts="", keep=False, paused=False):
         self._end_synth()
+        self._end_cd()
         self.user_stop = False
         self.m.loop_file = loop if isinstance(loop, int) and not isinstance(loop, bool) else ("inf" if loop else "no")
         try:
@@ -550,6 +647,7 @@ class OutputEngine(QObject):
 
     def stop(self):
         self._end_synth()
+        self._end_cd()
         self._mpv_stop()
         self.cur = None
         self._fade = None
@@ -871,8 +969,23 @@ class VideoView(QOpenGLWidget):
             box = QRectF(canvas.x() + x * canvas.width(), canvas.y() + y * canvas.height(), rw * canvas.width(), rh * canvas.height())
             k = min(box.width() / pt[1], box.height() / pt[2])
             r = QRectF(box.center().x() - pt[1] * k / 2, box.center().y() - pt[2] * k / 2, pt[1] * k, pt[2] * k)
-            self.bl.setOpacity(max(0.0, min(1.0, pp["eng"].opacity)))
-            self.bl.blit(pt[0], QOpenGLTextureBlitter.targetTransform(r, full), QOpenGLTextureBlitter.OriginTopLeft)
+            self.bl.setOpacity(max(0.0, min(1.0, pp["eng"].opacity * pp["eng"].item_alpha)))
+            cl, cr, ct, cb, rot = (pp.get("xf") or (0.0, 0.0, 0.0, 0.0, 0.0))[:5]
+            if not any((cl, cr, ct, cb)) and abs(rot) < 0.01:
+                self.bl.blit(pt[0], QOpenGLTextureBlitter.targetTransform(r, full), QOpenGLTextureBlitter.OriginTopLeft)
+                continue
+            # what is left after the cut stays where it was; turned clockwise about its own centre
+            q = QRectF(r.x() + cl * r.width(), r.y() + ct * r.height(), r.width() * (1 - cl - cr), r.height() * (1 - ct - cb))
+            src = QOpenGLTextureBlitter.sourceTransform(QRectF(cl * pt[1], ct * pt[2], pt[1] * (1 - cl - cr), pt[2] * (1 - ct - cb)),
+                                                        QSize(int(pt[1]), int(pt[2])), QOpenGLTextureBlitter.OriginTopLeft)
+            a_ = math.radians(rot)
+            ca, sa = math.cos(a_), math.sin(a_)
+            cx, cy, qw, qh = q.center().x(), q.center().y(), q.width(), q.height()
+            m4 = QMatrix4x4(qw * ca / W, qh * sa / W, 0, 2 * cx / W - 1,
+                            -qw * sa / H, qh * ca / H, 0, 1 - 2 * cy / H,
+                            0, 0, 1, 0,
+                            0, 0, 0, 1)
+            self.bl.blit(pt[0], m4, src)
         self.bl.release()
         f.glDisable(0x0BE2)
 
@@ -887,12 +1000,11 @@ class VideoView(QOpenGLWidget):
         super().paintEvent(e)
         if self.eng.testpat is not None and not self.eng.blackout:
             p = QPainter(self)
-            p.fillRect(self.rect(), QColor("black"))
-            img = self.eng.testpat
-            sc = min(self.width() / img.width(), self.height() / img.height())
-            w, h = img.width() * sc, img.height() * sc
-            p.drawImage(QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h), img)
+            moving = paint_testpat(p, self.width(), self.height(), self.eng.testpat, self.eng.tp_label,
+                                   time.monotonic() - self.eng.tp_t0)
             p.end()
+            if moving:
+                QTimer.singleShot(16, self.update)
         elif self.eng.stats and self.note == "":
             p = QPainter(self)
             e_ = self.eng
@@ -945,36 +1057,105 @@ def screen_index_from_geo(g):
     return best if bd is not None and bd <= 8 else None
 
 
-def test_pattern(name, w=1920, h=1080):
-    """SMPTE-like bars with the output's name and its size (Test pattern)."""
-    img = QImage(w, h, QImage.Format_RGB32)
-    p = QPainter(img)
-    top = ["#c0c0c0", "#c0c000", "#00c0c0", "#00c000", "#c000c0", "#c00000", "#0000c0"]
-    bw = w / 7
-    for k, c in enumerate(top):
-        p.fillRect(QRectF(k * bw, 0, bw + 1, h * 0.67), QColor(c))
-    mid = ["#0000c0", "#131313", "#c000c0", "#131313", "#00c0c0", "#131313", "#c0c0c0"]
-    for k, c in enumerate(mid):
-        p.fillRect(QRectF(k * bw, h * 0.67, bw + 1, h * 0.08), QColor(c))
-    for k, c in enumerate(["#00214c", "#ffffff", "#32006a", "#131313", "#090909", "#131313", "#1d1d1d", "#131313"]):
-        p.fillRect(QRectF(k * w / 8, h * 0.75, w / 8 + 1, h * 0.25), QColor(c))
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor("white"), max(2, h // 360)))
-    p.setBrush(Qt.NoBrush)
-    r = h * 0.28
-    p.drawEllipse(QRectF(w / 2 - r, h * 0.37 - r, 2 * r, 2 * r))
-    p.drawLine(int(w / 2), 0, int(w / 2), int(h * 0.67))
-    p.drawLine(0, int(h * 0.37), w, int(h * 0.37))
+TP_SOLID = {"white": "#ffffff", "red": "#ff0000", "green": "#00ff00", "blue": "#0000ff", "black": "#000000", "grey": "#808080"}
+
+
+def paint_testpat(p, CW, CH, mode, label, el):
+    """The classic interface's test patterns (Test pattern menu), drawn over a CW x CH picture; `el` = seconds since it was turned
+    on (the moving ones). True when the pattern moves (it is drawn again ~60 times per second)."""
+    R = lambda u0, v0, u1, v1, col: p.fillRect(QRectF(u0, v0, u1 - u0, v1 - v0), QColor(col))
+    c = max(16, int(round(min(CW, CH) / 9)))
     f = QFont(P.UI_FONT)
-    f.setPixelSize(max(12, h // 14))
+    if mode in TP_SOLID:
+        p.fillRect(QRectF(0, 0, CW, CH), QColor(TP_SOLID[mode]))
+        f.setPixelSize(int(max(10, min(28, c // 6)) * 1.33))
+        p.setFont(f)
+        p.setPen(QColor("#808080" if mode in ("white", "green") else "#c0c0c0"))
+        p.drawText(QRectF(0, max(28, c // 2) - c / 2, CW, c), Qt.AlignCenter, label)
+        return False
+    p.fillRect(QRectF(0, 0, CW, CH), QColor("black"))
+
+    def grid(col):
+        lt = max(1, c // 60)
+        k = 0
+        while k * c <= CW:
+            R(k * c - lt, 0, k * c + lt, CH, col)
+            k += 1
+        k = 0
+        while k * c <= CH:
+            R(0, k * c - lt, CW, k * c + lt, col)
+            k += 1
+
+    def bars(X0, Y0, BW, BH):
+        for n, col in enumerate(("#bfbfbf", "#bfbf00", "#00bfbf", "#00bf00", "#bf00bf", "#bf0000", "#0000bf")):
+            R(X0 + BW * n / 7, Y0, X0 + BW * (n + 1) / 7 + 0.5, Y0 + BH * 0.66, col)
+        for n, col in enumerate(("#0000bf", "#131313", "#bf00bf", "#131313", "#00bfbf", "#131313", "#bfbfbf")):
+            R(X0 + BW * n / 7, Y0 + BH * 0.66, X0 + BW * (n + 1) / 7 + 0.5, Y0 + BH * 0.75, col)
+        for n in range(8):
+            gv = int(round(255 * n / 7))
+            R(X0 + BW * n / 8, Y0 + BH * 0.75, X0 + BW * (n + 1) / 8 + 0.5, Y0 + BH, QColor(gv, gv, gv))
+    t = max(4, c // 12)
+    moving = False
+    if mode == "bars":
+        bars(0, 0, CW, CH)
+    elif mode == "ramp":
+        steps = 64
+        for row, (rr, gg, bb) in enumerate(((1, 1, 1), (1, 0, 0), (0, 1, 0), (0, 0, 1))):
+            v0, v1 = CH * row / 4, CH * (row + 1) / 4
+            for n in range(steps):
+                gv = int(round(255 * n / (steps - 1)))
+                R(CW * n / steps, v0, CW * (n + 1) / steps + 1, v1, QColor(gv * rr, gv * gg, gv * bb))
+    elif mode == "checker":
+        for j in range(int(CH // c) + 1):
+            for i in range(int(CW // c) + 1):
+                if (i + j) % 2 == 0:
+                    R(i * c, j * c, i * c + c, j * c + c, "#ffffff")
+    else:                                             # static / motion / sweep: grid, border, cross, bars in the middle
+        grid("#5a5a5a" if mode == "sweep" else "#8a8a8a")
+        for u0, v0, u1, v1 in ((0, 0, CW, t), (0, CH - t, CW, CH), (0, 0, t, CH), (CW - t, 0, CW, CH)):
+            R(u0, v0, u1, v1, "#ff3030")
+        R(CW / 2 - 2, 0, CW / 2 + 2, CH, "#30ff30")
+        R(0, CH / 2 - 2, CW, CH / 2 + 2, "#30ff30")
+        if mode != "sweep":
+            bars((CW - CW / 3) / 2, (CH - CH / 4) / 2, CW / 3, CH / 4)
+        if mode == "motion":
+            moving = True
+            tri = abs((el / 4.0) % 2.0 - 1.0)
+            S = max(32, min(CW, CH) // 8)
+            u = (CW - S) * tri
+            R(u, (CH - S) * tri, u + S, (CH - S) * tri + S, "#ffffff")
+            R(u, (CH - S) * (1 - tri), u + S, (CH - S) * (1 - tri) + S, "#2f80ff")
+        elif mode == "sweep":                         # a diagonal line from corner to corner, slowly, with a fading trail
+            moving = True
+            span = CW + CH
+            d0 = ((el / 12.0) % 1.0) * (span * 1.15)
+            gap = span / 160.0
+            lw = max(3, c // 10)
+            n = 28
+            p.setRenderHint(QPainter.Antialiasing)
+            for k in reversed(range(n)):
+                d = d0 - k * gap
+                if d <= 0 or d >= span:
+                    continue
+                fv = (1 - k / n) ** 1.6
+                gv = int(20 + 235 * fv)
+                col = QColor(gv, gv, min(255, gv + 20)) if k else QColor("white")
+                pen = QPen(col, lw if k else lw + 2)
+                pen.setCapStyle(Qt.FlatCap)
+                p.setPen(pen)
+                ua, ub = max(0.0, d - CH), min(float(CW), d)
+                p.drawLine(QPointF(ua, d - ua), QPointF(ub, d - ub))
+    yt = max(4, c // 12)                              # the screen's own edges + its name
+    pen = QPen(QColor("#ffd000"), yt)
+    pen.setJoinStyle(Qt.MiterJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(QRectF(yt / 2, yt / 2, CW - yt, CH - yt))
+    f.setPixelSize(int(max(12, min(40, c // 5)) * 1.33))
     f.setBold(True)
     p.setFont(f)
-    box = QRectF(w / 2 - w * 0.22, h * 0.37 - h * 0.08, w * 0.44, h * 0.16)
-    p.fillRect(box, QColor(0, 0, 0, 200))
-    p.drawText(box, Qt.AlignCenter, f"{name}\n{w}×{h}")
-    p.end()
-    return img
-
+    p.drawText(QRectF(0, max(28, c // 2) - c / 2, CW, c), Qt.AlignCenter, label)
+    return moving
 
 class MultiviewWindow(QWidget):
     """Multiview: every output's picture in one window (a grid), with its name in its colour."""
@@ -1024,145 +1205,1484 @@ class MultiviewWindow(QWidget):
         e.accept()
 
 
+class CountdownWindow(QDialog):
+    """The countdown's settings window: the classic interface's panel, section by section (the same keys, the same values)."""
+
+    def __init__(self, win, it):
+        super().__init__(win)
+        self.win, self.it = win, it
+        T = win.T
+        cd = it.setdefault("cd", P.cd_default())
+        self.cd = cd
+        self.setWindowTitle(T("cd_title").format(name=it.get("name") or "Countdown"))
+        self.setWindowFlag(Qt.WindowType.Tool, True)
+        sh = max(480, min(900, (QGuiApplication.primaryScreen().availableGeometry().height() if QGuiApplication.primaryScreen() else 900) - 90))
+        self.resize(560, sh)
+        self.setMinimumSize(420, 320)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.Shape.NoFrame)
+        outer.addWidget(sc)
+        body = QWidget()
+        sc.setWidget(body)
+        v = QVBoxLayout(body)
+        v.setContentsMargins(14, 14, 14, 14)
+        v.setSpacing(4)
+        self.big = QLabel("00:00")
+        f = QFont()
+        f.setPointSize(48)
+        f.setBold(True)
+        self.big.setFont(f)
+        self.big.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(self.big)
+
+        def row(parent_layout):
+            h = QHBoxLayout()
+            h.setSpacing(6)
+            parent_layout.addLayout(h)
+            return h
+
+        def chk(text, key, lay, cb=None):
+            c = QCheckBox(text)
+            c.setChecked(bool(cd.get(key)))
+            c.toggled.connect(lambda on, k=key: (cd.__setitem__(k, bool(on)), cb() if cb else None, self.changed()))
+            lay.addWidget(c)
+            return c
+
+        def radios(lay, key, pairs, cb=None):
+            from PySide6.QtWidgets import QRadioButton, QButtonGroup
+            grp = QButtonGroup(self)
+            for val, text in pairs:
+                rb = QRadioButton(text)
+                rb.setChecked(cd.get(key) == val)
+                rb.toggled.connect(lambda on, k=key, x=val: on and (cd.__setitem__(k, x), cb() if cb else None, self.changed()))
+                grp.addButton(rb)
+                lay.addWidget(rb)
+            setattr(self, "_grp_" + key, grp)
+            return grp
+
+        def spin(lay, key, lo, hi, step=1.0, width=70):
+            s = QDoubleSpinBox()
+            s.setRange(lo, hi)
+            s.setDecimals(0 if float(step).is_integer() else 1)
+            s.setSingleStep(step)
+            s.setValue(float(cd.get(key) or 0))
+            s.setFixedWidth(width)
+            s.valueChanged.connect(lambda x, k=key: (cd.__setitem__(k, float(x)), self.changed()))
+            lay.addWidget(s)
+            return s
+
+        def group(title):
+            from PySide6.QtWidgets import QGroupBox
+            g = QGroupBox(title)
+            lay = QVBoxLayout(g)
+            lay.setContentsMargins(6, 6, 6, 6)
+            lay.setSpacing(3)
+            v.addWidget(g)
+            return lay
+
+        def swatch(lay, key):
+            from PySide6.QtWidgets import QColorDialog
+            sw = QLabel()
+            sw.setFixedSize(26, 18)
+
+            def paint():
+                sw.setStyleSheet(f"background:{cd.get(key) or '#000000'}; border:1px solid #888;")
+            paint()
+            lay.addWidget(sw)
+            b = QPushButton("…")
+            b.setFixedWidth(28)
+
+            def pick():
+                c = QColorDialog.getColor(QColor(cd.get(key) or "#000000"), self)
+                if c.isValid():
+                    cd[key] = c.name().lower()
+                    paint()
+                    self.changed(key == "bg_color")
+            b.clicked.connect(pick)
+            lay.addWidget(b)
+
+        def file_row(lay, key, title, exts, test=None):
+            h = row(lay)
+            lbl = QLabel()
+
+            def show():
+                lbl.setText(os.path.basename(cd.get(key) or "") or T("cd_audio_none"))
+            show()
+
+            def pick():
+                p_, _ = QFileDialog.getOpenFileName(self, title, "", f"{title} ({' '.join('*' + e for e in sorted(exts))});;{T('ft_all')} (*.*)")
+                if p_:
+                    cd[key] = p_
+                    show()
+                    self.changed(key in ("bg_image", "end_logo", "end_video"))
+
+            def clear():
+                cd[key] = ""
+                show()
+                self.changed(key in ("bg_image", "end_logo", "end_video"))
+            h.addWidget(lbl, 1)
+            b1 = QPushButton(T("cd_audio_pick"))
+            b1.clicked.connect(pick)
+            b2 = QPushButton(T("cd_audio_clear"))
+            b2.clicked.connect(clear)
+            h.addWidget(b1)
+            h.addWidget(b2)
+            if test:
+                b3 = QPushButton(T("cd_audio_test"))
+                b3.clicked.connect(lambda: self.win.cd_test_audio(cd.get(key)))
+                b4 = QPushButton(T("cd_audio_stop"))
+                b4.clicked.connect(self.win.cd_stop_audio)
+                h.addWidget(b3)
+                h.addWidget(b4)
+            return h
+
+        # ---- time
+        h = row(v)
+        h.addWidget(QLabel(T("cd_minutes")))
+        self.v_min = QSpinBox()
+        self.v_min.setRange(0, 5999)
+        self.v_min.setValue(int(cd["total"]) // 60)
+        h.addWidget(self.v_min)
+        h.addSpacing(8)
+        h.addWidget(QLabel(T("cd_seconds")))
+        self.v_sec = QSpinBox()
+        self.v_sec.setRange(0, 59)
+        self.v_sec.setValue(int(cd["total"]) % 60)
+        h.addWidget(self.v_sec)
+        h.addSpacing(8)
+        b = win.kbtn("cd_set", lambda: (self.v_min.value() * 60 + self.v_sec.value()) > 0 and
+                     self.win.cd_control(it, "total", self.v_min.value() * 60 + self.v_sec.value()))
+        h.addWidget(b)
+        h.addStretch(1)
+        h = row(v)
+        for key, act, arg, kind in (("cd_start", "start", None, "accent"), ("cd_pause", "pause", None, ""),
+                                    ("cd_reset", "reset", None, ""), ("−1 min", "shift", -60, ""), ("+1 min", "shift", 60, "")):
+            if key.startswith("cd_"):
+                b = win.kbtn(key, lambda _=False, a=act, x=arg: self.win.cd_control(it, a, x), kind)
+            else:
+                b = QPushButton(key)
+                b.setFocusPolicy(Qt.NoFocus)
+                b.clicked.connect(lambda _=False, a=act, x=arg: self.win.cd_control(it, a, x))
+            h.addWidget(b)
+            if act == "reset":
+                h.addSpacing(12)
+        h.addStretch(1)
+        # ---- theme
+        h = row(v)
+        h.addWidget(QLabel(T("cd_theme")))
+        self.th_keys = list(P.CD_THEMES)
+        self.th_box = QComboBox()
+        self.th_box.addItems([T("cd_th_" + k) for k in self.th_keys])
+        cur = cd.get("theme", "classic")
+        if cur in self.th_keys:
+            self.th_box.setCurrentIndex(self.th_keys.index(cur))
+        else:
+            self.th_box.insertItem(0, T("cd_th_custom"))
+            self.th_box.setCurrentIndex(0)
+        self.th_box.activated.connect(self.apply_theme)
+        h.addWidget(self.th_box)
+        h.addStretch(1)
+        if P.cda_scene(cd) is not None:
+            hl = QLabel(T("cd_scene_hint"))
+            hl.setWordWrap(True)
+            hl.setProperty("kind", "hint")
+            v.addWidget(hl)
+        h = row(v)
+        radios(h, "mode", (("down", T("cd_mode_down")), ("up", T("cd_mode_up"))))
+        h.addStretch(1)
+        chk(T("cd_negative"), "negative", v)
+        g = group(T("cd_on_play"))
+        h0 = QHBoxLayout()
+        g.addLayout(h0)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addSpacing(18)
+        self._op = radios(h, "on_play", (("restart", T("cd_on_play_restart")), ("resume", T("cd_on_play_resume"))))
+        h.addStretch(1)
+        op_state = lambda: [rb.setEnabled(bool(cd.get("auto_start"))) for rb in self._op.buttons()]
+        chk(T("cd_auto_start"), "auto_start", h0, op_state)
+        op_state()
+        chk(T("cd_show_name"), "show_name", v)
+        # ---- clock
+        g = group(T("cd_sec_show"))
+        h = QHBoxLayout()
+        g.addLayout(h)
+        chk(T("cd_show_hour"), "show_hour", h)
+        from PySide6.QtWidgets import QRadioButton, QButtonGroup
+        g12 = QButtonGroup(self)
+        for text, val in (("24h", False), ("AM/PM", True)):
+            rb = QRadioButton(text)
+            rb.setChecked(bool(cd.get("hour12")) == val)
+            rb.toggled.connect(lambda on, x=val: on and (cd.__setitem__("hour12", x), self.changed()))
+            g12.addButton(rb)
+            h.addWidget(rb)
+        self._g12 = g12
+        h.addStretch(1)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        chk(T("cd_show_date"), "show_date", h)
+        chk(T("cd_show_dow"), "show_dow", h)
+        h.addStretch(1)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addWidget(QLabel(T("cd_date_fmt")))
+        self.dfmt = [("ymd", "YYYY/MM/DD"), ("mdy", "MM/DD/YYYY"), ("dmy", "DD/MM/YYYY"), ("full", T("cd_date_full"))]
+        cb = QComboBox()
+        cb.addItems([n for _k, n in self.dfmt])
+        cb.setCurrentIndex(next((i for i, (k, _n) in enumerate(self.dfmt) if k == cd.get("date_fmt")), 0))
+        cb.currentIndexChanged.connect(lambda i: (cd.__setitem__("date_fmt", self.dfmt[i][0]), self.changed()))
+        h.addWidget(cb)
+        h.addStretch(1)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addWidget(QLabel(T("cd_main")))
+        radios(h, "main", (("counter", T("cd_main_counter")), ("hour", T("cd_show_hour")), ("date", T("cd_show_date")),
+                           ("dow", T("cd_show_dow"))))
+        h.addStretch(1)
+        # ---- bar
+        g = group(T("cd_sec_bar"))
+        h = QHBoxLayout()
+        g.addLayout(h)
+        radios(h, "bar", [(x, T("cd_bar_" + x)) for x in P.CD_BARS])
+        h.addStretch(1)
+        # ---- ring
+        g = group(T("cd_sec_ring"))
+        h = QHBoxLayout()
+        g.addLayout(h)
+        chk(T("cd_ring"), "ring", h)
+        h.addSpacing(10)
+        h.addWidget(QLabel(T("cd_ring_size")))
+        spin(h, "ring_size", 30, 200, 5)
+        h.addWidget(QLabel(T("cd_ring_width")))
+        spin(h, "ring_width", 2, 150, 2)
+        h.addStretch(1)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addWidget(QLabel(T("cd_ring_dir")))
+        radios(h, "ring_dir", (("cw", T("cd_ring_cw")), ("ccw", T("cd_ring_ccw"))))
+        h.addStretch(1)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addWidget(QLabel(T("cd_ring_fill")))
+        radios(h, "ring_fill", [(x, T("cd_ring_f_" + x)) for x in P.CD_RING_FILLS])
+        h.addStretch(1)
+        chk(T("cd_ring_auto"), "ring_auto", g)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addWidget(QLabel(T("cd_ring_color")))
+        swatch(h, "ring_color")
+        h.addSpacing(10)
+        h.addWidget(QLabel(T("cd_ring_track")))
+        swatch(h, "ring_track")
+        h.addStretch(1)
+        # ---- text and counter
+        g = group(T("cd_sec_text"))
+        gl = QGridLayout()
+        g.addLayout(gl)
+        from PySide6.QtWidgets import QFontComboBox
+        for col, key, label in ((0, "counter_font", "cd_counter_font"), (2, "text_font", "cd_text_font")):
+            gl.addWidget(QLabel(T(label)), 0, col)
+            fc = QFontComboBox()
+            fc.setEditable(True)
+            fc.setCurrentText(cd.get(key) or "")
+            fc.currentTextChanged.connect(lambda s_, k=key: (cd.__setitem__(k, re.sub(r"[{}\\,;]", "", s_)[:60]), self.changed()))
+            fc.setMaximumWidth(170)
+            gl.addWidget(fc, 0, col + 1)
+        for col, key, label, lo, hi, st in ((0, "counter_size", "cd_counter_size", 20, 400, 5), (2, "text_size", "cd_text_size", 10, 150, 2)):
+            gl.addWidget(QLabel(T(label)), 1, col)
+            hh = QHBoxLayout()
+            spin(hh, key, lo, hi, st)
+            hh.addStretch(1)
+            gl.addLayout(hh, 1, col + 1)
+        for col, key, label in ((0, "counter_color", "cd_counter_color"), (2, "text_color", "cd_text_color")):
+            gl.addWidget(QLabel(T(label)), 2, col)
+            hh = QHBoxLayout()
+            swatch(hh, key)
+            hh.addStretch(1)
+            gl.addLayout(hh, 2, col + 1)
+        hh = QHBoxLayout()
+        chk(T("cd_zero_red"), "zero_red", hh)
+        gl.addLayout(hh, 3, 0, 1, 4)
+        gl2 = QGridLayout()
+        v.addLayout(gl2)
+        gl2.addWidget(QLabel(T("cd_warn")), 0, 0)
+        hh = QHBoxLayout()
+        spin(hh, "warn", 0, 3600, 1)
+        hh.addStretch(1)
+        gl2.addLayout(hh, 0, 1)
+        hh = QHBoxLayout()
+        chk(T("cd_tension"), "tension", hh)
+        gl2.addLayout(hh, 1, 0)
+        hh = QHBoxLayout()
+        spin(hh, "tension_s", 1, 600, 1)
+        hh.addStretch(1)
+        gl2.addLayout(hh, 1, 1)
+        # ---- end
+        g = group(T("cd_sec_end"))
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addWidget(QLabel(T("cd_end_text")))
+        e = QLineEdit(cd.get("end_text") or "")
+        e.setMaxLength(80)
+        e.textChanged.connect(lambda s_: (cd.__setitem__("end_text", s_[:80]), self.changed()))
+        h.addWidget(e, 1)
+        h = QHBoxLayout()
+        g.addLayout(h)
+        for key, lbl, lo, hi in (("end_tx", "X %", 0, 100), ("end_ty", "Y %", 0, 100), ("end_tsize", "%", 20, 400)):
+            h.addWidget(QLabel(lbl))
+            spin(h, key, lo, hi, 1, 64)
+        h.addStretch(1)
+        for key, label, exts in (("end_logo", "cd_end_logo", P.IMAGE_EXT), ("end_video", "cd_end_video", P.VIDEO_EXT)):
+            hh = QHBoxLayout()
+            g.addLayout(hh)
+            ll = QLabel(T(label))
+            ll.setMinimumWidth(110)
+            hh.addWidget(ll)
+            file_row(hh, key, T(label), exts)
+        hl = QLabel(T("cd_end_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl)
+        # ---- messages
+        g = group(T("cd_sec_msgs"))
+        while len(cd.setdefault("msgs", [])) < 3:
+            cd["msgs"].append({"min": 0.0, "text": "", "x": 50.0, "y": 96.0, "size": 100.0})
+        for i_ in range(3):
+            m_ = cd["msgs"][i_]
+            h = QHBoxLayout()
+            g.addLayout(h)
+            h.addWidget(QLabel(T("cd_msg_at")))
+            sm = QDoubleSpinBox()
+            sm.setRange(0, 6000)
+            sm.setDecimals(1)
+            sm.setValue(float(m_.get("min") or 0))
+            sm.setFixedWidth(70)
+            sm.valueChanged.connect(lambda x, m=m_: (m.__setitem__("min", float(x)), self.changed()))
+            h.addWidget(sm)
+            h.addWidget(QLabel(T("cd_msg_min")))
+            te = QLineEdit(m_.get("text") or "")
+            te.setMaxLength(120)
+            te.textChanged.connect(lambda s_, m=m_: (m.__setitem__("text", s_[:120]), self.changed()))
+            h.addWidget(te, 1)
+        hl = QLabel(T("cd_msg_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl)
+        # ---- background
+        g = group(T("cd_sec_bg"))
+        h = QHBoxLayout()
+        g.addLayout(h)
+        swatch(h, "bg_color")
+        self.bg_lbl = QLabel()
+        h.addWidget(self.bg_lbl, 1)
+        for text, fn in ((T("cd_bg_image"), self._pick_bg), (T("cd_bg_clear"), self._clear_bg)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            h.addWidget(b)
+        self._bg_show()
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addWidget(QLabel(T("cd_bg_opacity")))
+        sl = QSlider(Qt.Orientation.Horizontal)
+        sl.setRange(0, 100)
+        sl.setValue(int(cd.get("bg_opacity", 100)))
+        sl.valueChanged.connect(lambda x: (cd.__setitem__("bg_opacity", float(x)), self.changed()))
+        h.addWidget(sl, 1)
+        chk(T("cd_transparent"), "transparent", v, lambda: self.changed(True))
+        hl = QLabel(T("cd_transparent_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        # ---- sound
+        g = group(T("cd_sec_audio"))
+        file_row(g, "audio", T("cd_sec_audio"), P.AUDIO_EXT, test=True)
+        g = group(T("cd_audio_run"))
+        file_row(g, "audio_run", T("cd_audio_run"), P.AUDIO_EXT, test=True)
+        # ---- layout
+        g = group(T("cd_sec_layout"))
+        self.lay_sp = {}
+        for key, label, lo, hi in (("scale", "cd_scale", 20, 300), ("dx", "cd_pos_x", -640, 640), ("dy", "cd_pos_y", -360, 360)):
+            h = QHBoxLayout()
+            g.addLayout(h)
+            ll = QLabel(T(label))
+            ll.setMinimumWidth(110)
+            h.addWidget(ll)
+            sl = QSlider(Qt.Orientation.Horizontal)
+            sl.setRange(lo, hi)
+            sl.setValue(int(cd.get(key) or 0))
+            sp = QSpinBox()
+            sp.setRange(lo, hi)
+            sp.setValue(int(cd.get(key) or 0))
+            sl.valueChanged.connect(sp.setValue)
+            sp.valueChanged.connect(sl.setValue)
+            sp.valueChanged.connect(lambda x, k=key: (cd.__setitem__(k, float(x)), self.changed()))
+            h.addWidget(sl, 1)
+            h.addWidget(sp)
+            self.lay_sp[key] = sp
+        h = QHBoxLayout()
+        g.addLayout(h)
+        h.addStretch(1)
+        b = QPushButton(T("cd_center"))
+        b.clicked.connect(lambda: (self.lay_sp["dx"].setValue(0), self.lay_sp["dy"].setValue(0)))
+        h.addWidget(b)
+        b = QPushButton(T("cd_layout_reset"))
+        b.clicked.connect(lambda: (self.lay_sp["scale"].setValue(100), self.lay_sp["dx"].setValue(0), self.lay_sp["dy"].setValue(0)))
+        h.addWidget(b)
+        v.addStretch(1)
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.upd)
+        self.tm.start(200)
+        self.upd()
+
+    def _bg_show(self):
+        self.bg_lbl.setText(os.path.basename(self.cd["bg_image"]) if self.cd.get("bg_image") else self.win.T("cd_audio_none"))
+
+    def _pick_bg(self):
+        T = self.win.T
+        exts = sorted(P.IMAGE_EXT | P.VIDEO_EXT | {".gif"})
+        p_, _ = QFileDialog.getOpenFileName(self, T("cd_bg_image"), "",
+                                            f"{T('ft_images')} / {T('ft_videos')} ({' '.join('*' + e for e in exts)});;{T('ft_all')} (*.*)")
+        if p_:
+            self.cd["bg_image"] = p_
+            self._bg_show()
+            self.changed(True)
+
+    def _clear_bg(self):
+        self.cd["bg_image"] = ""
+        self._bg_show()
+        self.changed(True)
+
+    def apply_theme(self, i):
+        T = self.win.T
+        if self.th_box.count() > len(self.th_keys):      # («Personalizado» on top)
+            i -= 1
+        if not (0 <= i < len(self.th_keys)):
+            return
+        name = self.th_keys[i]
+        cd = self.cd
+        base, th = P.cd_default(), P.CD_THEMES[name]
+        for key in P.CD_LOOK:
+            cd[key] = th.get(key, base[key])
+        cd["theme"] = name
+        if th.get("tension"):
+            cd["tension"] = True
+        ends = {T(t_["end"]) for t_ in P.CD_THEMES.values() if t_.get("end")}
+        if not cd.get("end_text") or cd["end_text"] in ends:
+            cd["end_text"] = T(th["end"]) if th.get("end") else ""
+        self.win.cd_reopen(self.it)
+        self.win.mark_dirty()
+        it, w = self.it, self.win
+        self.close()
+        QTimer.singleShot(10, lambda: w.open_cd_panel(it))       # (the window opens again with the theme's values)
+
+    def changed(self, reopen=False):
+        self.cd["_done"] = P.cd_value(self.cd, time.monotonic())[1]
+        if reopen:
+            self.win.cd_reopen(self.it)
+        self.win.mark_dirty()
+
+    def upd(self):
+        cd = self.cd
+        left, done = P.cd_value(cd, time.monotonic())
+        self.big.setText(P.cd_fmt(left, cd["total"]))
+        th = P.THEMES[self.win.theme]
+        self.big.setStyleSheet(f"color:{th['RED'] if (done and cd['mode'] == 'down') else th['FG']}; font-size:64px; font-weight:bold;")
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        self.win.cd_wins.pop(self.it.get("id"), None)
+        super().closeEvent(e)
+
+
+class AboutDialog(QDialog):
+    """«About»: the classic interface's window - the app, its build, updates, this computer's check, missing parts, help."""
+    _upd = None
+    _upd_state = {"busy": False}
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        pt = win.lang == "pt"
+        self.TT = (lambda p_, e_: p_) if pt else (lambda p_, e_: e_)
+        self.setWindowTitle(P._ico_split(T("btn_about"))[1])
+        self.resize(780, 640)
+        self.setMinimumSize(560, 360)
+        th = P.THEMES[win.theme]
+        self.th = th
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 8)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.Shape.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(sc, 1)
+        ok = QPushButton("OK")
+        ok.setFixedWidth(106)
+        ok.clicked.connect(self.close)
+        outer.addWidget(ok, 0, Qt.AlignmentFlag.AlignHCenter)
+        body = QWidget()
+        sc.setWidget(body)
+        v = QVBoxLayout(body)
+        v.setContentsMargins(14, 12, 14, 4)
+        v.setSpacing(4)
+        lb = QLabel(T("app_title"))
+        lb.setStyleSheet("font-size:14pt; font-weight:bold;")
+        v.addWidget(lb)
+        lb = QLabel(T("credit"))
+        lb.setStyleSheet("font-size:10pt; font-weight:bold;")
+        v.addWidget(lb)
+        try:
+            src = sys.executable if P.FROZEN else os.path.abspath(P.__file__)
+            built = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(src)))
+        except OSError:
+            built = "?"
+        try:
+            mpv_v = ".".join(str(x) for x in getattr(P.mpv, "MPV_VERSION", ()) or ()) or "?"
+        except Exception:
+            mpv_v = "?"
+        import platform
+        lb = QLabel(f"{'Versão' if pt else 'Version'}: {P.APP_VERSION}  •  Build: {P.APP_BUILD}  ({built})  •  Python {sys.version.split()[0]}"
+                    f"  •  libmpv API {mpv_v}  •  Qt {__import__('PySide6').__version__}  •  {platform.platform(terse=True)}")
+        lb.setProperty("kind", "hint")
+        lb.setWordWrap(True)
+        v.addWidget(lb)
+        # ---- updates
+        h = QHBoxLayout()
+        v.addLayout(h)
+        self.upd_lbl = QLabel("")
+        self.upd_lbl.setWordWrap(True)
+        h.addWidget(self.upd_lbl, 1)
+        b = QPushButton(T("upd_check"))
+        b.clicked.connect(lambda: (self.upd_msg(T("upd_checking")), self.upd_check()))
+        h.addWidget(b)
+        self.upd_btn = QPushButton(T("upd_now"))
+        self.upd_btn.setProperty("kind", "accent")
+        self.upd_btn.clicked.connect(self.upd_install)
+        h.addWidget(self.upd_btn)
+        h = QHBoxLayout()
+        v.addLayout(h)
+        cfg = load_cfg()
+        c1 = QCheckBox(T("upd_auto"))
+        c1.setChecked(cfg.get("upd_auto", True) is not False)
+        c1.toggled.connect(lambda on: (save_cfg({"upd_auto": bool(on)}), on and self.upd_check()))
+        h.addWidget(c1)
+        h.addSpacing(16)
+        c2 = QCheckBox(T("upd_pre"))
+        c2.setChecked(self.upd_pre())
+        c2.toggled.connect(lambda on: (save_cfg({"upd_pre": bool(on)}), self.upd_msg(T("upd_checking")), self.upd_check()))
+        h.addWidget(c2)
+        h.addStretch(1)
+        v.addWidget(self._sep())
+        # ---- this computer
+        h = QHBoxLayout()
+        v.addLayout(h)
+        lb = QLabel(T("about_hw"))
+        lb.setStyleSheet("font-weight:bold;")
+        h.addWidget(lb)
+        h.addStretch(1)
+        c3 = QCheckBox(self.TT("Mostrar ao abrir a app", "Show when the app opens"))
+        c3.setChecked(not cfg.get("splash_off"))
+        c3.toggled.connect(lambda on: save_cfg({"splash_off": not on}))
+        h.addWidget(c3)
+        for key, fn in (("about_hw_again", self.hw_again), ("about_logs", self.open_logs), ("about_hw_copy", self.hw_copy)):
+            b = QPushButton(T(key))
+            b.clicked.connect(fn)
+            h.addWidget(b)
+        self.hw_grid = QGridLayout()
+        self.hw_grid.setColumnStretch(2, 1)
+        self.hw_grid.setVerticalSpacing(2)
+        v.addLayout(self.hw_grid)
+        # ---- missing parts
+        self.dep_box = QVBoxLayout()
+        v.addLayout(self.dep_box)
+        v.addWidget(self._sep())
+        from PySide6.QtWidgets import QPlainTextEdit
+        tabs = QTabWidget()
+        hl = QPlainTextEdit(T("hint"))
+        hl.setReadOnly(True)
+        hl.setStyleSheet(f"background:{th['PANEL']}; font-size:9pt; border:none; padding:8px;")
+        tabs.addTab(hl, T("ur_help"))
+        log = list(getattr(win, "_act_log", None) or [])
+        ht = QPlainTextEdit("\n".join(f"{t_}   {x_}" for t_, x_ in reversed(log)) if log else T("ur_empty"))
+        ht.setReadOnly(True)
+        ht.setLineWrapMode(QPlainTextEdit.NoWrap)
+        ht.setStyleSheet(f"background:{th['PANEL']}; font-size:9pt; border:none; padding:8px;")
+        tabs.addTab(ht, T("ur_hist"))
+        tabs.setMinimumHeight(220)
+        v.addWidget(tabs, 1)
+        if not P.HW_CHECK:
+            self.hw_again()
+        self.hw_fill()
+        self.deps_fill()
+        self.upd_show()
+        st = AboutDialog._upd_state
+        if not st.get("checked") or time.time() - st["checked"] > 300:
+            self.upd_check()
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self._tick)
+        self.tm.start(700)
+
+    def _sep(self):
+        f = QFrame()
+        f.setFrameShape(QFrame.Shape.HLine)
+        f.setStyleSheet(f"color:{self.th['BORDER'] if 'BORDER' in self.th else '#444'};")
+        return f
+
+    def _tick(self):
+        if len(self._hw_seen) != len(P.HW_CHECK):
+            self.hw_fill()
+
+    # ---- updates
+    def upd_pre(self):
+        v_ = load_cfg().get("upd_pre")
+        return bool(v_) if isinstance(v_, bool) else bool(re.search(r"alpha|beta|rc", P.APP_VERSION, re.I))
+
+    def upd_msg(self, text):
+        try:
+            self.upd_lbl.setText(text)
+        except RuntimeError:
+            pass
+
+    def upd_show(self):
+        T, st, up = self.win.T, AboutDialog._upd_state, AboutDialog._upd
+        if st.get("busy"):
+            self.upd_btn.setEnabled(False)
+            return
+        if st.get("err"):
+            self.upd_msg(T("upd_err").format(err=st["err"]))
+        elif up is not None:
+            self.upd_msg(T("upd_avail").format(name=up["name"], build="v" + ".".join(map(str, up["build"]))))
+        elif st.get("checked"):
+            self.upd_msg(T("upd_latest").format(build=P.APP_BUILD))
+        else:
+            self.upd_msg(T("upd_checking"))
+        self.upd_btn.setEnabled(up is not None)
+
+    def upd_check(self):
+        st = AboutDialog._upd_state
+        if st.get("checking"):
+            return
+        st["checking"] = True
+        pre = self.upd_pre()
+        res = {}
+
+        def work():
+            try:
+                res["r"], res["e"] = P.upd_check(pre), ""
+            except Exception as exc:
+                res["r"], res["e"] = None, str(exc)[:160]
+        th_ = threading.Thread(target=work, daemon=True, name="update-check")
+        th_.start()
+        tm = QTimer(self)
+
+        def fin():
+            if th_.is_alive():
+                return
+            tm.stop()
+            st["checking"], st["checked"], st["err"] = False, time.time(), res.get("e", "")
+            if not st["err"]:
+                AboutDialog._upd = res.get("r")
+            self.upd_show()
+        tm.timeout.connect(fin)
+        tm.start(200)
+
+    def upd_install(self):
+        import tempfile
+        T, up, st = self.win.T, AboutDialog._upd, AboutDialog._upd_state
+        if up is None or st["busy"]:
+            return
+        if QMessageBox.question(self, P._ico_split(T("btn_about"))[1],
+                                T("upd_confirm").format(name=up["name"], build="v" + ".".join(map(str, up["build"])))) != QMessageBox.StandardButton.Yes:
+            return
+        st["busy"] = True
+        self.upd_show()
+        msg = {"t": None, "quit": False}
+
+        def work():
+            try:
+                work_dir = tempfile.mkdtemp(prefix="mmp-update-")
+                path = os.path.join(work_dir, up["file"])
+                P._download(up["url"], path, progress=lambda d, t: msg.__setitem__(
+                    "t", T("upd_dl").format(done=d // 1048576, total=(t or up["size"]) // 1048576)), timeout=60)
+                if up["size"] and os.path.getsize(path) != up["size"]:
+                    raise RuntimeError("incomplete download")
+                msg["t"] = T("upd_prep")
+                argv, elevate = P.upd_prepare(path, os.getpid())
+                P.upd_launch(argv, elevate)
+                msg["quit"] = True
+            except Exception as exc:
+                P.diag_log(f"update failed: {exc}")
+                msg["t"] = T("upd_fail").format(err=str(exc)[:200])
+            st["busy"] = False
+        th_ = threading.Thread(target=work, daemon=True, name="update-install")
+        th_.start()
+        tm = QTimer(self)
+
+        def poll():
+            if msg["t"]:
+                self.upd_msg(msg["t"])
+            if msg["quit"]:
+                tm.stop()
+                self.win.close()
+            elif not th_.is_alive():
+                tm.stop()
+        tm.timeout.connect(poll)
+        tm.start(200)
+
+    # ---- this computer
+    def hw_again(self):
+        P.HwSplash(None, visible=False)
+        self._hw_seen = {}
+        self.hw_fill()
+
+    def hw_fill(self):
+        g = self.hw_grid
+        while g.count():
+            w_ = g.takeAt(0).widget()
+            if w_ is not None:
+                w_.deleteLater()
+        self._hw_seen = dict(P.HW_CHECK)
+        for r, (key, lab) in enumerate(P.hw_check_rows(self.TT)):
+            text, state = P.HW_CHECK.get(key, ("…", "wait"))
+            col = {"ok": "#3ccf6e", "warn": "#f0b429", "bad": "#ff5050"}.get(state, self.th["MUTED"])
+            ic = QLabel({"ok": "✓", "warn": "!", "bad": "✗"}.get(state, "…"))
+            ic.setStyleSheet(f"color:{col}; font-weight:bold;")
+            ic.setFixedWidth(18)
+            g.addWidget(ic, r, 0, Qt.AlignmentFlag.AlignTop)
+            ll = QLabel(lab)
+            ll.setProperty("kind", "hint")
+            g.addWidget(ll, r, 1, Qt.AlignmentFlag.AlignTop)
+            vv = QLabel(text)
+            vv.setWordWrap(True)
+            g.addWidget(vv, r, 2, Qt.AlignmentFlag.AlignTop)
+
+    def hw_copy(self):
+        lines = [f"{lab}: {P.HW_CHECK.get(k, ('?', ''))[0]}" for k, lab in P.hw_check_rows(self.TT)]
+        QGuiApplication.clipboard().setText(f"Multi-Monitor Player {P.APP_VERSION} (build {P.APP_BUILD})\n" + "\n".join(lines))
+
+    def open_logs(self):
+        import subprocess
+        folder = os.path.dirname(P._LOG.get("path") or "") or os.path.join(P.app_data_dir(), "player_logs")
+        try:
+            if P.IS_WIN:
+                os.startfile(folder)
+            elif P.IS_MAC:
+                subprocess.Popen(["open", folder])
+            else:
+                subprocess.Popen(["xdg-open", folder])
+        except Exception as exc:
+            QMessageBox.information(self, P._ico_split(self.win.T("btn_about"))[1], f"{folder}\n\n({exc})")
+
+    # ---- missing parts + «Install»
+    def deps_fill(self, busy=False, status=""):
+        T = self.win.T
+        box = self.dep_box
+        while box.count():
+            it_ = box.takeAt(0)
+            w_ = it_.widget()
+            if w_ is not None:
+                w_.deleteLater()
+            elif it_.layout() is not None:
+                lay = it_.layout()
+                while lay.count():
+                    x = lay.takeAt(0).widget()
+                    if x is not None:
+                        x.deleteLater()
+        miss = P.deps_missing()
+        top = QHBoxLayout()
+        box.addLayout(top)
+        if not miss:
+            lb = QLabel("✓  " + T("about_deps_ok"))
+            lb.setStyleSheet("color:#3ccf6e;")
+            top.addWidget(lb)
+            top.addStretch(1)
+            return
+        lb = QLabel(T("about_deps_missing").format(n=len(miss)))
+        lb.setStyleSheet("color:#f0b429; font-weight:bold;")
+        top.addWidget(lb)
+        top.addStretch(1)
+        b = QPushButton(T("about_deps_install"))
+        b.setProperty("kind", "accent")
+        b.setEnabled(not busy)
+        b.clicked.connect(lambda: self.deps_run(miss))
+        top.addWidget(b)
+        for _kind, _imp, name, why in miss:
+            ll = QLabel(f"•  {name}  —  {why}")
+            ll.setProperty("kind", "hint")
+            ll.setWordWrap(True)
+            box.addWidget(ll)
+        self.dep_lbl = QLabel(status)
+        self.dep_lbl.setProperty("kind", "hint")
+        box.addWidget(self.dep_lbl)
+
+    def deps_run(self, miss):
+        T = self.win.T
+        st = {"t": "", "end": False, "failed": [], "pip": False}
+        self.deps_fill(busy=True)
+
+        def work():
+            for d in miss:
+                st["t"] = f"{d[2]} …"
+                err = P.deps_install_one(d, lambda t_: st.__setitem__("t", t_))
+                P.diag_log(f"About › Install: {d[2]} -> {err or 'ok'}")
+                if err:
+                    st["failed"].append(f"{d[2]}: {err}")
+                elif d[0] == "pip":
+                    st["pip"] = True
+            st["end"] = True
+        threading.Thread(target=work, daemon=True, name="deps-install").start()
+        tm = QTimer(self)
+
+        def poll():
+            try:
+                self.dep_lbl.setText(st["t"])
+            except RuntimeError:
+                pass
+            if not st["end"]:
+                return
+            tm.stop()
+            self.deps_fill()
+            self.hw_again()
+            m = T("about_deps_done")
+            if st["pip"]:
+                m += "\n\n" + T("about_deps_restart")
+            if st["failed"]:
+                m += "\n\n" + T("about_deps_failed") + "\n" + "\n".join(st["failed"])
+            QMessageBox.information(self, P._ico_split(T("btn_about"))[1], m)
+        tm.timeout.connect(poll)
+        tm.start(200)
+
+
+class ShortcutsDialog(QDialog):
+    """«Shortcuts» (the classic window): every key action, the list items' and the outputs' ones listed automatically; select one,
+    «Set…» (or double click) and press the keys; «Clear», «Classic shortcuts», «Clear all», «Close»."""
+    _inst = None
+    QT2TK = {Qt.Key_PageUp: "Prior", Qt.Key_PageDown: "Next", Qt.Key_Comma: "comma", Qt.Key_Period: "period",
+             Qt.Key_Escape: "Escape", Qt.Key_Return: "Return", Qt.Key_Enter: "Return", Qt.Key_Space: "Space", Qt.Key_Delete: "Delete",
+             Qt.Key_Backspace: "BackSpace", Qt.Key_Minus: "minus", Qt.Key_Plus: "plus", Qt.Key_Up: "Up", Qt.Key_Down: "Down",
+             Qt.Key_Left: "Left", Qt.Key_Right: "Right", Qt.Key_Home: "Home", Qt.Key_End: "End", Qt.Key_Tab: "Tab",
+             Qt.Key_Insert: "Insert"}
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.capturing = None
+        self.setWindowTitle(T("sc_title"))
+        self.resize(640, 700)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(12, 12, 12, 12)
+        hl = QLabel(T("sc_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.tbl = QTableWidget(0, 2)
+        self.tbl.setHorizontalHeaderLabels([T("sc_col_action"), T("sc_col_key")])
+        self.tbl.verticalHeader().setVisible(False)
+        self.tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tbl.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tbl.setShowGrid(False)
+        self.tbl.setColumnWidth(0, 340)
+        self.tbl.horizontalHeader().setStretchLastSection(True)
+        self.tbl.cellDoubleClicked.connect(lambda *_a: self.capture())
+        self.tbl.setFocusPolicy(Qt.NoFocus)
+        v.addWidget(self.tbl, 1)
+        self.status = QLabel("")
+        self.status.setProperty("kind", "hint")
+        v.addWidget(self.status)
+        h = QHBoxLayout()
+        h.addWidget(win.kbtn("sc_set", self.capture, "accent"))
+        h.addWidget(win.kbtn("sc_clear", self.clear))
+        h.addSpacing(10)
+        h.addWidget(win.kbtn("sc_classic", self.classic))
+        h.addWidget(win.kbtn("sc_clear_all", self.clear_all))
+        h.addStretch(1)
+        h.addWidget(win.kbtn("btn_close", self.close))
+        v.addLayout(h)
+        self.fill()
+
+    def label(self, act):
+        T, win = self.win.T, self.win
+        if ":" not in act:
+            return T("sc_a_" + act)
+        kind, ref, op = act.split(":", 2)
+        if kind == "in":
+            k = next((j for j, x in enumerate(win.items) if x.get("uid") == ref), None)
+            nm = win.item_name(win.items[k]) if k is not None else "?"
+            return f"{'' if k is None else str(k + 1) + '. '}{nm}  ·  {T('sc_in_' + op[:3]) + (op[3:] if op.startswith('pip') else '')}"
+        o = win.out_by_num(int(ref))
+        return f"{o.name.text() if o is not None else ref}  ·  {T('sc_out_' + op)}"
+
+    def fill(self):
+        win, T = self.win, self.win.T
+        th = P.THEMES[win.theme]
+        cur = self.cur()
+        rows = [(a, "    " if False else "") for a in P.SC_ACTIONS]
+        ins = [it for it in win.items if not it.get("is_group")]
+        if ins:
+            rows.append(("hdr:in", ""))
+        for it in ins:
+            if not it.get("uid"):
+                it["uid"] = os.urandom(5).hex()
+            rows += [(f"in:{it['uid']}:{op}", "    ") for op in P.SC_IN_OPS]
+        outs = [o for o in win.outs if o.src is None]
+        if outs:
+            rows.append(("hdr:out", ""))
+        for o in outs:
+            rows += [(f"out:{o.num}:{op}", "    ") for op in P.SC_OUT_OPS]
+        self.acts = [a for a, _i in rows]
+        self.tbl.setRowCount(len(rows))
+        for r, (act, ind) in enumerate(rows):
+            if act.startswith("hdr:"):
+                a = QTableWidgetItem("— " + T("sc_hdr_" + act[4:]) + " —")
+                a.setForeground(QColor(th["ACCENT"]))
+                k = QTableWidgetItem("")
+            else:
+                a = QTableWidgetItem(ind + self.label(act))
+                k = QTableWidgetItem("   ·   ".join(P.sc_label(c) for c in win.shortcuts.get(act, [])) or "—")
+            self.tbl.setItem(r, 0, a)
+            self.tbl.setItem(r, 1, k)
+        if cur in self.acts:
+            self.tbl.selectRow(self.acts.index(cur))
+
+    def cur(self):
+        r = self.tbl.currentRow()
+        acts = getattr(self, "acts", [])
+        if 0 <= r < len(acts) and not acts[r].startswith("hdr:") and self.tbl.selectionModel().hasSelection():
+            return acts[r]
+        return None
+
+    def capture(self):
+        act = self.cur()
+        if act is None:
+            self.status.setText(self.win.T("sc_pick"))
+            return
+        self.capturing = act
+        self.status.setText(self.win.T("sc_press").format(a=self.label(act)))
+        self.grabKeyboard()
+
+    def keyPressEvent(self, e):
+        if self.capturing is None:
+            return super().keyPressEvent(e)
+        k = e.key()
+        if k in (Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr, Qt.Key_CapsLock):
+            return
+        act, self.capturing = self.capturing, None
+        self.releaseKeyboard()
+        if k == Qt.Key_Escape and not e.modifiers():
+            self.status.setText(self.win.T("sc_cancel"))
+            return
+        mods = []
+        md = e.modifiers()
+        ctrl, meta = Qt.ControlModifier, Qt.MetaModifier
+        if P.IS_MAC:
+            ctrl, meta = meta, ctrl                   # (Qt swaps Ctrl / Cmd on macOS)
+        if md & ctrl:
+            mods.append("Ctrl")
+        if md & Qt.AltModifier:
+            mods.append("Alt")
+        if md & Qt.ShiftModifier:
+            mods.append("Shift")
+        if P.IS_MAC and md & meta:
+            mods.append("Cmd")
+        if k in self.QT2TK:
+            key = self.QT2TK[k]
+        elif Qt.Key_F1 <= k <= Qt.Key_F35:
+            key = f"F{k - Qt.Key_F1 + 1}"
+        elif Qt.Key_0 <= k <= Qt.Key_9 or Qt.Key_A <= k <= Qt.Key_Z:
+            key = chr(k)
+        else:
+            key = (e.text() or "").upper() or QKeySequence(k).toString()
+        if not key:
+            return
+        combo = "+".join(mods + [key])
+        sc = {a: [c for c in lst if c != combo] for a, lst in self.win.shortcuts.items()}
+        old = next((a for a, lst in self.win.shortcuts.items() if combo in lst and a != act), None)
+        sc[act] = (list(sc.get(act, [])) + [combo])[-3:]
+        self.win.sc_set(sc)
+        self.fill()
+        self.status.setText(self.win.T("sc_set_ok").format(k=P.sc_label(combo), a=self.label(act))
+                            + (("  " + self.win.T("sc_moved").format(a=self.label(old))) if old else ""))
+
+    def clear(self):
+        act = self.cur()
+        if act is not None:
+            sc = dict(self.win.shortcuts)
+            sc.pop(act, None)
+            self.win.sc_set(sc)
+            self.fill()
+
+    def classic(self):
+        if QMessageBox.question(self, self.win.T("sc_title"), self.win.T("sc_classic_ask")) == QMessageBox.StandardButton.Yes:
+            self.win.sc_set(P.sc_classic())
+            self.fill()
+
+    def clear_all(self):
+        if QMessageBox.question(self, self.win.T("sc_title"), self.win.T("sc_clear_all_ask")) == QMessageBox.StandardButton.Yes:
+            self.win.sc_set({})
+            self.fill()
+
+    def closeEvent(self, e):
+        if self.capturing is not None:
+            self.releaseKeyboard()
+        self.capturing = None
+        ShortcutsDialog._inst = None
+        super().closeEvent(e)
+
+
 class TransformDialog(QDialog):
-    """Output Transform: rotation, horizontal / vertical scale, edge cut and mirror of the output's finished picture."""
+    """Output Transform (the classic interface's window): rotation + mirror, horizontal / vertical scale (linked), the cut of
+    each edge, the hint, the output's own picture beside it, «Reset» and «Close»."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, card):
+        d = cls._open.get(id(card))
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls(card)
+        cls._open[id(card)] = d
+        d.show()
 
     def __init__(self, card):
-        super().__init__(card)
+        super().__init__(card.win)
+        from PySide6.QtWidgets import QRadioButton, QButtonGroup
         self.card, win = card, card.win
-        self.setWindowTitle(f"{P._ico_split(win.T('xf_title'))[1]} — {card.name.text()}")
+        T = win.T
+        self.setWindowTitle(f"{card.name.text()} — {P._ico_split(T('xf_title'))[1]}")
+        self.setWindowFlag(Qt.WindowType.Tool, True)
+        self.busy = False
         xf = dict(card.xf)
         g = QGridLayout(self)
+        g.setContentsMargins(14, 14, 14, 14)
+        g.setHorizontalSpacing(8)
+        g.setVerticalSpacing(4)
         self.w = {}
-        r = 0
-        g.addWidget(QLabel("Rotação / Rotation"), r, 0)
-        rot = QComboBox()
-        rot.addItems(["0°", "90°", "180°", "270°"])
-        rot.setCurrentIndex([0, 90, 180, 270].index(xf["rot"]))
-        g.addWidget(rot, r, 1)
-        self.w["rot"] = rot
-        for key, label, lo, hi in (("sx", "Escala H / Scale H (%)", 10, 400), ("sy", "Escala V / Scale V (%)", 10, 400),
-                                   ("l", "Corte esquerda / Cut left (%)", 0, 100), ("r", "Corte direita / Cut right (%)", 0, 100),
-                                   ("t", "Corte cima / Cut top (%)", 0, 100), ("b", "Corte baixo / Cut bottom (%)", 0, 100)):
-            r += 1
-            g.addWidget(QLabel(label), r, 0)
-            sb = QDoubleSpinBox()
-            sb.setRange(lo, hi)
-            sb.setDecimals(1)
-            sb.setValue(float(xf[key]))
-            g.addWidget(sb, r, 1)
-            self.w[key] = sb
-        for key, label in (("fh", "Espelhar na horizontal / Mirror horizontally"), ("fv", "Espelhar na vertical / Mirror vertically")):
-            r += 1
-            c = QCheckBox(label)
-            c.setChecked(bool(xf[key]))
-            g.addWidget(c, r, 0, 1, 2)
+        g.addWidget(QLabel(T("xf_rot")), 0, 0)
+        rb = QHBoxLayout()
+        rb.setSpacing(10)
+        self.rot = QButtonGroup(self)
+        for deg in (0, 90, 180, 270):
+            r_ = QRadioButton(f"{deg}°")
+            r_.setChecked(xf.get("rot", 0) == deg)
+            self.rot.addButton(r_, deg)
+            rb.addWidget(r_)
+        self.rot.idToggled.connect(lambda _i, on: on and self._apply())
+        for key, lab in (("fh", "co_flip_h"), ("fv", "co_flip_v")):
+            c = QCheckBox(T(lab))
+            c.setChecked(bool(xf.get(key)))
+            c.toggled.connect(self._apply)
+            rb.addWidget(c)
             self.w[key] = c
-        for wd in self.w.values():
-            sig = getattr(wd, "valueChanged", None) or getattr(wd, "toggled", None)
-            if isinstance(wd, QComboBox):
-                sig = wd.currentIndexChanged
-            sig.connect(self._apply)
-        r += 1
-        row = QHBoxLayout()
-        rs = QPushButton("Repor / Reset")
-        rs.clicked.connect(self._reset)
-        row.addWidget(rs)
-        row.addStretch(1)
-        ok = QPushButton("OK")
-        ok.clicked.connect(self.accept)
-        row.addWidget(ok)
-        g.addLayout(row, r, 0, 1, 2)
+        rb.addStretch(1)
+        g.addLayout(rb, 0, 1, 1, 2)
+
+        def row(r, key, label, lo, hi):
+            g.addWidget(QLabel(label), r, 0)
+            sl = QSlider(Qt.Orientation.Horizontal)
+            sl.setRange(int(lo), int(hi))
+            sl.setFixedWidth(230)
+            sp = QDoubleSpinBox()
+            sp.setRange(lo, hi)
+            sp.setDecimals(1)
+            sp.setFixedWidth(86)
+            sl.setValue(int(round(float(xf.get(key, 0)))))
+            sp.setValue(float(xf.get(key, 0)))
+            sl.valueChanged.connect(lambda x, s_=sp: abs(s_.value() - x) >= 1 and s_.setValue(float(x)))
+            sp.valueChanged.connect(lambda x, s_=sl: s_.setValue(int(round(x))))
+            sp.valueChanged.connect(lambda _x, k=key: self._changed(k))
+            g.addWidget(sl, r, 1)
+            g.addWidget(sp, r, 2)
+            self.w[key] = sp
+        row(1, "sx", T("xf_sx"), 10, 400)
+        row(2, "sy", T("xf_sy"), 10, 400)
+        self.link = QCheckBox(T("xf_link"))
+        self.link.setChecked(abs(float(xf.get("sx", 100)) - float(xf.get("sy", 100))) < 0.5)
+        g.addWidget(self.link, 3, 1)
+        lb = QLabel(T("xf_crop"))
+        lb.setStyleSheet("font-weight:bold;")
+        g.addWidget(lb, 4, 0, 1, 3)
+        for k, (key, lab) in enumerate((("t", "co_t"), ("b", "co_b"), ("l", "co_l"), ("r", "co_r"))):
+            row(5 + k, key, T(lab), 0, 100)
+        hl = QLabel(T("xf_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        hl.setFixedWidth(470)
+        hl.setMinimumHeight(hl.heightForWidth(470) + 6)
+        g.addWidget(hl, 9, 0, 1, 3)
+        g.setSizeConstraint(QLayout.SetFixedSize)                 # (not resizable, as the classic window)
+        th = P.THEMES[win.theme]
+        self.pv = VideoView(card.eng, T("xf_pv_none"))
+        self.pv.setFixedSize(360, 203)
+        self.pv.setStyleSheet(f"border:1px solid {th.get('BORDER', '#3a4656')};")
+        g.addWidget(self.pv, 0, 3, 9, 1, Qt.AlignmentFlag.AlignTop)
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        bar.addWidget(win.kbtn("xf_reset", self._reset))
+        bar.addWidget(win.kbtn("btn_close", self.close))
+        g.addLayout(bar, 10, 0, 1, 4)
+        self.move(win.mapToGlobal(win.rect().topLeft()) + QPointF(80, 80).toPoint())
+
+    def _changed(self, key):
+        if self.busy:
+            return
+        if key in ("sx", "sy") and self.link.isChecked():
+            other = self.w["sy" if key == "sx" else "sx"]
+            self.busy = True
+            other.setValue(self.w[key].value())
+            self.busy = False
+        self._apply()
 
     def _apply(self, *_a):
-        xf = {"rot": [0, 90, 180, 270][self.w["rot"].currentIndex()], "fh": self.w["fh"].isChecked(), "fv": self.w["fv"].isChecked()}
+        if self.busy:
+            return
+        xf = {"rot": max(0, self.rot.checkedId()), "fh": self.w["fh"].isChecked(), "fv": self.w["fv"].isChecked()}
         for k in ("sx", "sy", "l", "r", "t", "b"):
             xf[k] = self.w[k].value()
         self.card.set_xf(P.xf_clean(xf))
 
     def _reset(self):
         d = P.xf_default()
+        self.busy = True
+        self.rot.button(0).setChecked(True)
         for k, wd in self.w.items():
-            wd.blockSignals(True)
-            if k == "rot":
-                wd.setCurrentIndex(0)
-            elif k in ("fh", "fv"):
+            if k in ("fh", "fv"):
                 wd.setChecked(False)
             else:
                 wd.setValue(float(d[k]))
-            wd.blockSignals(False)
+        self.busy = False
         self._apply()
+
+    def closeEvent(self, e):
+        TransformDialog._open.pop(id(self.card), None)
+        if self.pv in self.card.eng.views:
+            self.card.eng.views.remove(self.pv)
+        super().closeEvent(e)
+
+class PipSim(QWidget):
+    """The simulated screen of the PiP window: the 4 PiP places (selected one solid, its corner handle); drag to move, drag the corner
+    to resize, click another to select it."""
+    COLS = ("#e74c3c", "#3498db", "#2ecc71", "#f1c40f")
+
+    def __init__(self, dlg):
+        super().__init__(dlg)
+        self.dlg = dlg
+        self.drag = {}
+        self.setFixedSize(480, 270)
+        self.setMouseTracking(False)
+
+    def paintEvent(self, e):
+        d = self.dlg
+        o = d.cur_out()
+        cw, ch = self.width() - 2, self.height() - 2
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(), QColor("#101010"))
+        p.setPen(QPen(QColor(P.THEMES[d.win.theme]["MUTED"]), 1))
+        p.drawRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1))
+        p.translate(1, 1)
+        cfgs = o.pip_cfg
+        on_items = o.eng.pip_items()
+        f = QFont(P.UI_FONT)
+        f.setPointSize(9)
+        f.setBold(True)
+        p.setFont(f)
+        for n in range(1, 5):
+            c = cfgs[n - 1]
+            x, y, rw, rh = P.pip_rect(c)
+            sel = n == d.sel
+            col = QColor(self.COLS[n - 1])
+            cl, cr, ct, cb, rot = P.pip_xf(c)[:5]
+            if any((cl, cr, ct, cb)) or abs(rot) > 0.01:
+                pen = QPen(col, 1, Qt.DotLine)
+                p.setPen(pen)
+                p.drawRect(QRectF(x * cw, y * ch, rw * cw, rh * ch))
+            q = QRectF((x + cl * rw) * cw, (y + ct * rh) * ch, (rw - cl * rw - cr * rw) * cw, (rh - ct * rh - cb * rh) * ch)
+            p.save()
+            p.translate(q.center())
+            p.rotate(rot)
+            pen = QPen(col, 3 if sel else 1, Qt.SolidLine if sel else Qt.DashLine)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(-q.width() / 2, -q.height() / 2, q.width(), q.height()))
+            if abs(rot) > 0.01:
+                p.setPen(QPen(col, 4 if sel else 2))
+                p.drawLine(QPointF(-q.width() / 2, -q.height() / 2), QPointF(q.width() / 2, -q.height() / 2))
+            p.restore()
+            p.setPen(col)
+            txt = (f"PiP {n}" + ("  ●" if n in on_items else "") + ("  🔇" if c.get("mute") else "")
+                   + (f"  ↻{rot:g}°" if abs(rot) > 0.01 else "") + ("  ✂" if any((cl, cr, ct, cb)) else ""))
+            p.drawText(QPointF(x * cw + 6, y * ch + 16), txt)
+            if sel and c.get("mode") != "full":
+                p.fillRect(QRectF((x + rw) * cw - 7, (y + rh) * ch - 7, 7, 7), col)
+        p.end()
+
+    def mousePressEvent(self, e):
+        d = self.dlg
+        o = d.cur_out()
+        cw, ch = self.width() - 2, self.height() - 2
+        c = o.pip_cfg[d.sel - 1]
+        fx, fy = (e.position().x() - 1) / cw, (e.position().y() - 1) / ch
+        x, y, rw, rh = P.pip_rect(c)
+        corner = c.get("mode") != "full" and abs(fx - (x + rw)) * cw < 12 and abs(fy - (y + rh)) * ch < 12
+        inside = x <= fx <= x + rw and y <= fy <= y + rh
+        if c.get("mode") == "full" or (not corner and not inside):
+            for k in range(1, 5):                     # a click on another PiP selects it
+                xx, yy, ww, hh = P.pip_rect(o.pip_cfg[k - 1])
+                if k != d.sel and xx <= fx <= xx + ww and yy <= fy <= yy + hh:
+                    d.select(k)
+                    return
+            return
+        self.drag = {"fx": fx, "fy": fy, "rect": (x, y, rw, rh), "corner": corner}
+
+    def mouseMoveEvent(self, e):
+        if not self.drag:
+            return
+        d = self.dlg
+        o = d.cur_out()
+        cw, ch = self.width() - 2, self.height() - 2
+        c = o.pip_cfg[d.sel - 1]
+        x, y, rw, rh = self.drag["rect"]
+        dx, dy = (e.position().x() - 1) / cw - self.drag["fx"], (e.position().y() - 1) / ch - self.drag["fy"]
+        if self.drag["corner"]:
+            c["w"] = max(0.05, min(1.0 - x, rw + dx))
+            c["h"] = max(0.05, min(1.0 - y, rh + dy))
+            c["x"], c["y"] = x, y
+        else:
+            c["x"] = max(0.0, min(1.0 - rw, x + dx))
+            c["y"] = max(0.0, min(1.0 - rh, y + dy))
+        c["align"] = "custom"
+        d.apply_live()
+        d.load_fields()
+
+    def mouseReleaseEvent(self, e):
+        self.drag = {}
 
 
 class PipDialog(QDialog):
-    """PiP settings of an output's 4 layers: place (9 positions or custom), size, margin, opacity, sound."""
+    """«PiP Settings» (the classic window): output + PiP 1-4, the simulated screen, full screen / manual size and place, alignment,
+    width / height / margin / opacity, mute, close with the output, fades, cut, rotation, keying, «Stop this PiP», «Close»."""
+    _inst = None
 
-    def __init__(self, win, card):
+    def __init__(self, win, card=None):
         super().__init__(win)
-        self.win, self.card = win, card
-        self.setWindowTitle(f"{P._ico_split(win.T('btn_pip'))[1]} — {card.name.text()}")
+        from PySide6.QtWidgets import QRadioButton, QButtonGroup, QGroupBox
+        self.win = win
+        T = win.T
+        self.busy = False
+        self.sel = 1
+        self.outs = [o for o in win.outs if o.src is None]
+        self.setWindowTitle(T("pip_title"))
         v = QVBoxLayout(self)
-        tabs = QTabWidget()
-        v.addWidget(tabs)
-        self.ws = []
+        v.setContentsMargins(12, 12, 12, 12)
+        top = QHBoxLayout()
+        top.addWidget(QLabel(T("ar_output")))
+        self.out_cb = QComboBox()
+        self.out_cb.addItems([o.name.text() for o in self.outs])
+        self.out_cb.setMinimumWidth(200)
+        if card in self.outs:
+            self.out_cb.setCurrentIndex(self.outs.index(card))
+        self.out_cb.currentIndexChanged.connect(lambda _i: self.load_fields())
+        top.addWidget(self.out_cb)
+        top.addSpacing(18)
+        top.addWidget(QLabel("PiP:"))
+        self.pip_grp = QButtonGroup(self)
         for n in range(1, 5):
-            c = card.pip_cfg[n - 1]
-            page = QWidget()
-            g = QGridLayout(page)
-            w = {}
-            g.addWidget(QLabel("Posição / Position"), 0, 0)
-            al = QComboBox()
-            aligns = ["tl", "top", "tr", "left", "center", "right", "bl", "bottom", "br", "custom"]
-            al.addItems(["↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘", "✎ custom"])
-            al.setCurrentIndex(aligns.index(c.get("align")) if c.get("align") in aligns else 2)
-            g.addWidget(al, 0, 1)
-            w["align"] = (al, aligns)
-            full = QCheckBox("Ecrã inteiro / Full screen")
-            full.setChecked(c.get("mode") == "full")
-            g.addWidget(full, 1, 0, 1, 2)
-            w["full"] = full
-            for r, (key, label, lo, hi, k) in enumerate((("w", "Largura / Width (%)", 2, 100, 100), ("h", "Altura / Height (%)", 2, 100, 100),
-                                                         ("x", "X (%)", 0, 100, 100), ("y", "Y (%)", 0, 100, 100),
-                                                         ("margin", "Margem / Margin (%)", 0, 20, 100),
-                                                         ("opacity", "Opacidade / Opacity (%)", 0, 100, 100)), start=2):
-                g.addWidget(QLabel(label), r, 0)
-                sb = QDoubleSpinBox()
-                sb.setRange(lo, hi)
-                sb.setDecimals(1)
-                sb.setValue(float(c.get(key, 0)) * k)
-                g.addWidget(sb, r, 1)
-                w[key] = sb
-            mu = QCheckBox(P._ico_split(win.T("out_mute_lbl"))[1])
-            mu.setChecked(bool(c.get("mute")))
-            g.addWidget(mu, 8, 0, 1, 2)
-            w["mute"] = mu
-            for key, wd in w.items():
-                if key == "align":
-                    wd[0].currentIndexChanged.connect(self._apply)
-                elif isinstance(wd, QCheckBox):
-                    wd.toggled.connect(self._apply)
-                else:
-                    wd.valueChanged.connect(self._apply)
-            tabs.addTab(page, f"PiP {n}")
-            self.ws.append(w)
-        ok = QPushButton("OK")
-        ok.clicked.connect(self.accept)
-        v.addWidget(ok, 0, Qt.AlignRight)
+            rb = QRadioButton(str(n))
+            rb.setChecked(n == 1)
+            self.pip_grp.addButton(rb, n)
+            top.addWidget(rb)
+        self.pip_grp.idToggled.connect(lambda n, on: on and self.select(n))
+        top.addStretch(1)
+        v.addLayout(top)
+        self.sim = PipSim(self)
+        v.addWidget(self.sim, 0, Qt.AlignHCenter)
+        g = QGridLayout()
+        g.setHorizontalSpacing(6)
+        v.addLayout(g)
+        self.mode_grp = QButtonGroup(self)
+        for col, (key, lab) in enumerate((("full", "pip_full"), ("manual", "pip_manual"))):
+            rb = QRadioButton(T(lab))
+            rb.setProperty("key", key)
+            self.mode_grp.addButton(rb, col)
+            g.addWidget(rb, 0, col * 2, 1, 2)
+        self.mode_grp.idToggled.connect(lambda _i, on: on and self.changed())
+        g.addWidget(QLabel(T("pip_align")), 1, 0)
+        self.align_keys = list(P.PIP_ALIGNS) + ["custom"]
+        self.align_cb = QComboBox()
+        self.align_cb.addItems([T("pip_a_" + a) for a in self.align_keys])
+        self.align_cb.currentIndexChanged.connect(lambda _i: self.changed())
+        g.addWidget(self.align_cb, 1, 1, 1, 3)
+        self.sp = {}
 
-    def _apply(self, *_a):
-        cfg = []
-        for n, w in enumerate(self.ws, start=1):
-            c = dict(self.card.pip_cfg[n - 1])
-            al, aligns = w["align"]
-            c["align"] = aligns[al.currentIndex()]
-            c["mode"] = "full" if w["full"].isChecked() else "manual"
-            for key in ("w", "h", "x", "y", "margin", "opacity"):
-                c[key] = w[key].value() / 100.0
-            c["mute"] = w["mute"].isChecked()
-            cfg.append(c)
-        self.card.pip_cfg = P.pip_clean(cfg)
-        self.card.apply_pip_cfg()
+        def spin(key, lo, hi, step=1.0, dec=0):
+            s_ = QDoubleSpinBox()
+            s_.setRange(lo, hi)
+            s_.setSingleStep(step)
+            s_.setDecimals(dec)
+            s_.setFixedWidth(70)
+            s_.valueChanged.connect(lambda _x: self.changed())
+            self.sp[key] = s_
+            return s_
+        for col, (k, lbl) in enumerate((("w", "pip_w"), ("h", "pip_h"), ("margin", "pip_margin"), ("opacity", "pip_opacity"))):
+            g.addWidget(QLabel(T(lbl)), 2, col * 2)
+            g.addWidget(spin(k, 0, 100), 2, col * 2 + 1)
+        self.mute = QCheckBox(T("pip_mute"))
+        self.mute.toggled.connect(lambda _x: self.changed())
+        g.addWidget(self.mute, 3, 0, 1, 2)
+        self.close_main = QCheckBox(T("pip_close_main"))
+        self.close_main.toggled.connect(lambda _x: self.changed())
+        g.addWidget(self.close_main, 3, 2, 1, 6)
+        for col, (k, lbl) in enumerate((("fade_in", "pip_fade_in"), ("fade_out", "pip_fade_out"))):
+            g.addWidget(QLabel(T(lbl)), 4, col * 2)
+            g.addWidget(spin(k, 0, 30, 0.5, 1), 4, col * 2 + 1)
+        for col, (k, lbl) in enumerate((("crop_t", "pip_crop_t"), ("crop_b", "pip_crop_b"), ("crop_l", "pip_crop_l"), ("crop_r", "pip_crop_r"))):
+            g.addWidget(QLabel(T(lbl)), 5, col * 2)
+            g.addWidget(spin(k, 0, int(P.PIP_CROP_MAX * 100)), 5, col * 2 + 1)
+        g.addWidget(QLabel(T("pip_rot")), 6, 0)
+        rs = spin("rot", -180, 180)
+        rs.setWrapping(True)
+        g.addWidget(rs, 6, 1)
+        rr = QHBoxLayout()
+        for deg in (-90, 0, 90, 180):
+            b = QPushButton(f"{deg}°")
+            b.setFixedWidth(56)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.clicked.connect(lambda _=False, d_=deg: self.sp["rot"].setValue(d_))
+            rr.addWidget(b)
+        rr.addStretch(1)
+        g.addLayout(rr, 6, 2, 1, 6)
+        kf = QGroupBox(T("pip_key"))
+        kg = QGridLayout(kf)
+        v.addWidget(kf)
+        self.key_keys = ["none", "chroma", "luma"]
+        self.key_cb = QComboBox()
+        self.key_cb.addItems([T("pip_key_none"), "Chroma Key", "Luma Key"])
+        self.key_cb.currentIndexChanged.connect(lambda _i: self.changed())
+        kg.addWidget(self.key_cb, 0, 0)
+        self.kcol = "#00ff00"
+        self.kbtn = QPushButton("")
+        self.kbtn.setFixedSize(56, 30)
+        self.kbtn.clicked.connect(self.pick_col)
+        kg.addWidget(self.kbtn, 0, 1)
+        kg.addWidget(QLabel(T("pip_key_color")), 0, 2)
+        for col_, (name_, hx) in enumerate((("G", "#00ff00"), ("B", "#0000ff"))):
+            b = QPushButton(name_)
+            b.setFixedSize(46, 30)
+            b.setStyleSheet(f"background:{hx}; color:white; border:none;")
+            b.clicked.connect(lambda _=False, h=hx: (setattr(self, "kcol", h), self.changed()))
+            kg.addWidget(b, 0, 3 + col_)
+        self.inv = QCheckBox(T("pip_luma_inv"))
+        self.inv.toggled.connect(lambda _x: self.changed())
+        kg.addWidget(self.inv, 0, 5, 1, 2)
+        for i_, (k, lbl) in enumerate((("key_sim", "pip_key_sim"), ("key_smooth", "pip_key_smooth"), ("key_spill", "pip_key_spill"),
+                                       ("luma_th", "pip_luma_th"), ("luma_soft", "pip_luma_soft"))):
+            kg.addWidget(QLabel(T(lbl)), 1 + i_ // 3, (i_ % 3) * 2)
+            kg.addWidget(spin(k, 0, 100), 1 + i_ // 3, (i_ % 3) * 2 + 1)
+        hl = QLabel(T("pip_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        hl.setFixedWidth(480)
+        hl.setMinimumHeight(hl.heightForWidth(480) + 6)
+        v.addWidget(hl)
+        v.setSizeConstraint(QLayout.SetMinimumSize)
+        bar = QHBoxLayout()
+        bar.addWidget(win.kbtn("pip_stop", lambda: (self.win.pip_stop(self.cur_out(), self.sel), self.sim.update())))
+        bar.addStretch(1)
+        bar.addWidget(win.kbtn("btn_close", self.close))
+        v.addLayout(bar)
+        self.adjustSize()
+        self.setMinimumSize(self.sizeHint())
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.sim.update)              # (● = PiP on air)
+        self.tm.start(1000)
+        self.load_fields()
+
+    def cur_out(self):
+        k = self.out_cb.currentIndex()
+        return self.outs[k] if 0 <= k < len(self.outs) else self.outs[0]
+
+    def select(self, n):
+        self.sel = n
+        b = self.pip_grp.button(n)
+        if not b.isChecked():
+            b.setChecked(True)
+        self.load_fields()
+
+    def pick_col(self):
+        from PySide6.QtWidgets import QColorDialog
+        c = QColorDialog.getColor(QColor(self.kcol), self, self.win.T("pip_key_color"))
+        if c.isValid():
+            self.kcol = c.name()
+            self.changed()
+
+    def load_fields(self):
+        self.busy = True
+        c = self.cur_out().pip_cfg[self.sel - 1]
+        self.mode_grp.button(0 if c.get("mode") == "full" else 1).setChecked(True)
+        a = c.get("align", "custom")
+        self.align_cb.setCurrentIndex(self.align_keys.index(a) if a in self.align_keys else len(self.align_keys) - 1)
+        for k in ("w", "h", "margin", "opacity"):
+            self.sp[k].setValue(round(float(c.get(k, 1.0)) * 100))
+        self.mute.setChecked(bool(c.get("mute")))
+        self.close_main.setChecked(bool(c.get("close_main")))
+        for k in ("fade_in", "fade_out"):
+            self.sp[k].setValue(float(c.get(k, 0.0) or 0.0))
+        for k in ("crop_t", "crop_b", "crop_l", "crop_r"):
+            self.sp[k].setValue(round(float(c.get(k, 0.0) or 0.0) * 100))
+        self.sp["rot"].setValue(float(c.get("rot", 0.0) or 0.0))
+        self.key_cb.setCurrentIndex(self.key_keys.index(c.get("key", "none")) if c.get("key", "none") in self.key_keys else 0)
+        self.kcol = c.get("key_color", "#00ff00")
+        self.kbtn.setStyleSheet(f"background:{self.kcol}; border:1px solid #888;")
+        self.inv.setChecked(bool(c.get("luma_inv")))
+        d0 = P.pip_default()[0]
+        for k in ("key_sim", "key_smooth", "key_spill", "luma_th", "luma_soft"):
+            self.sp[k].setValue(round(float(c.get(k, d0[k]) or 0.0) * 100))
+        self.busy = False
+        self.sim.update()
+
+    def changed(self):
+        if self.busy:
+            return
+        o, n = self.cur_out(), self.sel
+        c = o.pip_cfg[n - 1]
+        c["mode"] = "full" if self.mode_grp.checkedId() == 0 else "manual"
+        c["align"] = self.align_keys[self.align_cb.currentIndex()]
+        for k in ("w", "h", "margin", "opacity"):
+            lo = 0.0 if k in ("margin", "opacity") else 0.02
+            c[k] = max(lo, min(0.2 if k == "margin" else 1.0, self.sp[k].value() / 100.0))
+        c["mute"] = self.mute.isChecked()
+        c["close_main"] = self.close_main.isChecked()
+        for k in ("fade_in", "fade_out"):
+            c[k] = max(0.0, min(30.0, self.sp[k].value()))
+        for k in ("crop_t", "crop_b", "crop_l", "crop_r"):
+            c[k] = max(0.0, min(P.PIP_CROP_MAX, self.sp[k].value() / 100.0))
+        c["rot"] = max(-360.0, min(360.0, self.sp["rot"].value()))
+        c["key"] = self.key_keys[self.key_cb.currentIndex()]
+        c["key_color"] = self.kcol
+        self.kbtn.setStyleSheet(f"background:{self.kcol}; border:1px solid #888;")
+        c["luma_inv"] = self.inv.isChecked()
+        for k in ("key_sim", "key_smooth", "key_spill", "luma_th", "luma_soft"):
+            c[k] = max(0.0, min(1.0, self.sp[k].value() / 100.0))
+        self.apply_live()
+
+    def apply_live(self):
+        o = self.cur_out()
+        o.apply_pip_cfg()
+        o.eng._refresh()
         self.win.mark_dirty()
+        self.sim.update()
+
+    def closeEvent(self, e):
+        PipDialog._inst = None
+        super().closeEvent(e)
 
 
 class ScreenWindow(QWidget):
@@ -1264,9 +2784,11 @@ class OutputCard(QFrame):
         tl.setContentsMargins(0, 0, 0, 0)
         tl.setSpacing(4)
         tl.addStretch(1)
-        tl.addWidget(win.ibtn("transform", "icon", lambda: TransformDialog(self).exec(), P._ico_split(T("xf_title"))[1]))
+        self.xf_btn = win.ibtn("transform", "icon", lambda: TransformDialog.open_for(self), P._ico_split(T("xf_title"))[1])
+        tl.addWidget(self.xf_btn)
         tl.addWidget(win.ibtn("palette", "icon", win.todo, "DMX"))
         self.tp_btn = win.kbtn("btn_testpat", self.toggle_testpat, "icon")
+        self.tp_btn.setToolTip(T("tp_tip"))
         tl.addWidget(self.tp_btn)
         tl.addStretch(1)
         lay.addWidget(self.tools)
@@ -1519,6 +3041,8 @@ class OutputCard(QFrame):
 
     def set_xf(self, xf):
         self.xf = xf
+        if getattr(self, "xf_btn", None) is not None:
+            self.xf_btn.setText(P._ico_split(self.win.T("xf_title"))[1] + ("" if P.xf_is_default(xf) else " •"))
         self.eng.xf = None if P.xf_is_default(xf) else xf
         self.eng._refresh()
         self.win.mark_dirty() if hasattr(self, "spec") else None
@@ -1528,6 +3052,7 @@ class OutputCard(QFrame):
             c = self.pip_cfg[n - 1]
             pp["rect"] = tuple(P.pip_rect(c))
             pp["eng"].item_alpha = float(c.get("opacity", 1.0))
+            pp["xf"] = P.pip_xf(c)
             try:
                 pp["eng"].m.mute = bool(c.get("mute") or self.mute.isChecked())
             except Exception:
@@ -1535,10 +3060,30 @@ class OutputCard(QFrame):
         self.eng._refresh()
 
     def toggle_testpat(self):
-        self.eng.testpat = None if self.eng.testpat is not None else test_pattern(self.name.text())
-        th = P.THEMES[self.win.theme]
-        self.tp_btn.setStyleSheet(f"background:{th['ACCENT']}; color:white;" if self.eng.testpat is not None else "")
+        """The Test pattern button: its menu (the classic interface's patterns, ✓ the one on, «Off»)."""
+        T = self.win.T
+        m = QMenu(self)
+        cur = self.eng.testpat
+        for mode in P.TP_MODES:
+            if mode is None:
+                m.addSeparator()
+                continue
+            m.addAction(("✓  " if cur == mode else "     ") + T("tp_" + mode), lambda md=mode: self.set_testpat(md))
+        m.addSeparator()
+        a = m.addAction("     " + T("tp_off"), lambda: self.set_testpat(None))
+        a.setEnabled(cur is not None)
+        m.exec(self.tp_btn.mapToGlobal(self.tp_btn.rect().bottomLeft()))
+
+    def set_testpat(self, mode):
+        self.eng.testpat = mode
+        self.eng.tp_label, self.eng.tp_t0 = self.name.text(), time.monotonic()
+        self.win._decorate(self.tp_btn, self.win.T("btn_testpat") + (" •" if mode else ""), "icon")
         self.eng._refresh()
+        if self.screen_win is not None:
+            try:
+                self.screen_win.update()
+            except Exception:
+                pass
 
     def _stats(self, v):
         self.eng.stats = bool(v)
@@ -2430,9 +3975,10 @@ class Feeds(QObject):
     classes as the classic interface), started while something shows them; each output's player reads its local copy."""
     changed = Signal(str)                             # item id (from the readers' threads -> GUI thread)
 
-    def __init__(self):
+    def __init__(self, app=None):
         super().__init__()
         self.ls = {}
+        self.app = app                                # (CdaSource reads its texts through app.t)
 
     def start(self, it):
         iid = it["id"]
@@ -2442,7 +3988,10 @@ class Feeds(QObject):
         notify = lambda _l, i=iid: self.changed.emit(i)
         listener = None
         try:
-            if it.get("is_ndi"):
+            if it.get("is_countdown"):
+                listener = P.CdaSource(self.app, it)
+                listener.fps = 30.0
+            elif it.get("is_ndi"):
                 if P.NDI.available and ff:
                     listener = P.NdiReceiver(ff, it["ndi_source"], it.get("ndi_low_bw"), P.free_udp_ports(P.UDP_PORTS), notify)
             elif it.get("is_rtmp"):
@@ -2549,7 +4098,12 @@ class MainWindow(QMainWindow):
         self._thumbs = {}
         self.tw = ThumbWorker()
         self.tw.ready.connect(self._thumb_ready)
-        self.feeds = Feeds()
+        self.feeds = Feeds(self)
+        self.cd_wins, self._cd_prev = {}, {}
+        self._cd_audio = self._cd_run = self._cd_run_path = None
+        self._cd_tm = QTimer(self)
+        self._cd_tm.timeout.connect(self._cd_watch)
+        self._cd_tm.start(200)
         self.feeds.changed.connect(self._feed_changed)
         self.pv_item = None
         self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
@@ -3628,7 +5182,7 @@ class MainWindow(QMainWindow):
             return
         it = self.items[r]
         if it.get("is_countdown"):
-            self.ip_eng.start_synth(lambda it=it: draw_countdown(it, 640, 360), fps=4)
+            self.load_countdown(self.ip_eng, it, 3)
         elif is_live_item(it):
             self.ip_eng.stop()
         else:
@@ -3677,7 +5231,11 @@ class MainWindow(QMainWindow):
         d = QDialog(self)
         d.setWindowTitle(self.T("shuf_win_title"))
         g = QGridLayout(d)
-        g.addWidget(QLabel(self.T("shuf_head")), 0, 0, 1, 2)
+        g.setContentsMargins(16, 16, 16, 16)
+        hd = QLabel(self.T("shuf_head"))
+        hd.setStyleSheet("font-weight:bold; font-size:10pt;")
+        g.addWidget(hd, 0, 0, 1, 2)
+        g.setRowMinimumHeight(0, 30)
         rows = []
         modes = [("own", self.T("shuf_m_own")), ("selected", self.T("shuf_m_sel"))]
         for r, o in enumerate([o for o in self.outs if o.src is None], start=1):
@@ -3686,14 +5244,18 @@ class MainWindow(QMainWindow):
             cb = QComboBox()
             cb.addItems([t for _k, t in modes])
             cb.setCurrentIndex(1 if self.shuffle_cfg.get(o.num) == "selected" else 0)
+            cb.setMinimumWidth(250)
             cb.setEnabled(c.isChecked())
             c.toggled.connect(cb.setEnabled)
             g.addWidget(c, r, 0)
             g.addWidget(cb, r, 1)
             rows.append((o.num, c, cb))
-        ok = QPushButton("OK")
-        ok.clicked.connect(d.accept)
-        g.addWidget(ok, len(rows) + 1, 1, Qt.AlignRight)
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        bar.addWidget(self.kbtn("btn_apply", d.accept, "accent"))
+        bar.addWidget(self.kbtn("btn_close", d.reject))
+        g.setRowMinimumHeight(len(rows) + 1, 12)
+        g.addLayout(bar, len(rows) + 2, 0, 1, 2)
         if d.exec():
             self.shuffle_cfg = {n: modes[cb.currentIndex()][0] for n, c, cb in rows if c.isChecked()}
             self.played = set()
@@ -3744,7 +5306,42 @@ class MainWindow(QMainWindow):
                 return o
         return next((o for o in self.outs if o.src is None), None)
 
+    def _sc_dyn(self, act):
+        """The function of an item / output shortcut, or None (that item / output does not exist now)."""
+        kind, ref, op = act.split(":", 2)
+        if kind == "in":
+            it = next((x for x in self.items if x.get("uid") == ref and not x.get("is_group")), None)
+            if it is None:
+                return None
+            if op == "play":
+                return lambda: self.play_item(it)
+            if op == "stop":
+                return lambda: [self.stop_output(o) for o in self.outs if o.eng.cur is it]
+            if op in ("mute", "loop"):
+                col = 1 + next((k for k, c in enumerate(TCOLS) if c[0] == ("mute" if op == "mute" else "rep")), 0)
+                return lambda: it in self.items and self._cell_clicked(self.items.index(it), col)
+            if op.startswith("pip") and op[3:].isdigit():
+                n = int(op[3:])
+
+                def pip():
+                    o = self.out_by_num(it.get("output"))
+                    if o is None:
+                        return
+                    if o.eng.pip_items().get(n) is it:
+                        self.pip_stop(o, n)
+                    else:
+                        self.pip_play(o, it, n)
+                return pip
+            return None
+        o = self.out_by_num(int(ref)) if ref.isdigit() else None
+        if o is None:
+            return None
+        return {"onoff": o.on_btn.toggle, "stop": lambda: self.stop_output(o), "mute": o.mute.toggle,
+                "ndi": self.todo, "rec": self.todo, "vcam": self.todo}.get(op)
+
     def _sc_fn(self, act):
+        if ":" in act:
+            return self._sc_dyn(act)
         ko = self._key_out
         seek = lambda d: (lambda: ko() and ko().eng.cur is not None and ko().eng.m.command("seek", d, "relative+exact"))
         m = {"play_selected": lambda: self.play_row(self.sel), "pause_all": self.pause_all, "stop_all": self.stop_all,
@@ -3794,39 +5391,18 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
 
     def show_shortcuts(self):
-        """Shortcuts: every action of the classic window with its keys (the same set, shared with the classic interface)."""
-        d = QDialog(self)
-        d.setWindowTitle(P._ico_split(self.T("btn_shortcuts"))[1])
-        v = QVBoxLayout(d)
-        tbl = QTableWidget(len(P.SC_ACTIONS), 2)
-        tbl.verticalHeader().setVisible(False)
-        tbl.horizontalHeader().setVisible(False)
-        tbl.setEditTriggers(QAbstractItemView.DoubleClicked)
-        for r, act in enumerate(P.SC_ACTIONS):
-            a = QTableWidgetItem(self.T("sc_a_" + act))
-            a.setFlags(Qt.ItemIsEnabled)
-            tbl.setItem(r, 0, a)
-            tbl.setItem(r, 1, QTableWidgetItem("  ".join(self.shortcuts.get(act, []))))
-        tbl.setColumnWidth(0, 300)
-        tbl.setColumnWidth(1, 200)
-        v.addWidget(tbl, 1)
-        h = QHBoxLayout()
-        cl = QPushButton(self.T("sc_classic") if self.T("sc_classic") != "sc_classic" else "Classic")
-        cl.clicked.connect(lambda: [tbl.item(r, 1).setText("  ".join(P.sc_classic().get(a_, []))) for r, a_ in enumerate(P.SC_ACTIONS)])
-        h.addWidget(cl)
-        h.addStretch(1)
-        ok = QPushButton("OK")
-        ok.clicked.connect(d.accept)
-        h.addWidget(ok)
-        v.addLayout(h)
-        d.resize(560, 640)
-        if d.exec():
-            new = {a_: tbl.item(r, 1).text().split() for r, a_ in enumerate(P.SC_ACTIONS) if tbl.item(r, 1).text().strip()}
-            cfg = dict(load_cfg().get("shortcuts") or {})
-            cfg = {k: v_ for k, v_ in cfg.items() if ":" in k}      # (the item / output shortcuts of the classic window stay)
-            cfg.update(P.sc_clean(new))
-            save_cfg({"shortcuts": cfg})
-            self.bind_shortcuts()
+        d = ShortcutsDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = ShortcutsDialog._inst = ShortcutsDialog(self)
+        d.show()
+
+    def sc_set(self, sc):
+        """New shortcuts: kept (the same settings key as the classic interface) and bound."""
+        save_cfg({"shortcuts": dict(P.sc_clean(sc))})
+        self.bind_shortcuts()
 
     def multiview(self):
         if self.mv is None:
@@ -3837,17 +5413,17 @@ class MainWindow(QMainWindow):
         self.mv.raise_()
 
     def pip_settings(self):
-        outs = [o for o in self.outs if o.src is None]
-        if not outs:
+        """«PiP Settings»: one window for every output (the output is chosen in it, as the classic interface)."""
+        if not [o for o in self.outs if o.src is None]:
+            self.status(self.T("ar_no_outputs"))
             return
-        o = outs[0]
-        if len(outs) > 1:
-            names = [f"{x.num} — {x.name.text()}" for x in outs]
-            n, ok = QInputDialog.getItem(self, P._ico_split(self.T("btn_pip"))[1], "Output:", names, 0, False)
-            if not ok:
-                return
-            o = outs[names.index(n)]
-        PipDialog(self, o).exec()
+        d = PipDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = PipDialog._inst = PipDialog(self)
+        d.show()
 
     def move_selected(self, d):
         r = self.sel
@@ -3879,33 +5455,70 @@ class MainWindow(QMainWindow):
     # ---- menus of the top bar / list bar
     def _save_menu(self):
         m = QMenu(self)
-        m.addAction(P._ico_split(self.T("pl_save"))[1], self.save_show)
-        m.addAction(P._ico_split(self.T("pl_save_as"))[1], self.ask_save_as)
+        self._menu_act(m, self.T("pl_save"), self.save_show)
+        self._menu_act(m, self.T("pl_save_as"), self.ask_save_as)
         m.addSeparator()
-        m.addAction(self.t("new"), self.new_show)
+        self._menu_act(m, self.T("pl_export"), self.export_show)
         m.exec(self.save_btn.mapToGlobal(self.save_btn.rect().bottomLeft()))
 
+    def _menu_act(self, m, text, fn):
+        """A menu entry as the classic interface: its label and the icon its text maps to."""
+        th = P.THEMES[self.theme]
+        ic, rest = P._ico_split(text)
+        label = (rest if ic else text).lstrip("＋ ").strip()
+        if not ic:
+            ic = P._ico_split(label)[0]
+        if ic:
+            return m.addAction(mat_icon(ic, P.ICON_COLOR.get(ic, th["FG"]), 16), label, fn)
+        return m.addAction(label, fn)
+
     def _import_menu(self):
+        """«Import»: every way of adding an input, in one menu (the classic interface's order)."""
         m = QMenu(self)
-        m.addAction(mat_icon("movie", P.ICON_COLOR["movie"]), P._ico_split(self.T("btn_add_files"))[1], self.ask_import)
-        m.addAction(mat_icon("create_new_folder", P.ICON_COLOR["create_new_folder"]), P._ico_split(self.T("btn_add_folder"))[1],
-                    self.ask_import_folder)
+        A = lambda key, fn, menu=m: self._menu_act(menu, self.T(key), fn)
+        A("mi_video", lambda: self.ask_import("video"))
+        A("mi_audio", lambda: self.ask_import("audio"))
+        A("mi_image", lambda: self.ask_import("image"))
+        th = P.THEMES[self.theme]
+        m.addAction(mat_icon("folder_open", P.ICON_COLOR.get("folder_open", th["FG"]), 16),
+                    P._ico_split(self.T("btn_add_folder"))[1].lstrip("＋ ").strip(), self.ask_import_folder)
         m.addSeparator()
-        m.addAction("⏱  " + self.t("add_cd"), self.add_countdown)
-        if P.IS_WIN or P.IS_MAC:
-            m.addAction(mat_icon("videocam", P.ICON_COLOR["videocam"]), self.t("add_cam"), self.add_camera)
-        m.addAction(mat_icon("screenshot_monitor", P.ICON_COLOR["screenshot_monitor"]), self.t("add_screen"), self.add_screen)
-        if P.IS_WIN:
-            m.addAction(mat_icon("select_window", P.ICON_COLOR["select_window"]), self.t("add_window"), self.add_window)
-        isf = m.addMenu(mat_icon("palette", P.ICON_COLOR["palette"]), "ISF")
-        for name in P.ISF_LIBRARY:
-            isf.addAction(name, lambda n=name: self._add_cap({"kind": "isf", "lib": n, "src": P.ISF_LIBRARY[n],
-                                                                "size": "1280x720", "fps": "30"}, n))
-        isf.addSeparator()
-        isf.addAction(self.t("add_isf_file"), self.add_isf_file)
-        m.addAction(mat_icon("input", P.ICON_COLOR["input"]), "NDI…", self.add_ndi)
-        m.addAction(mat_icon("sensors", P.ICON_COLOR["sensors"]), self.t("add_stream"), self.add_stream)
+        A("btn_youtube", self.todo)
+        A("btn_spotify", self.todo)
+        A("btn_web", self.todo)
+        A("btn_stream", self.add_stream)
+        A("btn_isf", self._isf_menu)
+        A("btn_stems", self.todo)
+        A("btn_gdrive", self.todo)
+        th = P.THEMES[self.theme]
+        ic = P._ico_split(self.T("btn_capture"))[0] or "videocam"
+        cap = m.addMenu(mat_icon(ic, P.ICON_COLOR.get(ic, th["FG"]), 16), P._ico_split(self.T("btn_capture"))[1])
+        A("cap_mi_video", self.add_camera, cap)
+        A("cap_mi_audio", self.todo, cap)
+        A("cap_mi_screen", self.add_screen, cap)
+        if not P.IS_MAC:                              # (macOS: no window capture)
+            A("cap_mi_window", self.add_window, cap)
+        cap.addSeparator()
+        A("btn_rtmp", self.todo, cap)
+        A("btn_ndi", self.add_ndi, cap)
+        m.addSeparator()
+        A("btn_slideshow", self.todo)
+        A("btn_countdown", self.add_countdown)
+        A("btn_teleprompter", self.todo)
+        m.addSeparator()
+        A("btn_vcall_bar", self.todo)
         m.exec(self.import_btn.mapToGlobal(self.import_btn.rect().bottomLeft()))
+
+    def _isf_menu(self):
+        """«ISF (visual effects)…»: the library of ready-made effects, or a file."""
+        from PySide6.QtGui import QCursor
+        m = QMenu(self)
+        for name in P.ISF_LIBRARY:
+            m.addAction(name, lambda n=name: self._add_cap({"kind": "isf", "lib": n, "src": P.ISF_LIBRARY[n],
+                                                            "size": "1280x720", "fps": "30"}, n))
+        m.addSeparator()
+        m.addAction(self.t("add_isf_file"), self.add_isf_file)
+        m.exec(QCursor.pos())
 
     def add_menu(self):
         self._import_menu()
@@ -3939,8 +5552,7 @@ class MainWindow(QMainWindow):
             self.retranslate()
 
     def _about(self):
-        QMessageBox.about(self, P._ico_split(self.T("btn_about"))[1],
-                          f"<b>{self.T('app_title')}</b><br>{self.T('credit')}<br><br>{P.APP_VERSION} · Build {P.APP_BUILD}<br>Qt6")
+        AboutDialog(self).exec()
 
     def _cell_clicked(self, r, c):
         if not (0 <= r < len(self.items)) or c <= 0:
@@ -4163,6 +5775,29 @@ class MainWindow(QMainWindow):
         self.out_grid.setRowStretch(rows, 1)
         if hasattr(self, "pg_pick"):
             self._pp_fill()
+        QTimer.singleShot(120, self._fit_out_area)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(400, self._fit_out_area)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QTimer.singleShot(150, self._fit_out_area)
+
+    def _fit_out_area(self):
+        """The outputs area grows (once laid out) when an output does not fit in it, leaving the list at least 420 px - as the
+        classic interface (an output is never cut on the right)."""
+        if not self.out_panel.isVisible():
+            return
+        sz = self.hsplit.sizes()
+        W = sum(sz)
+        if W < 50 or len(sz) < 2:
+            return
+        need = max(P.OUT_PANEL_W, self.out_box.sizeHint().width()) + self.out_scroll.verticalScrollBar().sizeHint().width() + 20
+        if sz[1] < need - 4:
+            left = max(420, W - need)
+            self.hsplit.setSizes([left, W - left] + ([0] * (len(sz) - 2)))
 
     def eventFilter(self, obj, ev):
         if ev.type() == ev.Type.Resize and getattr(self, "ly_scroll", None) is not None and obj is self.ly_scroll.viewport():
@@ -4211,9 +5846,13 @@ class MainWindow(QMainWindow):
             self.refresh_rows()
             self.status(self.t("st_added", n=n))
 
-    def ask_import(self):
-        exts = " ".join("*" + e for e in sorted(P.MEDIA_EXT))
-        files, _ = QFileDialog.getOpenFileNames(self, self.t("import"), "", f"{self.t('media')} ({exts})")
+    def ask_import(self, kind=None):
+        """kind: None = any media, "video", "audio" or "image" (the Import menu splits them)."""
+        exts = {"video": P.VIDEO_EXT, "audio": P.AUDIO_EXT, "image": P.IMAGE_EXT | {".gif"}}.get(kind, P.MEDIA_EXT)
+        first = {"video": "ft_video", "audio": "ft_audio", "image": "ft_imgs"}.get(kind, "ft_media")
+        title = {"video": "dlg_add_video", "audio": "dlg_add_audio", "image": "dlg_add_image"}.get(kind, "dlg_add_files")
+        flt = f"{self.T(first)} ({' '.join('*' + e for e in sorted(exts))});;{self.T('ft_all')} (*.*)"
+        files, _ = QFileDialog.getOpenFileNames(self, self.T(title), "", flt)
         if files:
             self.add_files(files)
 
@@ -4557,7 +6196,7 @@ class MainWindow(QMainWindow):
                     cd["acc"] = 0.0
                 cd["running"], cd["t0"] = True, time.monotonic()
             eng.cur = it
-            eng.start_synth(lambda it=it: draw_countdown(it, 1920, 1080))
+            self.load_countdown(eng, it, 0)
         elif it.get("is_capture") and P.cap_is_direct(it):
             url, opts = P.cap_direct_load(it["cap"])
             eng.cur = it
@@ -4618,6 +6257,14 @@ class MainWindow(QMainWindow):
         finally:
             self._partner = False
 
+    def load_countdown(self, eng, it, slot=0):
+        cd = it.setdefault("cd", P.cd_default())
+        if P.cda_scene(cd) is not None:                 # a scene of the Countdown Arena plugin: rendered by CdaSource
+            eng._end_cd()
+            self._live_on(eng, it, slot)
+        else:
+            eng.start_countdown(it, self.T)
+
     # ---- live inputs
     def _live_on(self, eng, it, slot):
         name = self.item_name(it)
@@ -4652,11 +6299,12 @@ class MainWindow(QMainWindow):
         c = o.pip_cfg[n - 1]
         pp["rect"] = tuple(float(v) for v in rect) if rect is not None else tuple(P.pip_rect(c))
         pp["eng"].item_alpha = float(c.get("opacity", 1.0))
+        pp["xf"] = P.pip_xf(c)
         pe = pp["eng"]
         pp["item"] = it
         pe.cur = it
         if it.get("is_countdown"):
-            pe.start_synth(lambda it=it: draw_countdown(it, 960, 540), fps=10)
+            self.load_countdown(pe, it, 1)
         elif it.get("is_capture") and P.cap_is_direct(it):
             url, opts = P.cap_direct_load(it["cap"])
             pe.play(url, opts=opts)
@@ -4670,14 +6318,34 @@ class MainWindow(QMainWindow):
             pe.m.audio_device = o.audio_dev
         except Exception:
             pass
+        fi = float(c.get("fade_in", 0.0) or 0.0)       # (the PiP's own fade in / out, as the classic interface)
+        if fi > 0:
+            pe.opacity = 0.0
+            pe.fade(fi, 1.0)
+        else:
+            pe.opacity = 1.0
         o.eng._refresh()
         self.refresh_rows()
         QTimer.singleShot(1500, self._feeds_gc)
 
-    def pip_stop(self, o, n):
-        o.eng.pip_stop(n)
+    def pip_stop(self, o, n, fade=True):
+        pp = o.eng.pips.get(n)
+        fo = float(o.pip_cfg[n - 1].get("fade_out", 0.0) or 0.0) if fade else 0.0
+        if pp is not None and pp["item"] is not None and fo > 0:
+            def done():
+                o.eng.pip_stop(n)
+                self.refresh_rows()
+            pp["eng"].fade(fo, 0.0, then=done)
+        else:
+            o.eng.pip_stop(n)
         self.refresh_rows()
-        QTimer.singleShot(800, self._feeds_gc)
+        QTimer.singleShot(800 + int(fo * 1000), self._feeds_gc)
+
+    def _pip_close_main(self, card):
+        """«Close the PiP when the output's file stops»."""
+        for n, it in list(card.eng.pip_items().items()):
+            if card.pip_cfg[n - 1].get("close_main"):
+                self.pip_stop(card, n)
 
     def _feeds_gc(self):
         keep = {o.eng.cur.get("id") for o in self.outs if o.eng.cur is not None}
@@ -4688,6 +6356,7 @@ class MainWindow(QMainWindow):
         self.feeds.gc(keep)
 
     def stop_output(self, card):
+        self._pip_close_main(card)
         cur = card.eng.cur
         cd = (cur or {}).get("cd") if (cur or {}).get("is_countdown") else None
         if cd and cd.get("auto_start") and cd.get("on_play") == "resume" and cd.get("running"):
@@ -4706,20 +6375,119 @@ class MainWindow(QMainWindow):
 
     # ---- countdown
     def add_countdown(self):
-        mins, ok = QInputDialog.getDouble(self, self.t("add_cd"), self.t("cd_minutes"), 5.0, 0.1, 6000.0, 1)
-        if not ok:
-            return
-        name, ok = QInputDialog.getText(self, self.t("add_cd"), self.t("cd_name"), text=self.t("cd_default_name"))
-        if not ok:
-            return
         cd = P.cd_default()
-        cd["total"] = float(mins) * 60.0
-        it = self._new_item("", name=name.strip() or None, is_countdown=True, cd=cd, repeat=False)
+        n = 1 + sum(1 for x in self.items if x.get("is_countdown") and (x.get("cd") or {}).get("tp") is None)
+        it = self._new_item("", name=f"Countdown {n}", is_countdown=True, cd=cd, repeat=False)
         it["path"] = "countdown://" + it["id"]
         self.items.append(it)
         self.sel = len(self.items) - 1
         self.mark_dirty()
         self.refresh_rows()
+        self.open_cd_panel(it)
+
+    def cd_control(self, it, action, secs=None):
+        """The countdown window's buttons (the same rules as the classic interface)."""
+        cd, now = it["cd"], time.monotonic()
+        was_done = P.cd_value(cd, now)[1]
+        if action == "start":
+            if was_done and cd["mode"] == "down" and not cd.get("negative") and not cd["running"]:
+                cd["acc"] = 0.0
+            if not cd["running"]:
+                cd["running"], cd["t0"] = True, now
+        elif action == "pause":
+            cd["acc"], cd["running"] = P.cd_elapsed(cd, now), False
+        elif action == "reset":
+            cd["acc"], cd["running"] = 0.0, False
+        elif action == "total":
+            cd["total"] = max(1.0, min(359999.0, float(secs)))
+        elif action == "shift":
+            cd["total"] = max(1.0, min(359999.0, cd["total"] + secs))
+        cd["_done"] = P.cd_value(cd, time.monotonic())[1]          # (the sound fires only when zero is crossed from now on)
+        self._cd_prev[it["id"]] = cd["_done"]
+        if was_done != cd["_done"] and P.cd_end_media(cd):
+            self.cd_reopen(it)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def open_cd_panel(self, it):
+        w = self.cd_wins.get(it.get("id"))
+        if w is not None:
+            w.raise_()
+            w.activateWindow()
+            return
+        w = CountdownWindow(self, it)
+        self.cd_wins[it["id"]] = w
+        w.show()
+
+    def cd_reopen(self, it):
+        """Background / end media changed: load again whatever shows this countdown."""
+        for c in self.outs:
+            if c.eng.cur is it:
+                self.load_countdown(c.eng, it, 0)
+        if self.pv_item is it:
+            self.load_countdown(self.pv_eng, it, 2)
+        if self.ip_eng.cd_item is it:
+            self.load_countdown(self.ip_eng, it, 3)
+
+    def _cd_audio_player(self):
+        if self._cd_audio is None:
+            try:
+                self._cd_audio = P.new_mpv(vo="null", vid="no")
+            except Exception as exc:
+                P.diag_log(f"qt countdown audio: {exc}")
+        return self._cd_audio
+
+    def cd_test_audio(self, path):
+        if path and os.path.isfile(path) and self._cd_audio_player() is not None:
+            try:
+                self._cd_audio.loop_file = "no"
+                self._cd_audio.play(path)
+            except Exception as exc:
+                P.diag_log(f"qt countdown audio: {exc}")
+
+    def cd_stop_audio(self):
+        for m in (self._cd_audio, self._cd_run):
+            if m is not None:
+                try:
+                    m.command("stop")
+                except Exception:
+                    pass
+        self._cd_run_path = None
+
+    def _cd_watch(self):
+        """Countdowns on air: the sound at zero, the end video / logo, the sound while it runs (as the classic interface)."""
+        now = time.monotonic()
+        shown = {id(c.eng.cur): c.eng.cur for c in self.outs if c.eng.cur is not None and c.eng.cur.get("is_countdown")}
+        run_path = None
+        for it in shown.values():
+            cd = it.get("cd") or {}
+            left, done = P.cd_value(cd, now)
+            prev = self._cd_prev.get(it["id"])
+            self._cd_prev[it["id"]] = done
+            if prev is False and done:
+                if cd.get("audio") and os.path.isfile(cd["audio"]) and self._cd_audio_player() is not None:
+                    try:
+                        self._cd_audio.mute = bool(it.get("mute") or self.acts["mute_all"].isChecked())
+                        self._cd_audio.loop_file = "no"
+                        self._cd_audio.play(cd["audio"])
+                    except Exception as exc:
+                        P.diag_log(f"qt countdown audio: {exc}")
+                if P.cd_end_media(cd):
+                    self.cd_reopen(it)
+            if cd.get("running") and not done and cd.get("audio_run") and os.path.isfile(cd["audio_run"]):
+                run_path = cd["audio_run"]
+        if run_path != self._cd_run_path:
+            self._cd_run_path = run_path
+            try:
+                if run_path:
+                    if self._cd_run is None:
+                        self._cd_run = P.new_mpv(vo="null", vid="no")
+                    self._cd_run.loop_file = "inf"
+                    self._cd_run.play(run_path)
+                elif self._cd_run is not None:
+                    self._cd_run.command("stop")
+            except Exception as exc:
+                P.diag_log(f"qt countdown run audio: {exc}")
 
     def cd_toggle(self, it):
         cd = it.get("cd") or {}
@@ -4757,6 +6525,12 @@ class MainWindow(QMainWindow):
         key = VIEWS[k] if 0 <= k < len(VIEWS) else "details"
         page = {"details": 0, "thumbs": 0, "icons": 1, "pp": 2, "presets": 3, "layers": 4}[key]
         self.stack.setCurrentIndex(page)
+        from PySide6.QtWidgets import QSizePolicy
+        for i in range(self.stack.count()):               # (a hidden page never sets the list's minimum width)
+            pol = QSizePolicy.Preferred if i == page else QSizePolicy.Ignored
+            self.stack.widget(i).setSizePolicy(pol, pol)
+        self.stack.updateGeometry()
+        QTimer.singleShot(150, self._fit_out_area)
         pp, ps, ly = key == "pp", key == "presets", key == "layers"
         if not ps:
             self._ps_right_tab(0)
@@ -4803,7 +6577,7 @@ class MainWindow(QMainWindow):
         self.pv_item = it
         self.pv_name.setText(self.item_name(it))
         if it.get("is_countdown"):
-            self.pv_eng.start_synth(lambda it=it: draw_countdown(it, 960, 540), fps=5)
+            self.load_countdown(self.pv_eng, it, 2)
         elif it.get("is_capture") and P.cap_is_direct(it):
             self.pv_eng.start_synth(lambda n=self.item_name(it): waiting_picture(self.t("pv_device"), n), fps=1)
         elif is_live_item(it):
@@ -4842,9 +6616,7 @@ class MainWindow(QMainWindow):
             a.setChecked(bool(it.get("ndi_low_bw")))
         if it.get("is_countdown"):
             m.addSeparator()
-            m.addAction("⏯  " + self.t("cd_toggle"), lambda: self.cd_toggle(it))
-            m.addAction("↺  " + self.t("cd_reset"), lambda: self.cd_reset(it))
-            m.addAction("⏱  " + self.t("cd_set"), lambda: self.cd_set_time(it))
+            m.addAction(self.T("ctx_cd_panel"), lambda: self.open_cd_panel(it))
         m.addSeparator()
         m.addAction("✕  " + self.t("delete"), self.delete_selected)
         m.exec(w.viewport().mapToGlobal(pos))
@@ -4904,6 +6676,7 @@ class MainWindow(QMainWindow):
             nxt = None                                  # (already playing on another output)
         if nxt is None:
             card.eng.stop()
+            self._pip_close_main(card)
             card.stopped()
             self.refresh_rows()
             return
@@ -4914,10 +6687,12 @@ class MainWindow(QMainWindow):
             self.play_item(target)
             if elsewhere:
                 card.eng.stop()
+                self._pip_close_main(card)
                 card.stopped()
                 self.refresh_rows()
         if ms > 0:                                      # the item's pause before the next one (black meanwhile)
             card.eng.stop()
+            self._pip_close_main(card)
             card.stopped()
             QTimer.singleShot(ms, go)
         else:
@@ -5339,11 +7114,172 @@ class MainWindow(QMainWindow):
     def ask_open(self):
         if not self._ask_keep():
             return
-        f, _ = QFileDialog.getOpenFileName(self, self.t("open"), os.path.dirname(self.show_path or ""), f"{self.t('shows')} (*.mmp *.json)")
+        f, _ = QFileDialog.getOpenFileName(self, self.t("open"), os.path.dirname(self.show_path or ""), f"{self.t('shows')} (*.mmp *.mmpz *.json)")
         if f:
             self.open_show(f)
 
+    def export_show(self):
+        """«Export show and media»: the show and every local file it uses in one .mmpz (a zip), as the classic interface."""
+        import zipfile
+        from PySide6.QtWidgets import QProgressDialog
+        stem = os.path.splitext(os.path.basename(self.show_path))[0] if self.show_path else "show"
+        d0 = os.path.dirname(self.show_path) if self.show_path else ""
+        dest, _ = QFileDialog.getSaveFileName(self, self.T("ex_title"), os.path.join(d0, stem + P.PKG_EXT),
+                                              f"{self.T('ex_title')} (*{P.PKG_EXT});;{self.T('ft_all')} (*.*)")
+        if not dest:
+            return
+        if not dest.lower().endswith(P.PKG_EXT):
+            dest += P.PKG_EXT
+        data = self._show_data()
+        files, names, missing = {}, set(), []
+
+        def media_name(src):
+            b = re.sub(r"[^\w.\- ()\[\]]", "_", os.path.basename(src)) or "file"
+            stem_, ext = os.path.splitext(b)
+            n, cand = 1, b
+            while cand.lower() in names:
+                n += 1
+                cand = f"{stem_} ({n}){ext}"
+            names.add(cand.lower())
+            return cand
+
+        def walk(v, key=""):
+            if isinstance(v, dict):
+                return {k: walk(x, k) for k, x in v.items()}
+            if isinstance(v, list):
+                return [walk(x, key) for x in v]
+            if isinstance(v, str) and len(v) > 3 and key != "rel" and not re.match(r"^[a-z][a-z0-9+.-]*://", v, re.I):
+                if (os.path.isabs(v) or re.match(r"^[A-Za-z]:[\\/]", v)) and os.path.splitext(v)[1]:
+                    if os.path.isfile(v):
+                        k_ = os.path.normcase(os.path.abspath(v))
+                        if k_ not in files:
+                            files[k_] = (v, media_name(v))
+                        return "@media/" + files[k_][1]
+                    if key == "path" and v not in missing:
+                        missing.append(v)
+            return v
+        pkg = walk(data)
+        for it in pkg.get("items", []):
+            if isinstance(it.get("path"), str) and it["path"].startswith("@media/"):
+                it["rel"] = None
+        total = sum(os.path.getsize(src) for src, _n in files.values() if os.path.exists(src))
+        prog = QProgressDialog("", None, 0, 1000, self)
+        prog.setWindowTitle(self.T("ex_title"))
+        prog.setMinimumWidth(460)
+        prog.setMinimumDuration(0)
+        prog.show()
+        st = {"done": 0, "err": None, "end": False, "lbl": ""}
+
+        def work():
+            tmp = dest + ".part"
+            try:
+                with zipfile.ZipFile(tmp, "w", allowZip64=True) as z:
+                    z.writestr("show" + P.PL_EXT, json.dumps(pkg, indent=2, ensure_ascii=False), compress_type=zipfile.ZIP_DEFLATED)
+                    for k, (src, name) in enumerate(files.values(), 1):
+                        st["lbl"] = self.T("ex_prog").format(name=name, k=k, n=len(files))
+                        zi = zipfile.ZipInfo.from_file(src, "media/" + name)
+                        zi.compress_type = zipfile.ZIP_STORED
+                        with open(src, "rb") as fi, z.open(zi, "w", force_zip64=True) as fo:
+                            while True:
+                                b = fi.read(1 << 20)
+                                if not b:
+                                    break
+                                fo.write(b)
+                                st["done"] += len(b)
+                os.replace(tmp, dest)
+            except Exception as exc:
+                st["err"] = exc
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            st["end"] = True
+        threading.Thread(target=work, daemon=True, name="export-show").start()
+        tm = QTimer(self)
+
+        def poll():
+            prog.setLabelText(st["lbl"])
+            prog.setValue(int(1000 * st["done"] / max(1, total)))
+            if not st["end"]:
+                return
+            tm.stop()
+            prog.close()
+            if st["err"] is not None:
+                QMessageBox.critical(self, self.T("ex_title"), self.T("ex_err").format(err=st["err"]))
+                return
+            P.diag_log(f"show exported with its media: {dest} ({len(files)} files, {total / 1e6:.1f} MB)")
+            msg = self.T("ex_done").format(path=dest, n=len(files), mb=f"{total / 1e6:.1f}",
+                                           folder=os.path.splitext(os.path.basename(dest))[0])
+            if any(it.get("is_youtube") or it.get("is_rtmp") for it in self.items):
+                msg += "\n\n" + self.T("ex_web")
+            if missing:
+                msg += "\n\n" + self.T("ex_missing").format(list="\n".join(missing[:10]))
+            QMessageBox.information(self, self.T("ex_title"), msg)
+        tm.timeout.connect(poll)
+        tm.start(150)
+
+    def _open_package(self, path):
+        """A .mmpz (show + media): extracted to the folder «<name>» next to it, the paths pointed there, then opened."""
+        import zipfile
+        import shutil
+        folder = os.path.join(os.path.dirname(os.path.abspath(path)), os.path.splitext(os.path.basename(path))[0])
+        try:
+            os.makedirs(folder, exist_ok=True)
+            probe = os.path.join(folder, ".write_test")
+            open(probe, "w").close()
+            os.remove(probe)
+        except OSError:
+            d = QFileDialog.getExistingDirectory(self, self.T("ex_unpack"))
+            if not d:
+                return None
+            folder = os.path.join(d, os.path.splitext(os.path.basename(path))[0])
+        self.status(self.T("ex_unpack"))
+        QApplication.processEvents()
+        try:
+            with zipfile.ZipFile(path) as z:
+                show = None
+                for zi in z.infolist():
+                    name = zi.filename.replace("\\", "/")
+                    if name.startswith("/") or ".." in name.split("/"):
+                        continue
+                    if name.lower().endswith(P.PL_EXT) and "/" not in name:
+                        show = json.loads(z.read(zi).decode("utf-8"))
+                        continue
+                    if not name.startswith("media/") or name.endswith("/"):
+                        continue
+                    out = os.path.join(folder, *name.split("/"))
+                    if os.path.exists(out) and os.path.getsize(out) == zi.file_size:
+                        continue
+                    os.makedirs(os.path.dirname(out), exist_ok=True)
+                    with z.open(zi) as fi, open(out + ".part", "wb") as fo:
+                        shutil.copyfileobj(fi, fo, 1 << 20)
+                    os.replace(out + ".part", out)
+            if not isinstance(show, dict):
+                raise ValueError(self.T("pl_invalid"))
+        except Exception as exc:
+            QMessageBox.critical(self, self.T("ex_title"), self.T("ex_unpack_err").format(err=exc))
+            return None
+        media = os.path.join(folder, "media")
+
+        def walk(v):
+            if isinstance(v, dict):
+                return {k: walk(x) for k, x in v.items()}
+            if isinstance(v, list):
+                return [walk(x) for x in v]
+            if isinstance(v, str) and v.startswith("@media/"):
+                return os.path.join(media, v[len("@media/"):])
+            return v
+        dest = os.path.join(folder, os.path.splitext(os.path.basename(path))[0] + P.PL_EXT)
+        with open(dest, "w", encoding="utf-8") as fh:
+            json.dump(walk(show), fh, indent=2, ensure_ascii=False)
+        return dest
+
     def open_show(self, path):
+        import zipfile
+        if os.path.splitext(path)[1].lower() == P.PKG_EXT or (os.path.isfile(path) and zipfile.is_zipfile(path)):
+            path = self._open_package(path)
+            if not path:
+                return
         try:
             with open(path, encoding="utf-8") as fh:
                 d = json.load(fh)
@@ -5383,6 +7319,7 @@ class MainWindow(QMainWindow):
         self.presets = ps_from_file(d.get("presets"), self.items)
         self._regroup_order()                           # (after the references by position in the file)
         self.ps_pv = {}
+        self.bind_shortcuts()                         # (the shortcuts of the items / outputs of this show)
         self.show_path, self.dirty = path, False
         save_cfg({"qt_last_show": path})
         self._src_n = -1
@@ -5403,7 +7340,7 @@ class MainWindow(QMainWindow):
             f += ".mmp"
         return self._write(f)
 
-    def _write(self, path):
+    def _show_data(self):
         base = dict(getattr(self, "_raw", None) or {})
         base.update({"app": P.APP_ID, "version": 4})        # (the classic interface's show format)
         outs = []
@@ -5414,6 +7351,10 @@ class MainWindow(QMainWindow):
         base["items"] = [item_to_raw(it, pos) for it in self.items]
         base["layers"] = ly_to_file(self.ly_data, pos)
         base["presets"] = ps_to_file(self.presets, pos)
+        return base
+
+    def _write(self, path):
+        base = self._show_data()
         try:
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:

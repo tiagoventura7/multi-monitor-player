@@ -22,6 +22,7 @@ import re
 import sys
 import threading
 import io
+import socket
 import time
 import urllib.request
 
@@ -7955,7 +7956,10 @@ class Feeds(QObject):
                 if cap is None:
                     return None
                 k = cap["kind"]
-                if k == "web" and ff and cap.get("url") and not cap.get("vc"):
+                if k == "spotify" and ff:
+                    listener = P.SpotifyWebSource(ff, cap, P.free_udp_ports(P.UDP_PORTS), notify,
+                                                  os.path.join(os.path.expanduser("~"), ".leitor_spotify_browser"))
+                elif k == "web" and ff and cap.get("url") and not cap.get("vc"):
                     w_, h_ = (int(x) for x in cap["size"].split("x"))
                     listener = P.SpotifyWebSource(ff, cap, P.free_udp_ports(P.UDP_PORTS), notify,
                                                   os.path.join(P.app_data_dir(), "player_cache", "browser", cap["pid"]),
@@ -8928,6 +8932,10 @@ class YtDialog(QDialog):
         self.url = QLineEdit(initial)
         self.url.textChanged.connect(lambda _t: self.tm.start(500))
         v.addWidget(self.url)
+        _acc = win.account_line("youtube")
+        al = QLabel(T("lg_using").format(name=_acc) if _acc else T("lg_none_hint"))
+        al.setProperty("kind", "hint")
+        v.addWidget(al)
         self.thumb = QLabel("▶")
         self.thumb.setAlignment(Qt.AlignCenter)
         self.thumb.setFixedSize(320, 180)
@@ -8985,6 +8993,7 @@ class YtDialog(QDialog):
         self.plbox.hide()
         v.addWidget(self.plbox)
         row = QHBoxLayout()
+        row.addWidget(win.ibtn("cookie", "", lambda: win.yt_consent_flow(self), T("yt_cookies_btn")))
         row.addStretch(1)
         self.ok = win.ibtn("download", "accent", self.accept, T("yt_btn_import"))
         self.ok.setEnabled(False)
@@ -9513,6 +9522,12 @@ class SpecialItems:
             eng.cur = eng.cur if role == "out" else eng.cur
             self.ss_attach(eng, it)
             return
+        if it.get("gdrive") and P.gd_cookie_file():      # (a Google Drive file played from the cloud: the Google cookies go with it)
+            try:
+                eng.m.cookies = True
+                eng.m.cookies_file = P.gd_cookie_file()
+            except Exception:
+                pass
         if it.get("is_youtube"):
             self.yt_load(eng, it, role, loop=loop, keep=keep, paused=paused)
         else:
@@ -11209,6 +11224,1158 @@ class Composite:
         self.co_reconcile()
 
 
+class LoginWaitDialog(QDialog):
+    """Waiting for the sign-in in the private browser window (the classic window): saved by itself once signed in, or with
+    «I have signed in» (Login now)."""
+
+    def __init__(self, win, br, service, consent):
+        super().__init__(win)
+        self.win, self.br, self.service, self.consent = win, br, service, consent
+        T = win.T
+        sp = service == "spotify"
+        self.has_ok = P.sp_has_login if sp else (P.yt_has_consent if consent else P.yt_has_login)
+        self.setWindowTitle(T("yt_login_title"))
+        self.setFixedWidth(460)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 14, 14, 14)
+        hl = QLabel(T("sp_login_help" if sp else ("yt_consent_help" if consent else "yt_login_help")))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.status = QLabel(T("yt_consent_wait" if consent else "yt_login_wait"))
+        self.status.setWordWrap(True)
+        v.addSpacing(10)
+        v.addWidget(self.status)
+        v.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(win.ibtn("login", "", self.manual, T("yt_login_now")))
+        row.addWidget(win.ibtn("close", "", self.reject, T("yt_btn_cancel")))
+        v.addLayout(row)
+        self.st = {"result": None, "busy": False, "found_at": None, "err": None, "manual": False, "account": None}
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.poll)
+        self.tm.start(1500)
+
+    def manual(self):
+        self.st["manual"] = True
+
+    def work(self):
+        st, br, sp = self.st, self.br, self.service == "spotify"
+        try:
+            ck = br.fetch()
+            if st["found_at"] is not None or st["manual"]:
+                if not self.has_ok(ck):
+                    st["err"] = "nologin"
+                elif sp:
+                    dc = next(c["value"] for c in ck if c.get("name") == "sp_dc" and c.get("value"))
+                    P.sp_save_session(dc)
+                    acc = None
+                    try:
+                        tok = P.spotify_token(force=True)
+                        if tok:
+                            acc = P.sp_account_info(tok)
+                    except Exception as exc:
+                        P.diag_log(f"spotify: account info failed ({exc})")
+                    for _try in range(5 if not acc else 0):
+                        try:
+                            acc = P.sp_parse_dom(P.cdp_eval(br.port, P.SP_ACCOUNT_JS, "open.spotify.com"))
+                            if acc:
+                                break
+                        except Exception:
+                            pass
+                        time.sleep(2.5)
+                    st["account"] = fetch_photo(acc)
+                    st["result"] = (P.SP_SESSION_FILE, 1, st["account"])
+                else:
+                    txt, n = P.cookies_to_netscape(ck)
+                    with open(P.YT_COOKIE_FILE, "w", encoding="utf-8", newline="\n") as f:
+                        f.write(txt)
+                    try:
+                        os.chmod(P.YT_COOKIE_FILE, 0o600)
+                    except OSError:
+                        pass
+                    acc = None
+                    if not self.consent:
+                        for _try in range(5):
+                            try:
+                                acc = P.yt_parse_account(P.cdp_eval(br.port, P.YT_ACCOUNT_JS, "youtube.com"))
+                                if acc:
+                                    break
+                            except Exception:
+                                pass
+                            time.sleep(2.5)
+                    st["account"] = fetch_photo(acc)
+                    st["result"] = (P.YT_COOKIE_FILE, n, st["account"])
+            elif self.has_ok(ck):
+                st["found_at"] = time.time()
+        except Exception as exc:
+            st["err"] = str(exc)
+        st["busy"] = False
+
+    def poll(self):
+        st, T = self.st, self.win.T
+        if st["result"]:
+            self.accept()
+            return
+        if not self.br.alive() and not st["busy"]:
+            self.reject()
+            return
+        if st["err"] == "nologin":
+            st.update(err=None, manual=False, found_at=None)
+            self.status.setText(T("yt_login_nologin"))
+        if not st["busy"]:
+            if st["found_at"] is not None:
+                self.status.setText(T("yt_login_saving"))
+            if st["found_at"] is None or time.time() - st["found_at"] >= 4 or st["manual"]:
+                st["busy"] = True
+                threading.Thread(target=self.work, daemon=True).start()
+
+    def done(self, r):
+        self.tm.stop()
+        try:
+            self.br.close()
+        except Exception:
+            pass
+        super().done(r)
+
+
+def fetch_photo(acc):
+    if acc and acc.get("photo"):
+        try:
+            acc["photo_png"] = P.avatar_png(P.download_bytes(acc["photo"]), 64, find_ffmpeg())
+        except Exception as exc:
+            P.diag_log(f"account picture failed ({exc})")
+    return acc
+
+
+class LoginsDialog(QDialog):
+    """«Accounts» (the classic window): Google (YouTube, Google Drive) and Spotify - sign in / out, the account's name and picture,
+    and YouTube's cookie consent."""
+    _inst = None
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.setWindowTitle(T("lg_title"))
+        self.setFixedWidth(620)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 14, 14, 14)
+        hl = QLabel(T("lg_help"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.rows = {}
+        for service, label in (("youtube", T("lg_google")), ("spotify", "Spotify")):
+            fr = QHBoxLayout()
+            pic = QLabel("👤")
+            pic.setFixedSize(64, 64)
+            pic.setAlignment(Qt.AlignCenter)
+            pic.setStyleSheet("font-size:24pt;")
+            fr.addWidget(pic)
+            mid = QVBoxLayout()
+            lb = QLabel(label)
+            lb.setStyleSheet("font-weight:bold;")
+            mid.addWidget(lb)
+            nm, dt = QLabel(""), QLabel("")
+            dt.setProperty("kind", "hint")
+            mid.addWidget(nm)
+            mid.addWidget(dt)
+            fr.addLayout(mid, 1)
+            b1 = win.ibtn("login", "accent", lambda _=False, sv=service: self.login(sv), "")
+            b2 = win.ibtn("logout", "", lambda _=False, sv=service: self.logout(sv), T("lg_logout"))
+            fr.addWidget(b1)
+            fr.addWidget(b2)
+            v.addLayout(fr)
+            self.rows[service] = {"pic": pic, "name": nm, "detail": dt, "btn": b1, "out": b2}
+            if service == "youtube":
+                cons = QHBoxLayout()
+                cons.addSpacing(74)
+                cons.addWidget(win.ibtn("cookie", "", self.consent, T("lg_consent")))
+                self.cs = QLabel(T("lg_consent_ok") if P.yt_has_consent_file() else "")
+                self.cs.setProperty("kind", "hint")
+                cons.addWidget(self.cs)
+                cons.addStretch(1)
+                v.addLayout(cons)
+            line = QFrame()
+            line.setFrameShape(QFrame.HLine)
+            v.addWidget(line)
+            self.render(service)
+        nl = QLabel(T("lg_note"))
+        nl.setWordWrap(True)
+        nl.setProperty("kind", "hint")
+        v.addWidget(nl)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(win.ibtn("close", "", self.close, P._ico_split(T("btn_close"))[1]))
+        v.addLayout(row)
+        threading.Thread(target=self.verify, daemon=True).start()
+
+    def render(self, service):
+        T = self.win.T
+        r = self.rows[service]
+        rec = (load_cfg().get("accounts") or {}).get(service)
+        pm = QPixmap(rec["photo"]) if rec and rec.get("photo") and os.path.exists(rec["photo"]) else QPixmap()
+        if not pm.isNull():
+            r["pic"].setPixmap(pm.scaled(64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            r["pic"].setPixmap(QPixmap())
+            r["pic"].setText("👤")
+        if rec:
+            r["name"].setText(rec.get("name", ""))
+            if service == "spotify":
+                kind = T("lg_premium") if rec.get("product") == "premium" else (T("lg_free") if rec.get("product") else "")
+                detail = " · ".join(x for x in (kind, rec.get("handle", "")) if x)
+            else:
+                detail = rec.get("handle", "")
+            r["detail"].setText(detail or T("lg_signed_in"))
+            r["btn"].setText(T("lg_relogin"))
+            r["out"].setEnabled(True)
+        else:
+            r["name"].setText(T("lg_none"))
+            r["detail"].setText("")
+            r["btn"].setText(T("lg_login"))
+            r["out"].setEnabled(False)
+
+    def login(self, service):
+        res = self.win.login_window(self, service=service)
+        if res:
+            if service == "youtube":
+                self.win.use_yt_cookie_file(res[0])
+            self.render(service)
+            QMessageBox.information(self, self.win.T("lg_title"), self.win.T("lg_ok_" + service))
+
+    def consent(self):
+        if self.win.yt_consent_flow(self):
+            YT_CACHE.clear()
+            self.cs.setText(self.win.T("lg_consent_ok"))
+
+    def logout(self, service):
+        if QMessageBox.question(self, self.win.T("lg_title"), self.win.T("lg_out_ask")) == QMessageBox.Yes:
+            self.win.forget_account(service)
+            self.render(service)
+
+    def verify(self):
+        if not (load_cfg().get("accounts") or {}).get("spotify"):
+            return
+        try:
+            tok = P.spotify_token()
+            acc = fetch_photo(P.sp_account_info(tok)) if tok else None
+        except Exception as exc:
+            P.diag_log(f"spotify: refresh failed ({exc})")
+            acc = None
+        if acc:
+            self.win.ui_call.emit(lambda: (self.win.store_account("spotify", acc), self.isVisible() and self.render("spotify")))
+
+    def closeEvent(self, e):
+        LoginsDialog._inst = None
+        super().closeEvent(e)
+
+
+class GDriveDialog(QDialog):
+    """«Google Drive» (the classic window): My Drive / Shared with me / Recent, search, folders; the media files are added to play
+    from the cloud, or downloaded to a folder first."""
+    _inst = None
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.setWindowTitle(T("gd_title"))
+        self.resize(820, 560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 8, 10, 10)
+        top = QHBoxLayout()
+        acc = win.account_line("youtube")
+        hl = QLabel(T("gd_account").format(a=acc) if acc else T("gd_title"))
+        hl.setProperty("kind", "hint")
+        top.addWidget(hl)
+        top.addStretch(1)
+        top.addWidget(win.ibtn("account_circle", "", win.open_logins, T("gd_google_acc")))
+        v.addLayout(top)
+        nav = QHBoxLayout()
+        from PySide6.QtWidgets import QRadioButton, QTreeWidget
+        self.where = "mine"
+        for key, val in (("gd_mine", "mine"), ("gd_shared", "shared"), ("gd_recent", "recent")):
+            rb = QRadioButton(T(key))
+            rb.setChecked(val == "mine")
+            rb.toggled.connect(lambda on, x=val: on and (setattr(self, "where", x), self.go_root()))
+            nav.addWidget(rb)
+        nav.addStretch(1)
+        nav.addWidget(QLabel("🔍"))
+        self.search = QLineEdit()
+        self.search.setFixedWidth(220)
+        self.search.returnPressed.connect(self.load)
+        nav.addWidget(self.search)
+        v.addLayout(nav)
+        pr = QHBoxLayout()
+        self.up_b = win.ibtn("arrow_upward", "", self.go_up)
+        self.up_b.setFixedWidth(34)
+        pr.addWidget(self.up_b)
+        self.path_lbl = QLabel("")
+        self.path_lbl.setProperty("kind", "hint")
+        pr.addWidget(self.path_lbl, 1)
+        v.addLayout(pr)
+        self.tv = QTreeWidget()
+        self.tv.setColumnCount(3)
+        self.tv.setHeaderLabels([T("gd_name"), T("gd_size"), T("gd_date")])
+        self.tv.setRootIsDecorated(False)
+        self.tv.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.tv.setColumnWidth(0, 480)
+        self.tv.setColumnWidth(1, 90)
+        self.tv.itemDoubleClicked.connect(lambda _i, _c: self.open_sel())
+        v.addWidget(self.tv, 1)
+        dirf = QHBoxLayout()
+        cfg = load_cfg()
+        self.dl = QCheckBox(T("gd_dl_opt"))
+        self.dl.setChecked(bool(cfg.get("gd_download", False)))
+        self.dl.toggled.connect(self.dl_changed)
+        dirf.addWidget(self.dl)
+        dirf.addWidget(QLabel(T("gd_dest")))
+        self.dir_e = QLineEdit(self.gd_folder())
+        dirf.addWidget(self.dir_e, 1)
+        b = QPushButton("…")
+        b.setFixedWidth(30)
+        b.clicked.connect(self.pick_dir)
+        dirf.addWidget(b)
+        v.addLayout(dirf)
+        bot = QHBoxLayout()
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setProperty("kind", "hint")
+        bot.addWidget(self.status, 1)
+        self.imp_b = win.ibtn("download", "accent", self.do_import, T("gd_import"))
+        bot.addWidget(self.imp_b)
+        bot.addWidget(win.ibtn("close", "", self.close, P._ico_split(T("btn_close"))[1]))
+        v.addLayout(bot)
+        self.stack = [("root", T("gd_mine"))]
+        self.files, self.seq = {}, 0
+        self.dl_changed(self.dl.isChecked())
+        self.load()
+
+    @staticmethod
+    def gd_folder():
+        d = load_cfg().get("gd_dir")
+        if isinstance(d, str) and d.strip():
+            return d
+        base = os.path.join(os.path.expanduser("~"), "Videos")
+        return os.path.join(base if os.path.isdir(base) else os.path.expanduser("~"), "MMP Google Drive")
+
+    def dl_changed(self, on):
+        save_cfg({"gd_download": bool(on)})
+        self.dir_e.setEnabled(on)
+        self.imp_b.setText(self.win.T("gd_import_dl" if on else "gd_import"))
+
+    def pick_dir(self):
+        d = QFileDialog.getExistingDirectory(self, self.win.T("gd_dest"), self.dir_e.text())
+        if d:
+            self.dir_e.setText(d)
+            save_cfg({"gd_dir": d})
+
+    def load(self):
+        T = self.win.T
+        self.seq += 1
+        seq = self.seq
+        self.tv.clear()
+        self.files.clear()
+        txt = self.search.text().strip()
+        folder = self.stack[-1][0]
+        q = P.gd_query(self.where, folder, txt)
+        self.path_lbl.setText(T("gd_search").format(t=txt) if txt else (" / ".join(n for _i, n in self.stack) if self.where == "mine"
+                                                                        else T("gd_" + self.where)))
+        self.up_b.setEnabled(self.where == "mine" and len(self.stack) > 1 and not txt)
+        self.status.setText(T("gd_loading"))
+
+        def work():
+            rows, err, tok = [], "", None
+            try:
+                for _p in range(10):
+                    got, tok = P.gd_list(q, tok)
+                    rows += got
+                    if not tok:
+                        break
+            except Exception as exc:
+                err = str(exc)
+            self.win.ui_call.emit(lambda: self.show_rows(seq, rows, err))
+        threading.Thread(target=work, daemon=True, name="gdrive-list").start()
+
+    @staticmethod
+    def human(n):
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            return ""
+        for u in ("B", "KB", "MB", "GB"):
+            if n < 1024 or u == "GB":
+                return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}"
+            n /= 1024.0
+        return ""
+
+    def show_rows(self, seq, rows, err):
+        if seq != self.seq or not self.isVisible():
+            return
+        T = self.win.T
+        if err:
+            self.status.setText(T("gd_err").format(e=err[:300]))
+            return
+        from PySide6.QtWidgets import QTreeWidgetItem
+        n_media = 0
+        for f in rows:
+            fold = f.get("mimeType") == P.GD_FOLDER
+            if not fold and not P.gd_is_media(f):
+                continue
+            n_media += 0 if fold else 1
+            self.files[f["id"]] = f
+            ti = QTreeWidgetItem([("📁  " if fold else "🎞  ") + str(f.get("name") or ""), "" if fold else self.human(f.get("size")),
+                                  str(f.get("modifiedTime") or "")[:16].replace("T", " ")])
+            ti.setData(0, Qt.UserRole, f["id"])
+            ti.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            self.tv.addTopLevelItem(ti)
+        self.status.setText(T("gd_count").format(n=n_media) if rows else T("gd_empty"))
+
+    def go_root(self):
+        self.stack = [("root", self.win.T("gd_mine"))]
+        self.search.setText("")
+        self.load()
+
+    def go_up(self):
+        if len(self.stack) > 1:
+            self.stack.pop()
+            self.load()
+
+    def sel_files(self):
+        return [self.files[i.data(0, Qt.UserRole)] for i in self.tv.selectedItems() if i.data(0, Qt.UserRole) in self.files]
+
+    def open_sel(self):
+        sel = self.sel_files()
+        if len(sel) == 1 and sel[0].get("mimeType") == P.GD_FOLDER:
+            self.search.setText("")
+            self.stack.append((sel[0]["id"], sel[0].get("name") or "?"))
+            self.load()
+            return
+        self.do_import()
+
+    def do_import(self):
+        T = self.win.T
+        files = [f for f in self.sel_files() if f.get("mimeType") != P.GD_FOLDER]
+        if not files:
+            return
+        if not self.dl.isChecked():                          # play from the cloud: added at once
+            for f in files:
+                it = self.win._new_item(P.gd_stream_url(f["id"]), name=os.path.splitext(str(f.get("name") or f["id"]))[0][:120],
+                                        gdrive=f["id"])
+                self.win._add_item(it)
+            self.status.setText(T("gd_added_stream").format(n=len(files)))
+            return
+        folder = self.dir_e.text().strip() or self.gd_folder()
+        self.win.gd_download_many(files, folder, self.status)
+
+    def closeEvent(self, e):
+        GDriveDialog._inst = None
+        super().closeEvent(e)
+
+
+class StemsCanvas(QWidget):
+    """The stems editor's lanes (the classic drawing): one lane per stem with its block where it starts, the time ruler, the total
+    and the mix's state; drag a block to move it in time (or to another lane), double click = rename, right click = its menu."""
+
+    def __init__(self, dlg):
+        super().__init__()
+        self.dlg = dlg
+        self.setMinimumHeight(220)
+        self.drag = None
+
+    def geom(self):
+        it = self.dlg.it
+        stems = it.get("stems") or []
+        lh = 34.0
+        x0, ww = 28.0, max(50.0, self.width() - 40.0)
+        total = P.stems_total(stems)
+        scale = max(10.0, total * 1.1)
+        return stems, lh, x0, ww, total, scale
+
+    def paintEvent(self, e):
+        win, it = self.dlg.win, self.dlg.it
+        th = P.THEMES[win.theme]
+        T = win.T
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(th["PICKER_BG"]))
+        stems, lh, x0, ww, total, scale = self.geom()
+        f = QFont(P.UI_FONT)
+        f.setPointSize(8)
+        p.setFont(f)
+        sel = self.dlg.sel
+        for k, s_ in enumerate(stems):
+            y0, y1 = k * lh + 2, (k + 1) * lh - 2
+            p.fillRect(QRectF(x0, y0, ww, y1 - y0), QColor(th["PANEL"]))
+            p.setPen(QColor(th["MUTED"]))
+            p.drawText(QRectF(4, y0, 20, y1 - y0), Qt.AlignVCenter, str(k + 1))
+            if s_["dur"] <= 0:
+                continue
+            xa, xb = x0 + ww * s_["start"] / scale, x0 + ww * (s_["start"] + s_["dur"]) / scale
+            col = QColor(s_["color"] if not s_["mute"] else th["MUTED"])
+            r = QRectF(xa, y0, max(3.0, xb - xa), y1 - y0)
+            p.fillRect(r, col)
+            if sel == s_["id"]:
+                p.setPen(QPen(QColor("white"), 2))
+                p.drawRect(r)
+            icon = "🖼" if s_["img"] else ("🎬" if s_["has_v"] else "♪")
+            lab = f"{icon} {s_['name']}   {P.ruler_txt(s_['start'], 0.5)} → {P.ruler_txt(s_['start'] + s_['dur'], 0.5)}" + \
+                ("   (mute)" if s_["mute"] else "") + ("" if os.path.isfile(s_["path"]) else "   ⚠")
+            fb = QFont(f)
+            fb.setBold(True)
+            p.setFont(fb)
+            p.setPen(QColor("white"))
+            p.save()
+            p.setClipRect(r)
+            p.drawText(r.adjusted(6, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, lab)
+            p.restore()
+            p.setFont(f)
+        yr = len(stems) * lh
+        p.setPen(QColor(th["MUTED"]))
+        p.drawLine(QPointF(x0, yr + 2), QPointF(x0 + ww, yr + 2))
+        step = next((s for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600) if ww * s / scale >= 60), 3600)
+        tcur = 0.0
+        while tcur <= scale:
+            x = x0 + ww * tcur / scale
+            p.drawLine(QPointF(x, yr + 2), QPointF(x, yr + 7))
+            p.drawText(QPointF(x + 2, yr + 18), P.ruler_txt(tcur, step))
+            tcur += step
+        if total > 0:
+            xt = x0 + ww * total / scale
+            p.setPen(QPen(QColor(th["ACCENT"]), 1, Qt.DashLine))
+            p.drawLine(QPointF(xt, 0), QPointF(xt, yr))
+        ya = yr + lh * 1.2
+        job = self.dlg.win.stems_jobs.get(it["id"])
+        if job is not None:
+            info = T("stm_rendering").format(p=int(job.progress * 100))
+        elif it.get("stems_err") and not self.dlg.win.stems_ready(it):
+            info = T("stm_failed").format(e=it["stems_err"])
+        elif stems and not self.dlg.win.stems_ready(it):
+            info = T("stm_pending")
+        else:
+            info = T("stm_total").format(t=P.ruler_txt(total, 0.5)) if stems else T("stm_empty")
+        p.setPen(QColor(th["MUTED"]))
+        p.drawText(QRectF(x0, ya, ww, 20), Qt.AlignRight | Qt.AlignVCenter, info)
+        o = next((o for o in win.outs if o.eng.cur is it), None)
+        if o is not None and scale > 0:
+            x = x0 + ww * min(1.0, (o.eng._pos[0] or 0) / scale)
+            p.setPen(QPen(QColor("white"), 2))
+            p.drawLine(QPointF(x, 0), QPointF(x, yr))
+        p.end()
+
+    def hit(self, pos):
+        stems, lh, x0, ww, total, scale = self.geom()
+        lane = int(pos.y() // lh)
+        t = max(0.0, (pos.x() - x0) / ww * scale)
+        s_ = stems[lane] if 0 <= lane < len(stems) else None
+        if s_ is not None and not (s_["start"] - scale / 200 <= t <= s_["start"] + s_["dur"]):
+            s_ = None
+        return lane, s_, t
+
+    def mousePressEvent(self, e):
+        lane, s_, t = self.hit(e.position())
+        if e.button() == Qt.RightButton:
+            self.dlg.menu(s_, e.globalPosition().toPoint())
+            return
+        if s_ is not None:
+            self.dlg.sel = s_["id"]
+            stems, lh, x0, ww, total, scale = self.geom()
+            self.drag = {"sid": s_["id"], "x": e.position().x(), "start": s_["start"], "moved": False, "scale": scale, "ww": ww, "lh": lh}
+            self.update()
+
+    def mouseMoveEvent(self, e):
+        d = self.drag
+        if not d:
+            return
+        stems = self.dlg.it["stems"]
+        s_ = next((x for x in stems if x["id"] == d["sid"]), None)
+        if s_ is None:
+            return
+        if abs(e.position().x() - d["x"]) > 2:
+            d["moved"] = True
+        new = max(0.0, d["start"] + (e.position().x() - d["x"]) / d["ww"] * d["scale"])
+        snap = 0.1 if d["scale"] < 120 else 0.5
+        s_["start"] = round(round(new / snap) * snap, 2)
+        for o in stems:
+            for edge in (o["start"], o["start"] + o["dur"]):
+                if o is not s_ and abs((s_["start"] - edge) / d["scale"] * d["ww"]) < 8:
+                    s_["start"] = round(edge, 2)
+        lane = max(0, min(len(stems) - 1, int(e.position().y() // d["lh"])))
+        k = stems.index(s_)
+        if lane != k:
+            stems.insert(lane, stems.pop(k))
+            d["moved"] = True
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        d, self.drag = self.drag, None
+        if d and d["moved"]:
+            self.dlg.win.stems_changed(self.dlg.it)
+
+    def mouseDoubleClickEvent(self, e):
+        _l, s_, _t = self.hit(e.position())
+        self.drag = None
+        if s_ is not None:
+            self.dlg.rename(s_)
+
+
+class StemsDialog(QDialog):
+    """Stems of an item (the classic editor that opens under the item): the files that are mixed into one, each where it starts."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, win, it):
+        d = cls._open.get(it["id"])
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls._open[it["id"]] = cls(win, it)
+        d.show()
+
+    def __init__(self, win, it):
+        super().__init__(win)
+        self.win, self.it, self.sel = win, it, None
+        T = win.T
+        self.setWindowTitle(f"Stems — {it.get('name') or 'Stems'}")
+        self.resize(900, 360)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 10, 10, 10)
+        self.cv = StemsCanvas(self)
+        v.addWidget(self.cv, 1)
+        row = QHBoxLayout()
+        row.addWidget(win.ibtn("add", "accent", lambda: win.stems_add_files(it), T("stm_add")))
+        row.addStretch(1)
+        fmt = P.stems_fmt_clean(it.get("stems_fmt"))
+        row.addWidget(QLabel(T("stm_size")))
+        self.size_cb = QComboBox()
+        self.size_cb.addItems(list(P.STEMS_SIZES))
+        self.size_cb.setCurrentText(fmt["size"])
+        self.size_cb.activated.connect(lambda _k: self.fmt_set(size=self.size_cb.currentText()))
+        row.addWidget(self.size_cb)
+        row.addWidget(QLabel("FPS"))
+        self.fps_cb = QComboBox()
+        self.fps_cb.addItems(list(P.STEMS_FPS))
+        self.fps_cb.setCurrentText(fmt["fps"])
+        self.fps_cb.activated.connect(lambda _k: self.fmt_set(fps=self.fps_cb.currentText()))
+        row.addWidget(self.fps_cb)
+        row.addWidget(win.ibtn("close", "", self.close, P._ico_split(T("btn_close"))[1]))
+        v.addLayout(row)
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.cv.update)
+        self.tm.start(300)
+
+    def fmt_set(self, **kw):
+        self.it["stems_fmt"] = dict(P.stems_fmt_clean(self.it.get("stems_fmt")), **kw)
+        self.win.stems_changed(self.it)
+
+    def rename(self, s_):
+        T = self.win.T
+        name, ok = QInputDialog.getText(self, T("stm_title"), T("stm_name"), text=s_["name"])
+        if ok and name.strip():
+            s_["name"] = name.strip()[:60]
+            self.win.stems_changed(self.it, render=False)
+
+    def menu(self, s_, gpos):
+        T, it, win = self.win.T, self.it, self.win
+        m = QMenu(self)
+        if s_ is not None:
+            stems = it["stems"]
+            k = stems.index(s_)
+
+            def set_(**kw):
+                s_.update(kw)
+                win.stems_changed(it)
+
+            def replace():
+                pth, _ = QFileDialog.getOpenFileName(self, T("stm_replace"))
+                if pth:
+                    ff = find_ffmpeg()
+                    d, v_, a, img = P.stem_probe(ff, pth) if ff else (P.STEM_IMG_DUR, True, True, P.is_image(pth))
+                    set_(path=pth, dur=d, has_v=v_, has_a=a, img=img)
+
+            def start_at():
+                val, ok = QInputDialog.getDouble(self, T("stm_title"), T("stm_start_q"), s_["start"], 0, 86400, 2)
+                if ok:
+                    set_(start=round(val, 2))
+
+            def img_dur():
+                val, ok = QInputDialog.getDouble(self, T("stm_title"), T("stm_dur_q"), s_["dur"], 0.1, 86400, 2)
+                if ok:
+                    set_(dur=round(val, 2))
+
+            def move(d):
+                j = max(0, min(len(stems) - 1, k + d))
+                stems.insert(j, stems.pop(k))
+                win.stems_changed(it)
+
+            def dup():
+                nid = max(x["id"] for x in stems) + 1
+                stems.insert(k + 1, dict(s_, id=nid, color=P.STEM_COLORS[(nid - 1) % len(P.STEM_COLORS)]))
+                win.stems_changed(it)
+
+            def remove():
+                stems.pop(k)
+                win.stems_changed(it)
+            m.addAction(T("stm_rename"), lambda: self.rename(s_))
+            m.addAction(T("stm_replace"), replace)
+            m.addAction(T("stm_start_q").rstrip(":") + f"  ({P.fmt_ms(s_['start'])})…", start_at)
+            if s_["img"]:
+                m.addAction(T("stm_dur_q").rstrip(":") + f"  ({P.fmt_ms(s_['dur'])})…", img_dur)
+            a = m.addAction(T("stm_mute"), lambda: set_(mute=not s_["mute"]))
+            a.setCheckable(True)
+            a.setChecked(bool(s_["mute"]))
+            cm = m.addMenu(T("stm_color"))
+            for c in P.STEM_COLORS:
+                pm = QPixmap(14, 14)
+                pm.fill(QColor(c))
+                cm.addAction(QIcon(pm), ("● " if c == s_["color"] else "") + c, lambda c_=c: set_(color=c_))
+            a = m.addAction("▲ " + T("stm_up"), lambda: move(-1))
+            a.setEnabled(k > 0)
+            a = m.addAction("▼ " + T("stm_down"), lambda: move(1))
+            a.setEnabled(k < len(stems) - 1)
+            m.addAction(T("stm_dup"), dup)
+            m.addAction(T("stm_remove"), remove)
+            m.addSeparator()
+        m.addAction("＋ " + T("stm_add") + "…", lambda: win.stems_add_files(it))
+        m.exec(gpos)
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        StemsDialog._open.pop(self.it["id"], None)
+        super().closeEvent(e)
+
+
+class _StemsHost:
+    """What the classic StemsRender needs from the app: ffmpeg, a queue to the GUI thread, the end call."""
+
+    def __init__(self, win):
+        self.win = win
+        self._uiq = self
+
+    def put(self, fn):
+        self.win.ui_call.emit(fn)
+
+    def _ffmpeg_path(self):
+        return find_ffmpeg()
+
+    def _stems_done(self, job, ok, total):
+        self.win.stems_done(job, ok, total)
+
+
+class MoreImports:
+    """Accounts (Google, Spotify), Google Drive, Spotify Browser, RTMP input, audio capture and Stems."""
+
+    # ---- accounts
+    def account_line(self, service):
+        rec = (load_cfg().get("accounts") or {}).get(service)
+        if not rec:
+            return ""
+        return rec.get("name", "") + (" · Premium" if rec.get("product") == "premium" else "")
+
+    def open_logins(self):
+        d = LoginsDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = LoginsDialog._inst = LoginsDialog(self)
+        d.show()
+
+    def login_window(self, parent, consent=False, service="youtube"):
+        T = self.T
+        sp = service == "spotify"
+        try:
+            br = P.YtLoginBrowser(url=P.SP_LOGIN_URL if sp else ("https://www.youtube.com/" if consent else None))
+        except FileNotFoundError:
+            QMessageBox.warning(parent, T("yt_login_title"), T("yt_login_nobrowser"))
+            return None
+        except Exception as exc:
+            QMessageBox.critical(parent, T("yt_login_title"), T("yt_login_fail").format(err=exc))
+            return None
+        d = LoginWaitDialog(self, br, service, consent)
+        d.exec()
+        res = d.st["result"]
+        if res and not consent:
+            self.store_account(service, d.st["account"])
+        return res
+
+    def yt_consent_flow(self, parent):
+        res = self.login_window(parent, consent=True)
+        if res:
+            P.YT_COOKIES.update(P.yt_cookie_settings({"mode": "file", "browser": P.YT_COOKIES["browser"], "file": res[0]}))
+            save_cfg({"yt_cookies": dict(P.YT_COOKIES)})
+        return bool(res)
+
+    def use_yt_cookie_file(self, path):
+        P.YT_ANON["on"] = False
+        P.YT_COOKIES.update(P.yt_cookie_settings({"mode": "file", "browser": P.YT_COOKIES["browser"], "file": path}))
+        save_cfg({"yt_anon": False, "yt_cookies": dict(P.YT_COOKIES)})
+        YT_CACHE.clear()
+
+    def store_account(self, service, acc):
+        T = self.T
+        accs = dict(load_cfg().get("accounts") or {})
+        if not acc:
+            acc = {"name": T("lg_unknown_name"), "handle": ""}
+        rec = {"name": acc.get("name", ""), "handle": acc.get("handle", ""), "product": acc.get("product", ""), "ts": time.time(), "photo": ""}
+        png = acc.get("photo_png")
+        if png:
+            try:
+                os.makedirs(P.ACCOUNTS_DIR, exist_ok=True)
+                rec["photo"] = os.path.join(P.ACCOUNTS_DIR, service + ".png")
+                with open(rec["photo"], "wb") as f:
+                    f.write(png)
+            except OSError:
+                rec["photo"] = ""
+        accs[service] = rec
+        save_cfg({"accounts": accs})
+        self.refresh_account_bar()
+        P.diag_log(f"accounts (qt): {service} signed in as '{rec['name']}' {rec['handle']} {rec['product']}")
+
+    def forget_account(self, service):
+        accs = dict(load_cfg().get("accounts") or {})
+        rec = accs.pop(service, None)
+        if rec and rec.get("photo"):
+            try:
+                os.remove(rec["photo"])
+            except OSError:
+                pass
+        upd = {"accounts": accs}
+        if service == "spotify":
+            P.sp_clear_session()
+        else:
+            if P.YT_COOKIES.get("mode") == "file" and P.YT_COOKIES.get("file") == P.YT_COOKIE_FILE:
+                P.YT_COOKIES.update(P.yt_cookie_settings({"mode": "none"}))
+                upd["yt_cookies"] = dict(P.YT_COOKIES)
+            try:
+                os.remove(P.YT_COOKIE_FILE)
+            except OSError:
+                pass
+        save_cfg(upd)
+        self.refresh_account_bar()
+
+    def refresh_account_bar(self):
+        lay = self.acc_bar.layout()
+        while lay.count():
+            w = lay.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        for svc, label in (("youtube", "Google"), ("spotify", "Spotify")):
+            rec = (load_cfg().get("accounts") or {}).get(svc)
+            if not rec:
+                continue
+            lb = QLabel(f"{rec.get('name', '')} · {label}")
+            pm = QPixmap(rec["photo"]) if rec.get("photo") and os.path.exists(rec["photo"]) else QPixmap()
+            if not pm.isNull():
+                ic = QLabel()
+                ic.setPixmap(pm.scaled(21, 21, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                lay.addWidget(ic)
+            lb.setCursor(Qt.PointingHandCursor)
+            lb.mousePressEvent = lambda _e: self.open_logins()
+            lay.addWidget(lb)
+
+    # ---- Google Drive
+    def open_gdrive(self):
+        d = GDriveDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        if not P.gd_signed_in():
+            if QMessageBox.question(self, self.T("gd_title"), self.T("gd_need_login")) == QMessageBox.Yes:
+                self.open_logins()
+            return
+        d = GDriveDialog._inst = GDriveDialog(self)
+        d.show()
+
+    def gd_download_many(self, files, folder, status=None):
+        T = self.T
+        if getattr(self, "_gd_busy", False):
+            return
+        self._gd_busy = True
+        q = [(f, folder) for f in files]
+
+        def ui(msg):
+            self.ui_call.emit(lambda: (status.setText(msg) if status is not None and status.isVisible() else None, self.status(msg)))
+
+        def work():
+            done = 0
+            while q:
+                f, fold = q.pop(0)
+                nm = f.get("name") or f["id"]
+                last = [0.0]
+
+                def prog(got, total, nm=nm):
+                    if time.monotonic() - last[0] > 0.5:
+                        last[0] = time.monotonic()
+                        pct = f" {got * 100 // total} %" if total else f" {got >> 20} MB"
+                        ui(T("gd_downloading").format(n=nm, p=pct, k=len(q)))
+                try:
+                    p_ = P.gd_download(f, fold, prog)
+                    done += 1
+                    self.ui_call.emit(lambda p_=p_: self.add_files([p_]))
+                except Exception as exc:
+                    P.diag_log(f"google drive: «{nm}» failed ({exc})")
+                    ui(T("gd_dl_err").format(n=nm, e=str(exc)[:200]))
+                    time.sleep(2)
+            ui(T("gd_done").format(n=done))
+            self._gd_busy = False
+        threading.Thread(target=work, daemon=True, name="gdrive-dl").start()
+
+    # ---- Spotify Browser
+    def add_spotify(self):
+        if not find_ffmpeg():
+            QMessageBox.critical(self, "Spotify", self.T("rtmp_no_ffmpeg"))
+            return
+        it = self._add_cap({"kind": "spotify", "device": ""}, "Spotify Browser")
+        if it is not None:
+            self.web_show(it)
+            if not P.sp_load_session():
+                self.status(self.T("spweb_nologin"))
+
+    def spotify_options(self, it):
+        T = self.T
+        try:
+            devs = list(P.rtmp_audio_devices(find_ffmpeg()))
+        except Exception:
+            devs = []
+        none_lbl = T("rt_silence")
+        cur = (it.get("cap") or {}).get("device") or ""
+        vals = [none_lbl] + devs
+        val, ok = QInputDialog.getItem(self, T("spweb_opts"), T("spweb_help"), vals, vals.index(cur) if cur in vals else 0, False)
+        if ok:
+            it["cap"] = P.cap_clean(dict(it.get("cap") or {"kind": "spotify"}, device="" if val == none_lbl else val))
+            it["name"] = "Spotify Browser"
+            self.web_reload(it)
+            self.mark_dirty()
+
+    # ---- RTMP input
+    def _lan_ip(self):
+        try:
+            sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sk.connect(("10.255.255.255", 1))
+            ip = sk.getsockname()[0]
+            sk.close()
+            return ip
+        except OSError:
+            return "127.0.0.1"
+
+    def rtmp_free_port(self):
+        used = {it.get("rtmp_port") for it in self.items if it.get("is_rtmp")}
+        base = load_cfg().get("rtmp_port")
+        p_ = base if isinstance(base, int) and not isinstance(base, bool) and 0 < base < 65000 else P.RTMP_BASE_PORT
+        while p_ in used:
+            p_ += 1
+        return p_
+
+    def unique_key(self, key, exclude=None):
+        taken = {it["name"] for it in self.items if it.get("is_rtmp") and it["id"] != exclude}
+        cand, n = key, 2
+        while cand in taken:
+            cand = f"{key}_{n}"
+            n += 1
+        return cand
+
+    def add_rtmp(self, it=None):
+        T = self.T
+        if not find_ffmpeg():
+            QMessageBox.critical(self, T("dlg_rtmp"), T("rtmp_no_ffmpeg"))
+            return
+        d = QDialog(self)
+        d.setWindowTitle(T("dlg_rtmp") if it is None else T("ctx_options").rstrip("… "))
+        d.setFixedWidth(540)
+        v = QVBoxLayout(d)
+        v.setContentsMargins(14, 14, 14, 14)
+        v.addWidget(QLabel(T("rtmp_dlg_key")))
+        key = QLineEdit(it["name"] if it else self.unique_key("input1"))
+        v.addWidget(key)
+        v.addSpacing(6)
+        v.addWidget(QLabel(T("rtmp_dlg_url")))
+        port = it["rtmp_port"] if it else self.rtmp_free_port()
+        base = f"rtmp://{self._lan_ip()}:{port}/live"
+        url = QLineEdit()
+        url.setReadOnly(True)
+        v.addWidget(url)
+        key.textChanged.connect(lambda t_: url.setText(f"{base}/{P.sanitize_key(t_) or ''}"))
+        url.setText(f"{base}/{P.sanitize_key(key.text()) or ''}")
+        hl = QLabel(T("rtmp_dlg_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        locked = it is not None and self.feeds.live(it)
+        if locked:
+            key.setEnabled(False)
+            nt = QLabel(T("st_rtmp_locked"))
+            nt.setStyleSheet(f"color:{P.THEMES[self.theme]['RED']};")
+            nt.setWordWrap(True)
+            v.addWidget(nt)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.ibtn("check", "accent", d.accept, T("btn_apply_close") if it is not None else T("cap_add")))
+        row.addWidget(self.ibtn("close", "", d.reject, P._ico_split(T("btn_close"))[1]))
+        v.addLayout(row)
+        key.returnPressed.connect(d.accept)
+        if d.exec() != QDialog.Accepted:
+            return
+        k = P.sanitize_key(key.text())
+        if not k:
+            return
+        if it is None:
+            it = self._new_item("", is_rtmp=True, rtmp_port=port)
+            k = self.unique_key(k)
+            it["name"], it["path"] = k, f"{base}/{k}"
+            self._add_item(it)
+            self.feeds.start(it)
+            self.status(T("st_rtmp_added").format(addr=base, rk=k))
+        elif not locked and k != it["name"]:
+            k = self.unique_key(k, it["id"])
+            it["name"], it["path"] = k, f"{base}/{k}"
+            self.web_reload(it)
+            self.mark_dirty()
+            self.refresh_rows()
+
+    # ---- audio capture
+    def add_audio_capture(self):
+        ff = find_ffmpeg()
+        if not ff:
+            QMessageBox.warning(self, self.t("title"), self.t("no_ffmpeg"))
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            devs = P.dshow_devices(ff)
+        finally:
+            QApplication.restoreOverrideCursor()
+        auds = [n for n, k in devs if k == "audio"]
+        if not auds:
+            QMessageBox.information(self, self.t("title"), self.T("cap_none_audio") if "cap_none_audio" in P.STR["pt"] else "—")
+            return
+        name, ok = QInputDialog.getItem(self, P._ico_split(self.T("cap_mi_audio"))[1], self.t("pick_mic"), auds, 0, False)
+        if ok:
+            self._add_cap({"kind": "audio", "device": name}, name)
+
+    # ---- Stems
+    def add_stems(self):
+        it = self._new_item("", name="Stems", stems=[], stems_fmt=P.stems_fmt_clean(None), dur=0.0)
+        it["path"] = self.stems_out_path(it)
+        self._add_item(it)
+        StemsDialog.open_for(self, it)
+        self.status(self.T("stm_added"))
+
+    @property
+    def stems_jobs(self):
+        return self.__dict__.setdefault("_stems_jobs", {})
+
+    def stems_out_path(self, it):
+        stems = it.get("stems") or []
+        fmt = P.stems_fmt_clean(it.get("stems_fmt"))
+        ext = ".mp4" if any(s_["has_v"] and not s_["mute"] for s_ in stems) else ".flac"
+        if not it.get("uid"):
+            it["uid"] = os.urandom(5).hex()
+        return os.path.join(P.app_data_dir(), "stems_cache", f"stems_{it['uid']}_{P.stems_sig(stems, fmt)}{ext}")
+
+    def stems_ready(self, it):
+        return bool(it.get("stems")) and os.path.isfile(str(it.get("path") or ""))
+
+    def stems_changed(self, it, render=True):
+        it["stems"] = P.stems_clean(it.get("stems"))
+        it["dur"] = P.stems_total(it["stems"])
+        it["path"] = self.stems_out_path(it)
+        it["missing"] = False
+        self.mark_dirty()
+        self.refresh_rows()
+        d = StemsDialog._open.get(it["id"])
+        if d is not None:
+            d.cv.update()
+        if render:
+            tm = self.__dict__.setdefault("_stems_after", {}).get(it["id"])
+            if tm is None:
+                tm = self._stems_after[it["id"]] = QTimer(self)
+                tm.setSingleShot(True)
+                tm.timeout.connect(lambda i=it: self.stems_render(i))
+            tm.start(700)
+
+    def stems_render(self, it):
+        jobs = self.stems_jobs
+        out = self.stems_out_path(it)
+        it["path"] = out
+        old = jobs.get(it["id"])
+        if old is not None:
+            if old.out == out:
+                return
+            old.cancel()
+            jobs.pop(it["id"], None)
+        use = [s_ for s_ in it.get("stems") or [] if not s_["mute"] and s_["dur"] > 0]
+        if not use or os.path.isfile(out):
+            return
+        if not find_ffmpeg():
+            self.status(self.T("stm_no_ffmpeg"))
+            return
+        it.pop("stems_err", None)
+        jobs[it["id"]] = P.StemsRender(_StemsHost(self), it, out)
+
+    def stems_done(self, job, ok, total):
+        jobs = self.stems_jobs
+        if jobs.get(job.iid) is job:
+            jobs.pop(job.iid, None)
+        it = self.item_by_id(job.iid)
+        if it is None:
+            return
+        if ok:
+            it["missing"] = False
+            self.refresh_rows()
+            self.status(self.T("stm_ready").format(name=it.get("name") or "Stems"))
+            d = os.path.join(P.app_data_dir(), "stems_cache")
+            keep = os.path.basename(it["path"])
+            try:
+                for f in os.listdir(d):
+                    if f.startswith(f"stems_{it['uid']}_") and f != keep and ".part" not in f:
+                        try:
+                            os.remove(os.path.join(d, f))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+        else:
+            it["stems_err"] = job.error
+            P.diag_log(f"stems render failed: {job.error}")
+            self.status(self.T("stm_failed").format(e=job.error))
+        dlg = StemsDialog._open.get(it["id"])
+        if dlg is not None:
+            dlg.cv.update()
+
+    def stems_add_files(self, it, paths=None):
+        if not paths:
+            paths, _ = QFileDialog.getOpenFileNames(self, self.T("stm_add"))
+        if not paths:
+            return
+        ff = find_ffmpeg()
+
+        def probe(ps=list(paths)):
+            res = []
+            for p_ in ps:
+                d, v_, a, img = P.stem_probe(ff, p_) if ff else (P.STEM_IMG_DUR if P.is_image(p_) else 0.0, True, True, P.is_image(p_))
+                res.append((p_, d, v_, a, img))
+            self.ui_call.emit(lambda: done(res))
+
+        def done(res):
+            cur = list(it.get("stems") or [])
+            for p_, d, v_, a, img in res:
+                if d <= 0 and not img:
+                    self.status(self.T("stm_unreadable").format(name=os.path.basename(p_)))
+                    continue
+                nid = max([x["id"] for x in cur] + [0]) + 1
+                cur.append({"id": nid, "name": os.path.splitext(os.path.basename(p_))[0], "path": p_, "start": 0.0, "dur": d,
+                            "img": img, "has_v": v_, "has_a": a, "color": P.STEM_COLORS[(nid - 1) % len(P.STEM_COLORS)]})
+            it["stems"] = cur
+            self.stems_changed(it)
+        self.status(self.T("stm_reading"))
+        threading.Thread(target=probe, daemon=True).start()
+
+
 class NetMixin:
     """Network (the classic interface's servers, same ports and formats): the web server (the app in a browser: outputs, list, the
     output's picture as MJPEG, the full DMX window) and Main / Backup synchronisation."""
@@ -11990,7 +13157,7 @@ class WebDialog(QDialog):
         super().closeEvent(e)
 
 
-class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite):
+class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite, MoreImports):
     api_kick = Signal()
     ui_call = Signal(object)
 
@@ -11998,6 +13165,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         super().__init__()
         self.co_init()
         OutputEngine.tp_res_fn = self.tp_res
+        _c0 = load_cfg()
+        P.YT_COOKIES.update(P.yt_cookie_settings(_c0.get("yt_cookies")))      # (the YouTube / Drive sign-in, as the classic interface)
+        P.YT_ANON["on"] = bool(_c0.get("yt_anon"))
         self._api_q = queue.Queue()
         self._api_state = {}
         self.api_kick.connect(self._api_run, Qt.QueuedConnection)
@@ -12035,6 +13205,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._net_tm.timeout.connect(lambda: (self._web_tick(), self._sync_prog_tick()))
         self._net_tm.start(400)
         QTimer.singleShot(500, self.web_start)
+        QTimer.singleShot(0, self.refresh_account_bar)
         self._tp_tm = QTimer(self)
         self._tp_tm.timeout.connect(self.tp_tick)
         self._tp_tm.start(33)
@@ -12213,7 +13384,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.sync_bar.hide()
         sbl.addWidget(self.sync_bar)
         tl.addWidget(sbox)
-        tl.addWidget(self.kbtn("btn_logins", self.todo, "smalltext"))
+        tl.addWidget(self.kbtn("btn_logins", self.open_logins, "smalltext"))
+        self.acc_bar = QWidget()
+        QHBoxLayout(self.acc_bar).setContentsMargins(6, 0, 0, 0)
+        tl.addWidget(self.acc_bar)
         tl.addWidget(vsep())
         tl.addStretch(1)
         tl.addWidget(self.kbtn("pl_open", self.ask_open))
@@ -13442,22 +14616,22 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                     P._ico_split(self.T("btn_add_folder"))[1].lstrip("＋ ").strip(), self.ask_import_folder)
         m.addSeparator()
         A("btn_youtube", lambda: self.add_youtube())
-        A("btn_spotify", self.todo)
+        A("btn_spotify", self.add_spotify)
         A("btn_web", lambda: self.add_web())
         A("btn_stream", self.add_stream)
         A("btn_isf", self._isf_menu)
-        A("btn_stems", self.todo)
-        A("btn_gdrive", self.todo)
+        A("btn_stems", self.add_stems)
+        A("btn_gdrive", self.open_gdrive)
         th = P.THEMES[self.theme]
         ic = P._ico_split(self.T("btn_capture"))[0] or "videocam"
         cap = m.addMenu(mat_icon(ic, P.ICON_COLOR.get(ic, th["FG"]), 16), P._ico_split(self.T("btn_capture"))[1])
         A("cap_mi_video", self.add_camera, cap)
-        A("cap_mi_audio", self.todo, cap)
+        A("cap_mi_audio", self.add_audio_capture, cap)
         A("cap_mi_screen", self.add_screen, cap)
         if not P.IS_MAC:                              # (macOS: no window capture)
             A("cap_mi_window", self.add_window, cap)
         cap.addSeparator()
-        A("btn_rtmp", self.todo, cap)
+        A("btn_rtmp", lambda: self.add_rtmp(), cap)
         A("btn_ndi", self.add_ndi, cap)
         m.addSeparator()
         A("btn_slideshow", self.add_slideshow)
@@ -14330,7 +15504,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             keep.add(self.pv_item.get("id"))
         if getattr(self, "ip_item", None) is not None:
             keep.add(self.ip_item.get("id"))
-        keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") == "web"}   # (a web page keeps running)
+        keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") in ("web", "spotify")}   # (a web page keeps running)
         self.feeds.gc(keep)
 
     def stop_output(self, card):
@@ -14721,6 +15895,16 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             m.addSeparator()
             m.addAction(self.T("ctx_options"), lambda: SlideshowDialog.open_for(self, it))
             m.addAction(self.T("ctx_ss_start"), lambda: self.ss_start_now(it))
+        if (it.get("cap") or {}).get("kind") == "spotify":
+            m.addSeparator()
+            m.addAction(self.T("ctx_spweb") if "ctx_spweb" in P.STR["pt"] else "Spotify Browser", lambda: self.web_show(it))
+            m.addAction(self.T("spweb_opts"), lambda: self.spotify_options(it))
+        if it.get("is_rtmp"):
+            m.addSeparator()
+            m.addAction(self.T("ctx_options"), lambda: self.add_rtmp(it))
+        if it.get("stems") is not None:
+            m.addSeparator()
+            m.addAction("Stems…", lambda: StemsDialog.open_for(self, it))
         if (it.get("cap") or {}).get("kind") == "web":
             m.addSeparator()
             m.addAction(self.T("ctx_web_show"), lambda: self.web_show(it))

@@ -21,6 +21,7 @@ import queue
 import re
 import sys
 import threading
+import io
 import time
 import urllib.request
 
@@ -8105,7 +8106,7 @@ class TriggerEngine:
                 return False
             playing, paused = self._eng_state(o.eng)
             muted = o.mute.isChecked()
-            rec = getattr(o, "_rec", None) is not None
+            rec = o.rec is not None
             stream = o.rtmp_live()
             on = self.trg_out_on(o)
             return {"on": on, "off": not on, "playing": playing, "paused": paused, "stopped": not playing and not paused,
@@ -8301,12 +8302,12 @@ class TriggerEngine:
                 if o.eng.cur is not None:
                     o.eng.seek(max(0.0, float(val.replace(",", ".") or 0)))
             elif a == "rec_start":
-                if getattr(o, "_rec", None) is None:
+                if o.rec is None:
                     err = o.rec_start(P.rec_settings_clean(load_cfg().get("rec")))
                     if err:
                         raise RuntimeError(err)
             elif a == "rec_stop":
-                if getattr(o, "_rec", None) is not None:
+                if o.rec is not None:
                     o.rec_stop(ask=False)
             elif a == "stream_start":
                 for k in range(P.RTMP_TABS):
@@ -8316,8 +8317,7 @@ class TriggerEngine:
             elif a == "stream_stop":
                 o.rtmp_stop()
             elif a in ("ndi_on", "ndi_off"):
-                if (o.ndi_sender is not None) != (a == "ndi_on"):
-                    o.ndi_toggle()
+                o.ndi_toggle(a == "ndi_on")
             elif a == "play_all":
                 self.play_all()
             elif a == "pause_all":
@@ -8805,14 +8805,795 @@ class TriggersDialog(QDialog):
         super().closeEvent(e)
 
 
-class MainWindow(QMainWindow, TriggerEngine):
+class NetMixin:
+    """Network (the classic interface's servers, same ports and formats): the web server (the app in a browser: outputs, list, the
+    output's picture as MJPEG, the full DMX window) and Main / Backup synchronisation."""
+
+    # ---------------------------------------------------------------- helpers (HTTP threads -> GUI thread)
+    def ui_run(self, fn, timeout=3.0):
+        """From another thread: run fn on the GUI thread and wait for its result."""
+        if threading.current_thread() is threading.main_thread():
+            return fn()
+        box, ev = {}, threading.Event()
+
+        def run():
+            try:
+                box["r"] = fn()
+            except Exception as exc:
+                box["e"] = exc
+            ev.set()
+        self.ui_call.emit(run)
+        if not ev.wait(timeout):
+            raise ValueError("the app is busy")
+        if "e" in box:
+            raise ValueError(str(box["e"]))
+        return box.get("r")
+
+    # ---------------------------------------------------------------- web server
+    def _web_texts(self):
+        keys = [k for k in P.STR.get("pt", {}) if k.startswith(("dmx_", "wsrv_"))]
+        return {k: self.T(k) for k in keys}
+
+    def _web_out(self, n):
+        o = next((o for o in list(self.outs) if o.num == n and o.src is None), None)
+        if o is None:
+            raise ValueError(f"no output {n}")
+        return o
+
+    def _web_dmx_get(self, n):
+        return self.ui_run(lambda: self._web_dmx_get_ui(n))
+
+    def _web_dmx_get_ui(self, n):
+        from html import escape as html_escape
+        o = self._web_out(n)
+        cfg = P.dmx_clean(o.dmx)
+        mp = o._dmx
+        cols = {}
+        if mp is not None:
+            for k, cells in list((mp.colors or {}).items()):
+                if len(cells) <= 600:
+                    cols[str(k)] = [[int(max(0, min(255, v))) for v in c] for c in cells]
+        W, H = o.out_size()
+        T = self.T
+        if not cfg["on"]:
+            status = T("dmx_st_off")
+        elif mp is None:
+            status = T("dmx_st_nonp") if np is None else "…"
+        elif mp.err:
+            status = '<span class="err">' + html_escape(T("dmx_st_err").format(err=mp.err)) + "</span>"
+        else:
+            status = '<span class="on">' + html_escape(T("dmx_st_on").format(u=mp.status or "0", d=cfg["dest"], p=cfg["port"],
+                                                                             n=mp.sent)) + "</span>"
+        return {"ok": True, "name": o.name.text(), "cfg": cfg, "rev": getattr(o, "_dmx_rev", 0), "colors": cols,
+                "aspect": W / max(1, H), "status": status, "t": self._web_texts(), "modes": list(P.DMX_MODES),
+                "orders": list(P.DMX_ORDERS), "pix": list(P.DMX_PIX_ORDERS), "bcast": self._web_bcast(cfg["iface"])}
+
+    def _web_bcast(self, iface):
+        c = self.__dict__.get("_web_ifc")
+        if c is None or time.monotonic() - c[0] > 30:
+            c = (time.monotonic(), P.local_ipv4())
+            self._web_ifc = c
+        m = next((m for ip, _l, m in c[1] if ip == iface), None)
+        return P.dmx_broadcast(iface, m) if m is not None else "255.255.255.255"
+
+    def _web_dmx_set(self, n, body):
+        def run():
+            o = self._web_out(n)
+            o.dmx = P.dmx_clean(body)
+            o._dmx_rev = getattr(o, "_dmx_rev", 0) + 1
+            o.dmx_apply()
+            d = DmxDialog._open.get(id(o))
+            if d is not None:                                # the DMX window open in the app follows
+                d.cfg.clear()
+                d.cfg.update(o.dmx)
+                o.dmx = d.cfg
+                d.sel = None
+                d.fill_list()
+                d.show_props()
+            self.mark_dirty()
+            return {"ok": True, "rev": o._dmx_rev, "cfg": P.dmx_clean(o.dmx)}
+        return self.ui_run(run)
+
+    def _web_frame_jpeg(self, n, width, prev=None):
+        """The output's picture as JPEG (from the Output Tap). With prev (the token of the last frame sent) returns (token, jpeg),
+        jpeg None when nothing new arrived."""
+        o = self._web_out(n)
+        if np is None:
+            return (prev, None) if prev is not None else None
+        width = max(160, min(1280, int(width)))
+        o._web_used = time.monotonic()
+        if not getattr(o, "_web_tap", False):
+            o._web_tap = True
+            self.ui_call.emit(lambda o=o: o.tap.use("web", True))
+        s = o.tap._slot
+        if prev is not None and s is prev:
+            return prev, None
+        if s is None:
+            return (prev, None) if prev is not None else None
+        fr = s[0]
+        from PIL import Image
+        k = max(1, fr.shape[1] // width)
+        im = Image.fromarray(np.ascontiguousarray(fr[::k, ::k, 2::-1]))
+        if im.width > width:
+            im = im.resize((width, max(2, int(im.height * width / im.width))), Image.BILINEAR)
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=70)
+        return (s, b.getvalue()) if prev is not None else b.getvalue()
+
+    def _web_tick(self):
+        """Stops the picture read-backs nobody asked for in the last 5 s (pages closed); the indicator."""
+        for o in self.outs:
+            if getattr(o, "_web_tap", False) and time.monotonic() - getattr(o, "_web_used", 0) > 5.0:
+                o._web_tap = False
+                o.tap.use("web", False)
+        self._web_indicator()
+
+    def web_start(self):
+        self.web_stop()
+        c = P.web_cfg_clean(load_cfg().get("web"))
+        if not c["on"]:
+            self._web_indicator()
+            return ""
+        host, port = P.web_parse_addr(c["addr"])
+        try:
+            iface = c["iface"] if c["iface"] in [ip for ip, _l, _m in P.local_ipv4()] else ""
+            self._web = P.WebServer(self, port, c["key"], host, iface)
+            P.diag_log(f"qt web: http://{host}.local:{port}/ (port {port})")
+            err = ""
+        except OSError as exc:
+            self._web = None
+            err = self.T("wsrv_port_busy").format(port=port, err=str(exc)[:120])
+            P.diag_log(f"qt web: could not start on port {port} ({exc})")
+        self._web_indicator()
+        return err
+
+    def web_stop(self):
+        w, self._web = self.__dict__.get("_web"), None
+        if w is not None:
+            threading.Thread(target=w.stop, daemon=True).start()
+
+    def _web_indicator(self):
+        th = P.THEMES[self.theme]
+        w = self.__dict__.get("_web")
+        on = P.web_cfg_clean(load_cfg().get("web"))["on"] if w is None else True
+        if w is None:
+            txt, fg, bg = "○ Web", ("white" if on else th["MUTED"]), (th["RED"] if on else th["PANEL"])
+        else:
+            n = len(w.clients())
+            txt, fg, bg = (f"● Web ({n})" if n else "● Web"), "white", th["GREEN"]
+        if self.web_lbl.text() != txt:
+            self.web_lbl.setText(txt)
+        self.web_lbl.setStyleSheet(f"color:{fg}; background:{bg}; font-weight:bold; padding:2px 8px;")
+
+    # ---------------------------------------------------------------- Main / Backup synchronisation
+    def _sy(self):
+        if "sync" not in self.__dict__:
+            self.sync = {"role": "off", "server": None, "client": None, "hash": None, "rev": 0, "files": {}, "fcache": {}, "queue": [],
+                         "dl_total": 0, "dl_done": 0, "dl_busy": False, "hold_until": 0.0, "promoted": False, "applied": 0, "n": 0,
+                         "last_apply": 0.0, "err_once": False, "dl_stop": False}
+        return self.sync
+
+    def _sync_cfg(self):
+        c = dict(load_cfg().get("sync") or {})
+        c.setdefault("role", "off")
+        c.setdefault("host", "")
+        c.setdefault("port", P.SYNC_PORT)
+        c.setdefault("key", "")
+        c.setdefault("fail", 3)
+        return c
+
+    def _sync_save(self, c):
+        save_cfg({"sync": c})
+
+    def is_backup(self):
+        return self._sy()["role"] == "backup"
+
+    def _sync_media_dir(self):
+        d = os.path.join(os.path.expanduser("~"), ".leitor_sync", "media")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _sync_label(self, pct=None):
+        tag = {"main": " · Main", "backup": " · Backup"}.get(self._sy()["role"], "")
+        return P._ico_split(self.T("btn_sync"))[1] + tag + (f" {pct}%" if pct is not None else "")
+
+    def _sync_style(self):
+        s = self._sy()
+        th = P.THEMES[self.theme]
+        bg = {"main": th["RED"], "backup": th["GREEN"]}.get(s["role"])
+        self.sync_btn.setStyleSheet(f"background:{bg}; color:white;" if bg else "")
+        self._sync_prog_update()
+
+    def _sync_prog_update(self):
+        s = self._sy()
+        done = total = 0
+        if s["role"] == "backup" and (s["dl_busy"] or s["queue"]):
+            done, total = s["dl_done"], s["dl_total"]
+        elif s["role"] == "main" and s["server"] is not None:
+            done, total = s["server"].progress()
+        pct = max(0, min(100, int(done * 100 / total))) if total > 0 else None
+        txt = self._sync_label(pct)
+        if self.sync_btn.text() != txt:
+            self.sync_btn.setText(txt)
+        self.sync_bar.setVisible(pct is not None)
+        if pct is not None:
+            self.sync_bar.setValue(pct)
+
+    def _sync_prog_tick(self):
+        s = self._sy()
+        try:
+            self._sync_prog_update()
+            cl = s["client"]
+            if s["role"] == "backup" and cl is not None and cl.connected:
+                busy = s["dl_busy"] or s["queue"]
+                cl.send({"t": "prog", "done": s["dl_done"] if busy else 0, "total": s["dl_total"] if busy else 0})
+        except Exception:
+            pass
+
+    def sync_autostart(self):
+        c = self._sync_cfg()
+        if c["role"] in ("main", "backup") and c["key"]:
+            self.sync_start(c["role"])
+
+    def sync_start(self, role):
+        self.sync_stop(quiet=True)
+        c, s = self._sync_cfg(), self._sy()
+        if not c["key"]:
+            c["key"] = os.urandom(3).hex()
+        c["role"] = role
+        self._sync_save(c)
+        s.update(hash=None, rev=0, files={}, fcache={}, queue=[], dl_total=0, dl_done=0, promoted=False, applied=0, n=0, dl_stop=False)
+        if role == "main":
+            try:
+                s["server"] = P.SyncServer(c["key"], int(c["port"]), lambda: set(self._sy()["files"]))
+            except OSError as exc:
+                self.status(self.T("sy_err_listen").format(err=exc))
+                c["role"] = "off"
+                self._sync_save(c)
+                self._sync_style()
+                return
+            s["role"] = "main"
+            P.diag_log(f"qt sync: Main listening on {c['port']} (files {int(c['port']) + 1})")
+            self._sy_tm.start(250)
+        elif role == "backup":
+            if not c["host"].strip():
+                self.status(self.T("sy_err_host"))
+                c["role"] = "off"
+                self._sync_save(c)
+                self._sync_style()
+                return
+            s["role"] = "backup"
+            s["client"] = P.SyncClient(c["host"].strip(), int(c["port"]), c["key"],
+                                       lambda m: self.ui_call.emit(lambda: self._sync_on_msg(m)))
+            P.diag_log(f"qt sync: Backup connecting to {c['host']}:{c['port']}")
+            self._sy_tm.start(1000)
+        self._sync_style()
+
+    def sync_stop(self, quiet=False):
+        s = self._sy()
+        s["dl_stop"] = True
+        self._sy_tm.stop()
+        for k in ("server", "client"):
+            obj, s[k] = s[k], None
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception:
+                    pass
+        s["role"] = "off"
+        if not quiet:
+            c = self._sync_cfg()
+            c["role"] = "off"
+            self._sync_save(c)
+        self._sync_style()
+
+    def _sync_timer(self):
+        s = self._sy()
+        if s["role"] == "main":
+            self._sync_main_tick()
+        elif s["role"] == "backup":
+            self._sync_watch()
+
+    # -- Main
+    def _sync_main_tick(self):
+        s = self._sy()
+        if s["server"] is None:
+            return
+        try:
+            s["n"] += 1
+            if s["n"] % 4 == 1:
+                self._sync_main_state()
+            s["server"].broadcast(self._sync_play_msg())
+        except Exception as exc:
+            if not s["err_once"]:
+                s["err_once"] = True
+                import traceback
+                P.diag_log(f"qt sync Main: {exc}\n{traceback.format_exc()}")
+
+    def _sync_main_state(self):
+        s = self._sy()
+        data = json.loads(json.dumps(self._show_data(), default=str))
+        for it in data["items"]:
+            it["rel"] = None
+        h = P.sync_struct_hash(data)
+        if h == s["hash"]:
+            return
+        s["hash"] = h
+        s["rev"] += 1
+        s["fcache"] = {}
+        s["files"] = P.sync_scan_files(data, s["fcache"])
+        s["server"].broadcast({"t": "state", "rev": s["rev"], "hash": h, "data": data,
+                               "files": [{"p": p, "s": z} for p, z in s["files"].items()]}, remember=True)
+        P.diag_log(f"qt sync Main: show sent (rev {s['rev']}, {len(data['items'])} items, {len(s['files'])} files)")
+
+    def _sync_play_msg(self):
+        outs = []
+        for o in self.outs:
+            if o.src is not None:
+                continue
+            it = o.eng.cur
+            i = next((k for k, x in enumerate(self.items) if x is it), -1) if it is not None else -1
+            pos, paused = 0.0, False
+            if i >= 0:
+                pos = float(o.eng._pos[0] or 0.0)
+                try:
+                    paused = bool(o.eng.m.pause) and o.eng.synth is None
+                except Exception:
+                    paused = False
+            outs.append({"n": o.num, "i": i, "on": True, "win": o.screen_win is not None, "pos": round(pos, 3), "p": paused,
+                         "v": int(o.vol.value()), "mu": bool(o.mute.isChecked())})
+        sh = set(self.shuffle_cfg.values())
+        g = {"mute": self.acts["mute_all"].isChecked(), "black": self.acts["blackout"].isChecked(),
+             "mv": bool(self.mv is not None and self.mv.isVisible()), "co": False,
+             "shuf": "off" if not sh else ("selected" if sh == {"selected"} else "all"), "lock": bool(self.kb_locked)}
+        return {"t": "play", "outs": outs, "g": g}
+
+    # -- Backup
+    def _sync_on_msg(self, msg):
+        if not self.is_backup():
+            return
+        try:
+            if msg.get("t") == "state":
+                self._sync_apply_state(msg)
+            elif msg.get("t") == "play":
+                self._sync_apply_play(msg)
+        except Exception as exc:
+            s = self._sy()
+            if not s["err_once"]:
+                s["err_once"] = True
+                import traceback
+                P.diag_log(f"qt sync Backup: {exc}\n{traceback.format_exc()}")
+
+    def _sync_localize(self, data):
+        """The Backup keeps its own screens and audio devices (they differ between computers)."""
+        mine = {o.num: o.spec_out() for o in self.outs}
+        for od in data.get("outputs", []):
+            if not isinstance(od, dict):
+                continue
+            lo = mine.get(od.get("num"))
+            if lo is not None:
+                od["screen"] = lo.get("screen")
+                od["audio"] = lo.get("audio")
+            else:
+                od.pop("screen", None)
+                od.pop("audio", None)
+        raw = getattr(self, "_raw", None) or {}
+        for k in ("multiview", "composite"):
+            if k in raw:
+                data[k] = raw[k]
+            else:
+                data.pop(k, None)
+        return data
+
+    def _sync_apply_state(self, msg):
+        s = self._sy()
+        data = msg.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            return
+        h = msg.get("hash") or P.sync_struct_hash(data)
+        if h == s["hash"]:
+            return
+        s["hash"] = h
+        folder = self._sync_media_dir()
+        mapping, need = {}, []
+        for f in msg.get("files", []):
+            p, sz = f.get("p"), f.get("s")
+            if not isinstance(p, str) or not isinstance(sz, int):
+                continue
+            try:
+                if os.path.isfile(p) and os.path.getsize(p) == sz:
+                    continue
+            except OSError:
+                pass
+            loc = P.sync_local_path(folder, p)
+            mapping[p] = loc
+            if not (os.path.isfile(loc) and os.path.getsize(loc) == sz):
+                need.append((p, loc, sz))
+        data = self._sync_localize(P.sync_rewrite(data, mapping))
+        s["files"] = mapping
+        self._sync_enqueue(need)
+        self.load_data(data, None)
+        s["hold_until"] = time.time() + 1.5
+        s["applied"] += 1
+        s["last_apply"] = time.time()
+        P.diag_log(f"qt sync Backup: show applied ({len(data['items'])} items, {len(need)} files to copy)")
+
+    def _sync_enqueue(self, need):
+        s = self._sy()
+        queued = {q[0] for q in s["queue"]}
+        for p, loc, sz in need:
+            if p not in queued:
+                s["queue"].append((p, loc, sz))
+                s["dl_total"] += sz
+        if s["queue"] and not s["dl_busy"]:
+            s["dl_busy"], s["dl_stop"] = True, False
+            threading.Thread(target=self._sync_dl_worker, daemon=True, name="sync-dl").start()
+
+    def _sync_dl_worker(self):
+        s, c = self._sy(), self._sync_cfg()
+        host, port, key = c["host"].strip(), int(c["port"]), c["key"]
+        fails = 0
+        while s["queue"] and not s["dl_stop"]:
+            p, loc, sz = s["queue"][0]
+
+            def prog(n):
+                s["dl_done"] += n
+            ok = P.sync_download(host, port, key, p, loc, prog, lambda: s["dl_stop"])
+            if ok:
+                if s["queue"] and s["queue"][0][0] == p:
+                    s["queue"].pop(0)
+                fails = 0
+                self.ui_call.emit(self._sync_files_ready)
+            else:
+                fails += 1
+                time.sleep(min(10, 1 + fails))
+        s["dl_busy"] = False
+        if not s["queue"]:
+            s["dl_total"] = s["dl_done"] = 0
+            self.ui_call.emit(self._sync_files_ready)
+
+    def _sync_files_ready(self):
+        ch = False
+        for it in self.items:
+            if it.get("is_group") or is_live_item(it) or it.get("is_countdown") or str(it.get("path", "")).startswith(("http://", "https://")):
+                continue
+            miss = not os.path.exists(it.get("path") or "")
+            if it.get("missing") != miss:
+                it["missing"] = miss
+                ch = True
+        if ch:
+            self.refresh_rows()
+
+    def _sync_apply_play(self, msg):
+        s, now = self._sy(), time.time()
+        if now < s["hold_until"]:
+            return
+        for m in msg.get("outs", []):
+            lo = next((o for o in self.outs if o.num == m.get("n") and o.src is None), None)
+            if lo is None:
+                continue
+            st = lo.__dict__.setdefault("_sy", {"t": 0.0, "sk": 0.0})
+            i = m.get("i", -1)
+            cur = lo.eng.cur
+            if not isinstance(i, int) or i < 0 or i >= len(self.items):
+                if cur is not None and now - st["t"] > 1.0:
+                    st["t"] = now
+                    self.stop_output(lo)
+            else:
+                item = self.items[i]
+                if cur is not item:
+                    if now - st["t"] > 2.0 and not item.get("missing"):
+                        st["t"] = now
+                        self.play_item(item, out=lo)
+                else:
+                    if not is_live_item(item) and lo.eng.synth is None:
+                        lp = lo.eng._pos[0]
+                        target = float(m.get("pos", 0.0))
+                        if lp is not None and abs(float(lp) - target) > 0.6 and now - st["sk"] > 1.5:
+                            st["sk"] = now
+                            lo.eng.seek(target)
+                        try:
+                            if bool(lo.eng.m.pause) != bool(m.get("p")):
+                                lo.eng.m.pause = bool(m.get("p"))
+                        except Exception:
+                            pass
+            want = bool(m.get("win"))
+            if (lo.screen_win is not None) != want and now - st.get("w", 0.0) > 1.5 and (not want or lo.screen_idx is not None):
+                st["w"] = now
+                lo.on_btn.setChecked(want)
+            v = int(m.get("v", lo.vol.value()))
+            if lo.vol.value() != v:
+                lo.vol.setValue(v)
+            mu = bool(m.get("mu"))
+            if lo.mute.isChecked() != mu:
+                lo.mute.setChecked(mu)
+        g = msg.get("g") or {}
+        if self.acts["mute_all"].isChecked() != bool(g.get("mute")):
+            self.mute_all(bool(g.get("mute")))
+        if self.acts["blackout"].isChecked() != bool(g.get("black")):
+            self.blackout(bool(g.get("black")))
+        if bool(self.kb_locked) != bool(g.get("lock")):
+            self.toggle_lock()
+        if g.get("shuf") in ("off", "all", "selected", "output"):
+            want = {} if g["shuf"] == "off" else {o.num: ("selected" if g["shuf"] == "selected" else "own") for o in self.outs
+                                                  if o.src is None}
+            if want != self.shuffle_cfg:
+                self.shuffle_cfg = want
+                th = P.THEMES[self.theme]
+                self.shuffle_btn.setStyleSheet(f"background:{th['RED']}; color:white;" if want else "")
+
+    def _sync_watch(self):
+        s, c = self._sy(), self._sync_cfg()
+        cl = s["client"]
+        try:
+            if cl is not None and cl.ever and time.time() - cl.last_rx > float(c["fail"]):
+                self.sync_promote(auto=True)
+                return
+            self._sync_style()
+        except Exception as exc:
+            P.diag_log(f"qt sync watch: {exc}")
+
+    def sync_promote(self, auto=False):
+        """The Backup becomes the Main (the Main stopped answering, or the user said so). It keeps playing from where it is."""
+        s = self._sy()
+        if s["role"] != "backup":
+            return
+        P.diag_log(f"qt sync: Backup promoted to Main ({'Main stopped answering' if auto else 'by the user'})")
+        self.sync_stop(quiet=True)
+        self.sync_start("main")
+        s["promoted"] = True
+        self.status(self.T("sy_promoted"))
+        if auto:
+            QTimer.singleShot(200, lambda: QMessageBox.warning(self, self.T("sy_title"), self.T("sy_promoted_msg")))
+
+    def open_sync(self):
+        d = SyncDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = SyncDialog._inst = SyncDialog(self)
+        d.show()
+
+    def open_web_settings(self):
+        d = WebDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = WebDialog._inst = WebDialog(self)
+        d.show()
+
+
+class SyncDialog(QDialog):
+    """«Main / Backup synchronisation» (the classic window)."""
+    _inst = None
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        c, s = win._sync_cfg(), win._sy()
+        self.setWindowTitle(T("sy_title"))
+        self.setFixedWidth(560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 14, 14, 14)
+        g = QGridLayout()
+        g.addWidget(QLabel(T("sy_role")), 0, 0)
+        from PySide6.QtWidgets import QRadioButton, QButtonGroup
+        rf = QHBoxLayout()
+        self.r_main, self.r_bk = QRadioButton(T("sync_role_main")), QRadioButton(T("sync_role_backup"))
+        grp = QButtonGroup(self)
+        for r_ in (self.r_main, self.r_bk):
+            grp.addButton(r_)
+            rf.addWidget(r_)
+        rf.addStretch(1)
+        role = s["role"] if s["role"] != "off" else (c["role"] if c["role"] != "off" else "main")
+        (self.r_bk if role == "backup" else self.r_main).setChecked(True)
+        g.addLayout(rf, 0, 1)
+        self.e = {}
+        for n, (lab, key, wd) in enumerate((("sy_host", "host", 200), ("sy_port", "port", 80), ("sy_key", "key", 150),
+                                            ("sy_fail", "fail", 60)), start=1):
+            g.addWidget(QLabel(T(lab)), n, 0)
+            e = QLineEdit(str(c[key]))
+            e.setFixedWidth(wd)
+            g.addWidget(e, n, 1)
+            self.e[key] = e
+        v.addLayout(g)
+        self.st = QLabel("")
+        self.st.setWordWrap(True)
+        v.addSpacing(8)
+        v.addWidget(self.st)
+        bar = QHBoxLayout()
+        for ic, key, fn, kind in (("play_arrow", "sy_start", self.start, "accent"), ("stop", "sy_stop", self.stop, ""),
+                                  ("swap_vert", "sy_promote", self.promote, "")):
+            bar.addWidget(win.ibtn(ic, kind, fn, T(key)))
+        bar.addStretch(1)
+        v.addLayout(bar)
+        hl = QLabel(T("sy_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.refresh)
+        self.tm.start(700)
+        self.refresh()
+
+    def apply_cfg(self):
+        c = self.win._sync_cfg()
+        try:
+            c["port"] = max(1024, min(65000, int(self.e["port"].text())))
+            c["fail"] = max(2, min(60, int(self.e["fail"].text())))
+        except ValueError:
+            pass
+        c["host"], c["key"] = self.e["host"].text().strip(), self.e["key"].text().strip()
+        if not c["key"]:
+            c["key"] = os.urandom(3).hex()
+            self.e["key"].setText(c["key"])
+        self.win._sync_save(c)
+
+    def start(self):
+        self.apply_cfg()
+        self.win.sync_start("backup" if self.r_bk.isChecked() else "main")
+        self.refresh()
+
+    def stop(self):
+        self.win.sync_stop()
+        self.refresh()
+
+    def promote(self):
+        self.win.sync_promote()
+        self.refresh()
+
+    def refresh(self):
+        T, st, c = self.win.T, self.win._sy(), self.win._sync_cfg()
+        lines = []
+        if st["role"] == "main":
+            srv = st["server"]
+            lines.append(T("sy_st_main").format(n=srv.count() if srv else 0, port=c["port"]))
+            d, tt = srv.progress() if srv else (0, 0)
+            if tt:
+                lines.append(T("sy_st_bk_files").format(done=d // 1048576, total=tt // 1048576))
+            if st["rev"]:
+                lines.append(T("sy_st_sent").format(n=st["rev"], f=len(st["files"])))
+        elif st["role"] == "backup":
+            cl = st["client"]
+            if cl is not None and cl.denied:
+                lines.append(T("sy_st_denied"))
+            elif cl is not None and cl.connected:
+                lines.append(T("sy_st_conn").format(host=c["host"]))
+            else:
+                lines.append(T("sy_st_wait").format(host=c["host"], err=(cl.err if cl else "")))
+            if st["last_apply"]:
+                lines.append(T("sy_st_applied").format(t=time.strftime("%H:%M:%S", time.localtime(st["last_apply"])), n=st["applied"]))
+            if st["dl_total"]:
+                lines.append(T("sy_st_files").format(done=st["dl_done"] // 1048576, total=st["dl_total"] // 1048576, left=len(st["queue"])))
+        else:
+            lines.append(T("sy_st_off"))
+        if st["promoted"]:
+            lines.append(T("sy_st_promoted"))
+        txt = "\n".join(lines)
+        if self.st.text() != txt:
+            self.st.setText(txt)
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        SyncDialog._inst = None
+        super().closeEvent(e)
+
+
+class WebDialog(QDialog):
+    """«Web server» (the classic window): on/off, address (mDNS), key, network card, the addresses to open."""
+    _inst = None
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        c = P.web_cfg_clean(load_cfg().get("web"))
+        self.setWindowTitle(T("wsrv_title"))
+        self.setFixedWidth(540)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 14, 14, 14)
+        hl = QLabel(T("wsrv_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.on = QCheckBox(T("wsrv_enable"))
+        self.on.setChecked(c["on"])
+        v.addWidget(self.on)
+        g = QGridLayout()
+        g.addWidget(QLabel(T("wsrv_addr")), 0, 0)
+        self.addr = QLineEdit(c["addr"])
+        self.addr.setFixedWidth(240)
+        g.addWidget(self.addr, 0, 1)
+        ex = QLabel(T("wsrv_addr_ex"))
+        ex.setProperty("kind", "hint")
+        g.addWidget(ex, 1, 1)
+        g.addWidget(QLabel(T("wsrv_key")), 2, 0)
+        self.key = QLineEdit(c["key"])
+        self.key.setFixedWidth(160)
+        g.addWidget(self.key, 2, 1)
+        g.addWidget(QLabel(T("dmx_iface")), 3, 0)
+        self.ifs = [r for r in P.local_ipv4() if not r[0].startswith("169.254.")]
+        self.ifc = QComboBox()
+        self.ifc.addItems([T("dmx_if_all")] + [lab for _ip, lab, _m in self.ifs])
+        self.ifc.setCurrentIndex(next((k + 1 for k, (ip, _l, _m) in enumerate(self.ifs) if ip == c["iface"]), 0))
+        self.ifc.setMinimumWidth(280)
+        g.addWidget(self.ifc, 3, 1)
+        g.setColumnStretch(2, 1)
+        v.addLayout(g)
+        self.urls = QLabel("")
+        self.urls.setProperty("kind", "hint")
+        self.urls.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        v.addSpacing(8)
+        v.addWidget(self.urls)
+        self.msg = QLabel("")
+        self.msg.setWordWrap(True)
+        self.msg.setProperty("kind", "hint")
+        v.addWidget(self.msg)
+        row = QHBoxLayout()
+        row.addWidget(win.ibtn("check", "accent", self.apply, T("wsrv_apply")))
+        row.addWidget(win.ibtn("open_in_browser", "", self.open_browser, T("wsrv_open")))
+        row.addStretch(1)
+        row.addWidget(win.ibtn("close", "", self.close, P._ico_split(T("btn_close"))[1]))
+        v.addSpacing(8)
+        v.addLayout(row)
+        self.warn = ""
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.show_state)
+        self.tm.start(1500)
+        self.show_state()
+
+    def if_ip(self):
+        k = self.ifc.currentIndex() - 1
+        return self.ifs[k][0] if 0 <= k < len(self.ifs) else ""
+
+    def show_state(self):
+        T = self.win.T
+        host, port = P.web_parse_addr(self.addr.text())
+        ws = self.win.__dict__.get("_web")
+        k = self.key.text().strip()
+        sfx = f"/?key={k}" if k else "/"
+        lines = [f"http://{host}.local:{port}{sfx}"]
+        lines += [f"http://{ip}:{port}{sfx}" for ip, _l, _m in P.local_ipv4() if not ip.startswith(("127.", "169.254."))
+                  and (not self.if_ip() or ip == self.if_ip())]
+        st = T("wsrv_running").format(n=len(ws.clients())) if ws is not None else T("wsrv_stopped")
+        if ws is not None and ws.zc_err:
+            st += "\n" + (T("wsrv_no_mdns") if ws.zc_err == "zeroconf" else T("wsrv_mdns_err").format(err=ws.zc_err))
+        self.urls.setText(T("wsrv_urls") + "\n" + "\n".join(lines))
+        self.msg.setText(("⚠ " + self.warn + "\n" if self.warn else "") + st)
+
+    def apply(self):
+        save_cfg({"web": P.web_cfg_clean({"on": self.on.isChecked(), "addr": self.addr.text(), "key": self.key.text(),
+                                          "iface": self.if_ip()})})
+        self.warn = self.win.web_start()
+        QTimer.singleShot(600, self.show_state)
+
+    def open_browser(self):
+        import webbrowser
+        _host, port = P.web_parse_addr(self.addr.text())
+        k = self.key.text().strip()
+        ws = self.win.__dict__.get("_web")
+        ip = (ws.iface if ws is not None else "") or "127.0.0.1"
+        webbrowser.open(f"http://{ip}:{port}/" + (f"?key={k}" if k else ""))
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        WebDialog._inst = None
+        super().closeEvent(e)
+
+
+class MainWindow(QMainWindow, TriggerEngine, NetMixin):
     api_kick = Signal()
+    ui_call = Signal(object)
 
     def __init__(self, show=None):
         super().__init__()
         self._api_q = queue.Queue()
         self._api_state = {}
         self.api_kick.connect(self._api_run, Qt.QueuedConnection)
+        self.ui_call.connect(lambda fn: fn(), Qt.QueuedConnection)
         cfg = load_cfg()
         self.lang = cfg.get("lang") if cfg.get("lang") in QS else "pt"
         self.theme = cfg.get("theme") if cfg.get("theme") in P.THEMES else "dark"
@@ -8839,6 +9620,14 @@ class MainWindow(QMainWindow, TriggerEngine):
         self._trg_tm = QTimer(self)
         self._trg_tm.timeout.connect(self._trg_safe)
         self._trg_tm.start(200)
+        self._web = None
+        self._sy_tm = QTimer(self)
+        self._sy_tm.timeout.connect(self._sync_timer)
+        self._net_tm = QTimer(self)
+        self._net_tm.timeout.connect(lambda: (self._web_tick(), self._sync_prog_tick()))
+        self._net_tm.start(400)
+        QTimer.singleShot(500, self.web_start)
+        QTimer.singleShot(1500, self.sync_autostart)
         self.feeds.changed.connect(self._feed_changed)
         self.pv_item = None
         self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
@@ -8996,7 +9785,20 @@ class MainWindow(QMainWindow, TriggerEngine):
         tl = QHBoxLayout(top)
         tl.setContentsMargins(10, 6, 10, 6)
         tl.setSpacing(4)
-        tl.addWidget(self.kbtn("btn_sync", self.todo, "smalltext"))
+        sbox = QWidget()
+        sbl = QVBoxLayout(sbox)
+        sbl.setContentsMargins(0, 0, 0, 0)
+        sbl.setSpacing(2)
+        self.sync_btn = self.kbtn("btn_sync", lambda: self.open_sync(), "smalltext")
+        sbl.addWidget(self.sync_btn)
+        from PySide6.QtWidgets import QProgressBar
+        self.sync_bar = QProgressBar()
+        self.sync_bar.setRange(0, 100)
+        self.sync_bar.setTextVisible(False)
+        self.sync_bar.setFixedHeight(4)
+        self.sync_bar.hide()
+        sbl.addWidget(self.sync_bar)
+        tl.addWidget(sbox)
         tl.addWidget(self.kbtn("btn_logins", self.todo, "smalltext"))
         tl.addWidget(vsep())
         tl.addStretch(1)
@@ -9015,6 +9817,9 @@ class MainWindow(QMainWindow, TriggerEngine):
         self.lang_btn.clicked.connect(self._lang_menu)
         tl.addWidget(self.lang_btn)
         self.web_lbl = QLabel("○ Web")
+        self.web_lbl.setCursor(Qt.PointingHandCursor)
+        self.web_lbl.setToolTip(self.T("wsrv_tip"))
+        self.web_lbl.mousePressEvent = lambda _e: self.open_web_settings()
         tl.addWidget(self.web_lbl)
         tl.addWidget(vsep())
         self.api_lbl = QLabel("○ Companion")
@@ -11752,14 +12557,18 @@ class MainWindow(QMainWindow, TriggerEngine):
     def _api_cmd(self, cmd, q):
         """(HTTP thread) checks the request, runs it on the GUI thread. (ok, error)"""
         known = {"play", "next", "prev", "pause", "stop", "output", "volume", "mute", "blackout", "select", "go",
-                 "select_next", "select_prev", "seek", "loop", "countdown"}
+                 "select_next", "select_prev", "seek", "loop", "countdown", "action", "pip", "ndi", "rec", "vcam"}
         if cmd not in known:
             return False, f"unknown command (use: {', '.join(sorted(known))})"
+        if cmd == "action" and q.get("name") not in P.SC_ACTIONS:
+            return False, f"unknown action (use: {', '.join(P.SC_ACTIONS)})"
+        if cmd == "pip" and str(q.get("pip") or "") not in ("1", "2", "3", "4"):
+            return False, "pip must be 1, 2, 3 or 4"
         if cmd in ("play", "select", "countdown", "loop") and (q.get("item") not in (None, "") or q.get("name")) \
                 and self._api_item(q) is None:
             return False, "no such item (item = number in the list, name = its name or the start of it)"
         if q.get("output") not in (None, "", "0", "all") and cmd not in ("blackout", "select", "select_next", "select_prev",
-                                                                           "countdown", "go"):
+                                                                           "countdown", "go", "action"):
             try:
                 n = int(float(q.get("output")))
             except (TypeError, ValueError):
@@ -11794,6 +12603,42 @@ class MainWindow(QMainWindow, TriggerEngine):
             return (not cur) if v in ("toggle", "") else v in ("1", "on", "true", "yes")
         n = num("output")
         o = self.out_by_num(int(n)) if n else next((x for x in self.outs if x.src is None), None)
+        if cmd == "action":
+            fn = self._sc_fn(q.get("name"))
+            if fn is not None:
+                fn()
+            return
+        if cmd == "pip" and o is not None:
+            pn = int(num("pip"))
+            on = pn in o.eng.pip_items()
+            if state(on) == on:
+                return
+            if on:
+                self.pip_stop(o, pn)
+                return
+            k = self._api_item(q) if (q.get("item") not in (None, "") or q.get("name")) else self.sel
+            if k is not None and 0 <= k < len(self.items) and not self.items[k].get("is_group"):
+                self.pip_play(o, self.items[k], pn)
+            return
+        if cmd in ("ndi", "vcam", "rec") and o is not None:
+            if cmd == "ndi":
+                on = o.ndi_sender is not None
+                if state(on) != on:
+                    o.ndi_toggle(not on)
+            elif cmd == "vcam":
+                on = o.vcam is not None
+                if state(on) != on:
+                    o.vcam_toggle(not on)
+            else:
+                on = o.rec is not None
+                if state(on) != on:
+                    if on:
+                        o.rec_stop(ask=False)
+                    else:
+                        err = o.rec_start(P.rec_settings_clean(load_cfg().get("rec")))
+                        if err:
+                            P.diag_log(f"qt api: record {o.name.text()} failed ({err})")
+            return
         if cmd in ("play", "select"):
             k = self._api_item(q)
             if k is None:
@@ -11915,8 +12760,11 @@ class MainWindow(QMainWindow, TriggerEngine):
                              "item_index": next((k + 1 for k, x in enumerate(self.items) if x is it), 0) if it else 0,
                              "live": live, "pos": round(pos, 2), "dur": round(dur, 2), "rem": round(rem, 2),
                              "pos_txt": fmt_t(pos), "rem_txt": "-" + fmt_t(rem), "dur_txt": fmt_t(dur),
-                             "volume": o.vol.value(), "mute": o.mute.isChecked(), "rec": False, "rec_time": 0, "ndi": False,
-                             "engine": "dual", "pips": {}, "vu": [0.0, 0.0], "vcam": False,
+                             "volume": o.vol.value(), "mute": o.mute.isChecked(), "rec": o.rec is not None,
+                             "rec_time": int(o.rec.elapsed()) if o.rec is not None else 0, "ndi": o.ndi_sender is not None,
+                             "engine": "dual", "vu": [round(float(x), 3) for x in o.vol.lv[:2]], "vcam": o.vcam is not None,
+                             "pips": {str(k): next((j + 1 for j, x in enumerate(self.items) if x is pit), 0)
+                                      for k, pit in o.eng.pip_items().items()},
                              "pct": round(100.0 * pos / dur, 1) if dur > 0 else 0.0,
                              "repeat": bool(it.get("repeat")) if it else False, "kind": self._api_kind(it) if it else "",
                              "sigma": ""})
@@ -12131,6 +12979,12 @@ class MainWindow(QMainWindow, TriggerEngine):
         except Exception as exc:
             QMessageBox.warning(self, self.t("title"), str(exc))
             return
+        self.load_data(d, path)
+        save_cfg({"qt_last_show": path})
+        self.status(self.t("st_opened", f=os.path.basename(path)))
+
+    def load_data(self, d, path):
+        """A show (its data) into the app: outputs, items, groups, layers, presets, triggers. path None: received (sync)."""
         for o in list(self.outs):
             o.close_()
             o.setParent(None)
@@ -12169,12 +13023,12 @@ class MainWindow(QMainWindow, TriggerEngine):
         self._regroup_order()                           # (after the references by position in the file)
         self.ps_pv = {}
         self.bind_shortcuts()                         # (the shortcuts of the items / outputs of this show)
-        self.show_path, self.dirty = path, False
-        save_cfg({"qt_last_show": path})
+        if path is not None:
+            self.show_path = path
+        self.dirty = False
         self._src_n = -1
         self.refresh_rows()
         self._title()
-        self.status(self.t("st_opened", f=os.path.basename(path)))
 
     def save_show(self):
         if not self.show_path:
@@ -12278,12 +13132,14 @@ class MainWindow(QMainWindow, TriggerEngine):
         self.api_lbl.setText(("● " if on else "○ ") + "Companion")
         self.api_lbl.setStyleSheet(f"color:{'white' if on else th['MUTED']}; background:{th['GREEN'] if on else th['PANEL']};"
                                    " font-weight:bold; padding:2px 8px;")
-        self.web_lbl.setStyleSheet(f"color:{th['MUTED']}; background:{th['PANEL']}; font-weight:bold; padding:2px 8px;")
+        self._web_indicator()
 
     def closeEvent(self, e):
         if not self._ask_keep():
             e.ignore()
             return
+        self.web_stop()
+        self.sync_stop(quiet=True)
         for o in self.outs:
             o.close_()
         self.pv_eng.close()

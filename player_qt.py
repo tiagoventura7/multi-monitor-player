@@ -25,6 +25,7 @@ import io
 import socket
 import time
 import urllib.request
+import urllib.parse
 
 try:
     import numpy as np
@@ -7956,7 +7957,12 @@ class Feeds(QObject):
                 if cap is None:
                     return None
                 k = cap["kind"]
-                if k == "spotify" and ff:
+                if k == "web" and ff and str(cap.get("vc") or "").startswith("p:"):
+                    srv = self.app.vc(start=True) if self.app is not None else None
+                    if srv is None:
+                        return None
+                    listener = P.VCParticipantSource(ff, srv, cap["vc"][2:], P.free_udp_ports(P.UDP_PORTS), notify)
+                elif k == "spotify" and ff:
                     listener = P.SpotifyWebSource(ff, cap, P.free_udp_ports(P.UDP_PORTS), notify,
                                                   os.path.join(os.path.expanduser("~"), ".leitor_spotify_browser"))
                 elif k == "web" and ff and cap.get("url") and not cap.get("vc"):
@@ -8004,7 +8010,7 @@ class Feeds(QObject):
         port = ls.udp_ports[min(slot, len(ls.udp_ports) - 1)]
         url = f"udp://127.0.0.1:{port}?{P.udp_q(it)}"
         lo = []
-        if it.get("is_ndi") and it.get("ndi_lowlat"):
+        if (it.get("is_ndi") and it.get("ndi_lowlat")) or str((it.get("cap") or {}).get("vc") or "").startswith("p:"):
             lo = ["cache=no", "demuxer-readahead-secs=0", "untimed=yes", "video-latency-hacks=yes", "vd-lavc-threads=1",
                   "demuxer-lavf-probesize=32768", "demuxer-lavf-analyzeduration=0", "demuxer-lavf-o=fflags=nobuffer",
                   "audio-buffer=0.05", "framedrop=no"]
@@ -9203,6 +9209,9 @@ class SlideshowDialog(QDialog):
             lw.setSelectionMode(QAbstractItemView.ExtendedSelection)
             lw.setDragDropMode(QAbstractItemView.InternalMove)
             lw.model().rowsMoved.connect(lambda *_a, k=key: self.reordered(k))
+            if key == "media":                           # right click: the effects of the selected files (rotation, aspect, mirror, size)
+                lw.setContextMenuPolicy(Qt.CustomContextMenu)
+                lw.customContextMenuRequested.connect(lambda pos, lw=lw: self.fx_menu(lw.viewport().mapToGlobal(pos)))
             col.addWidget(lw, 1)
             self.lbs[key] = lw
             bar = QHBoxLayout()
@@ -9312,6 +9321,71 @@ class SlideshowDialog(QDialog):
         self.fill()
         self._durs_start()
 
+    def fx_set(self, paths, **kw):
+        for pth in paths:
+            cur = dict(self.fx.get(pth) or {})
+            for k, v in kw.items():
+                if v is None:
+                    cur.pop(k, None)
+                else:
+                    cur[k] = v
+            c = P.ssfx_clean(cur)
+            if c:
+                self.fx[pth] = c
+            else:
+                self.fx.pop(pth, None)
+        self.fill()
+        ss = self.it.get("ss")
+        if ss is not None and self.it in self.win.items:         # live: the outputs follow at once
+            self.it["ss"] = dict(ss, fx={k: v for k, v in self.fx.items() if k in ss.get("media", [])})
+            for eng, x in self.win._ss_pairs():
+                if x is self.it:
+                    eng._ss_shown, eng._ss_fx = None, None
+
+    def fx_menu(self, gpos):
+        T = self.win.T
+        lw = self.lbs["media"]
+        idx = sorted({i.row() for i in lw.selectedIndexes()})
+        if not idx:
+            return
+        paths = [self.media[k] for k in idx if k < len(self.media)]
+        fxs = [self.fx.get(pth) or {} for pth in paths]
+        first = fxs[0]
+        m = QMenu(self)
+
+        def ask(title, cur):
+            v, ok = QInputDialog.getDouble(self, title, T("ssfx_ask"), cur, -400, 400, 1)
+            return v if ok else None
+
+        def chk(menu, text, on, fn):
+            a = menu.addAction(text, fn)
+            a.setCheckable(True)
+            a.setChecked(on)
+        sr = m.addMenu(T("ssfx_rot") + (f"  ({first['rot']:g} %)" if first.get("rot") else ""))
+        for pct in (0, 12.5, 25, 50, 75, -25):
+            chk(sr, f"{pct:g} %  ({pct * 3.6:g}°)", all(abs(f.get("rot", 0) - pct) < 1e-6 for f in fxs), lambda v=pct: self.fx_set(paths, rot=v))
+        sr.addSeparator()
+        sr.addAction(T("ssfx_rot_custom"), lambda: (lambda v: v is not None and self.fx_set(paths, rot=v))(ask(T("ssfx_rot"), first.get("rot", 0.0))))
+        sa = m.addMenu(T("ctx_aspect"))
+        for a in P.SSFX_ASPECTS:
+            chk(sa, T("ssfx_asp_center" if a == "center" else "asp_" + a), all(f.get("asp", "fit") == a for f in fxs),
+                lambda v=a: self.fx_set(paths, asp=v))
+        for key, lab in (("fh", "co_flip_h"), ("fv", "co_flip_v")):
+            on = all(f.get(key) for f in fxs)
+            chk(m, T(lab), on, lambda k=key, v=not on: self.fx_set(paths, **{k: (True if v else None)}))
+        ss_ = m.addMenu(T("ssfx_size") + (f"  ({first['size']:g} %)" if "size" in first else ""))
+        for pct in (25, 50, 75, 100, 125, 150, 200):
+            chk(ss_, f"{pct} %", all(abs(f.get("size", 100) - pct) < 1e-6 for f in fxs), lambda v=pct: self.fx_set(paths, size=v))
+        ss_.addSeparator()
+        ss_.addAction(T("ssfx_size_custom"), lambda: (lambda v: v is not None and self.fx_set(paths, size=v))(ask(T("ssfx_size"), first.get("size", 100.0))))
+        m.addSeparator()
+        a = m.addAction(T("ssfx_reset"), lambda: self.fx_set(paths, rot=None, asp=None, fh=None, fv=None, size=None))
+        a.setEnabled(any(fxs))
+        m.addSeparator()
+        m.addAction(T("ss_sel_all"), lw.selectAll)
+        m.addAction(T("ss_remove_sel").format(n=len(idx)), lambda: self.remove("media"))
+        m.exec(gpos)
+
     def _out_res(self):
         o = self.win.out_by_num(self.it.get("output"))
         if o is not None:
@@ -9344,7 +9418,8 @@ class SlideshowDialog(QDialog):
             for p in lst:
                 d = self.durs.get(p)
                 kind = "🖼" if P.is_image(p) else ("🎵" if key == "audio" else "🎬")
-                lw.addItem(f"{kind}  {os.path.basename(p)}" + (f"   ({P.fmt_duration(d)})" if d else ""))
+                fxm = "   ✦" if key == "media" and self.fx.get(p) else ""
+                lw.addItem(f"{kind}  {os.path.basename(p)}" + (f"   ({P.fmt_duration(d)})" if d else "") + fxm)
             for r_ in rows:
                 if r_ < lw.count():
                     lw.item(r_).setSelected(True)
@@ -10470,28 +10545,24 @@ class CoScreen(QOpenGLWidget):
                 continue
             Hm = Hn @ Hp if Hp is not None else Hn
             corners = [(u0, v0), (u1, v0), (u0, v1), (u1, v1)]
-            verts = []
-            for (u, v), (ts, tt) in zip(corners, src):
-                X, Y, Wc = Hm @ np.array([u, v, 1.0])
-                verts.append((X, Y, 0.0, Wc, ts, tt, u, v))
-            order = [0, 1, 2, 3]
-            data = np.array([verts[k] for k in order], dtype=np.float32)
             bl = [min(0.5, max(0.0, float(x_))) for x_ in t["blend"]]
-            self.prog.setUniformValue("blend", QVector4D(bl[0], bl[1], bl[2], bl[3]))
-            self.prog.setUniformValue1f("alpha", float(max(0.0, min(1.0, eng.opacity * eng.item_alpha))))
-            f.glActiveTexture(0x84C0)
-            f.glBindTexture(0x0DE1, tid)
-            gl = self._gl()
-            if gl is None:
+            if not self._quad(f, Hm, tid, corners, src, bl, eng.opacity * eng.item_alpha):
                 break
-            stride = 8 * 4
-            buf = data.tobytes()
-            for loc, n_, off in ((0, 4, 0), (1, 2, 16), (2, 2, 24)):
-                gl.glEnableVertexAttribArray(loc)
-                gl.glVertexAttribPointer(loc, n_, gl.GL_FLOAT, gl.GL_FALSE, stride, ctypes_ptr(buf, off))
-            gl.glDrawArrays(gl.GL_TRIANGLE_STRIP, 0, 4)
-            for loc in (0, 1, 2):
-                gl.glDisableVertexAttribArray(loc)
+            if t["kind"] == "out" and t["rot"] == 0 and not t["fx"] and not t["fy"]:
+                # the output's PiP layers, in their places on its picture (cut / fitted / pinned with it)
+                for n in sorted(eng.pips):
+                    pp = eng.pips[n]
+                    pt = pp["eng"].texture() if pp["item"] is not None else None
+                    if pt is None or pp["eng"].opacity <= 0.001:
+                        continue
+                    x, y, rw, rh = pp["rect"]
+                    k = min(rw * sw / pt[1], rh * sh / pt[2])
+                    fw, fh = pt[1] * k / sw, pt[2] * k / sh
+                    fx0, fy0 = x + (rw - fw) / 2, y + (rh - fh) / 2
+                    U = lambda fxv: u0 + (fxv - s0) / max(1e-6, s1 - s0) * (u1 - u0)
+                    V = lambda fyv: v0 + (fyv - t0) / max(1e-6, t1 - t0) * (v1 - v0)
+                    pc = [(U(fx0), V(fy0)), (U(fx0 + fw), V(fy0)), (U(fx0), V(fy0 + fh)), (U(fx0 + fw), V(fy0 + fh))]
+                    self._quad(f, Hm, pt[0], pc, [(0, 0), (1, 0), (0, 1), (1, 1)], bl, pp["eng"].opacity * pp["eng"].item_alpha)
         self.prog.release()
         f.glDisable(0x0BE2)
 
@@ -10501,6 +10572,28 @@ class CoScreen(QOpenGLWidget):
             return GL
         except Exception:
             return None
+
+    def _quad(self, f, Hm, tid, corners, src, bl, alpha):
+        """One textured quad: corners in the slice's own space (0..1, mapped by Hm, perspective-correct), with the edge blend."""
+        gl = self._gl()
+        if gl is None:
+            return False
+        verts = []
+        for (u, v), (ts, tt) in zip(corners, src):
+            X, Y, Wc = Hm @ np.array([u, v, 1.0])
+            verts.append((X, Y, 0.0, Wc, ts, tt, u, v))
+        buf = np.array(verts, dtype=np.float32).tobytes()
+        self.prog.setUniformValue("blend", QVector4D(bl[0], bl[1], bl[2], bl[3]))
+        self.prog.setUniformValue1f("alpha", float(max(0.0, min(1.0, alpha))))
+        f.glActiveTexture(0x84C0)
+        f.glBindTexture(0x0DE1, tid)
+        for loc, n_, off in ((0, 4, 0), (1, 2, 16), (2, 2, 24)):
+            gl.glEnableVertexAttribArray(loc)
+            gl.glVertexAttribPointer(loc, n_, gl.GL_FLOAT, gl.GL_FALSE, 32, ctypes_ptr(buf, off))
+        gl.glDrawArrays(gl.GL_TRIANGLE_STRIP, 0, 4)
+        for loc in (0, 1, 2):
+            gl.glDisableVertexAttribArray(loc)
+        return True
 
 
 def ctypes_ptr(buf, off):
@@ -11202,7 +11295,12 @@ class Composite:
                 self._live_on(e, it, 1)
             else:
                 self.load_media(e, it, "pv", loop=True)
+            self.apply_item_xf(e, None if it.get("is_countdown") else it)
         engs = [self.co_engine(t) for t in self.co.tiles]
+        for t in self.co.tiles:
+            e_ = self.co_engine(t)
+            if t["kind"] == "out" and e_ is not None:
+                engs += [pp["eng"] for pp in e_.pips.values()]
         for w in self.co_wins.values():
             self._co_detach(w)
             for e in engs:
@@ -12376,6 +12474,1714 @@ class MoreImports:
         threading.Thread(target=probe, daemon=True).start()
 
 
+class TapComp:
+    """What the classic VCProducer reads from an output (its 2-deck compositor's read-back): here the Qt Output Tap, as RGB rows
+    from the bottom up at the participants' size."""
+
+    def __init__(self, win, card):
+        self.win, self.card, self.keys = win, card, set()
+        self.tap_frames = self
+
+    def tap(self, w=None, h=None, fps=None, fmt=None, key=None):
+        on = w is not None
+        if on:
+            self.keys.add(key)
+        else:
+            self.keys.discard(key)
+        self.win.ui_call.emit(lambda: self.card.tap.use("vcall", bool(self.keys)))
+
+    def get(self, key, default=None):
+        s = self.card.tap._slot
+        if s is None or key not in self.keys:
+            return default
+        cache = getattr(self, "_c", None)
+        if cache is not None and cache[0] is s:
+            return cache[1]
+        from PIL import Image
+        fr = s[0]
+        im = Image.fromarray(np.ascontiguousarray(fr[:, :, 2::-1]))
+        if im.size != (P.VC_FEED_W, P.VC_FEED_H):
+            im = im.resize((P.VC_FEED_W, P.VC_FEED_H), Image.BILINEAR)
+        im = im.transpose(Image.FLIP_TOP_BOTTOM)
+        res = (P.VC_FEED_W, P.VC_FEED_H, im.tobytes(), id(s))
+        self._c = (s, res)
+        return res
+
+
+def jpeg_pixmap(data, w, h, fill=False):
+    """A JPEG (bytes) as a QPixmap of w x h: fitted with black bars, or filling it (cut)."""
+    img = QImage.fromData(data, "JPEG")
+    if img.isNull():
+        return None
+    mode = Qt.KeepAspectRatioByExpanding if fill else Qt.KeepAspectRatio
+    sc = img.scaled(w, h, mode, Qt.SmoothTransformation)
+    out = QPixmap(w, h)
+    out.fill(QColor("black"))
+    p = QPainter(out)
+    p.drawImage(int((w - sc.width()) / 2), int((h - sc.height()) / 2), sc)
+    p.end()
+    return out
+
+
+def qr_pixmap(text, px):
+    pm = QPixmap(px, px)
+    pm.fill(QColor("white"))
+    if not text:
+        return pm
+    try:
+        m = P.qr_matrix(text)
+    except ValueError:
+        return pm
+    n = len(m) + 8
+    sc = px / n
+    p = QPainter(pm)
+    for y, row in enumerate(m):
+        for x, on in enumerate(row):
+            if on:
+                p.fillRect(QRectF((x + 4) * sc, (y + 4) * sc, sc + 0.6, sc + 0.6), QColor("black"))
+    p.end()
+    return pm
+
+
+class Pill(QLabel):
+    """The video-call window's small round buttons (the classic «pills»: normal / accent / green / red / warn)."""
+    COLS = {"norm": ("#3b4250", "#4a5262"), "accent": ("#3d8bfd", "#6aa2ff"), "green": ("#2e7d32", "#3c9a41"),
+            "red": ("#c62828", "#dc3b3b"), "warn": ("#b26a00", "#c98110")}
+
+    def __init__(self, text, fn, kind="norm", small=False):
+        super().__init__(text)
+        self.fn, self.kind, self.small = fn, kind, small
+        self.setCursor(Qt.PointingHandCursor)
+        self._style(False)
+
+    def _style(self, hot):
+        c = self.COLS[self.kind][1 if hot else 0]
+        self.setStyleSheet(f"background:{c}; color:white; font-weight:bold; border-radius:4px; "
+                           f"padding:{'3px 7px' if self.small else '5px 11px'}; font-size:{'8' if self.small else '10'}pt;")
+
+    def set(self, text=None, kind=None):
+        if kind is not None and kind != self.kind:
+            self.kind = kind
+            self._style(False)
+        if text is not None and self.text() != text:
+            self.setText(text)
+
+    def enterEvent(self, e):
+        self._style(True)
+
+    def leaveEvent(self, e):
+        self._style(False)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.fn()
+
+
+class VcLevel(QWidget):
+    def __init__(self, h=6):
+        super().__init__()
+        self.setFixedHeight(h)
+        self.v = 0.0
+
+    def set(self, v):
+        v = v if v > self.v else self.v * 0.85
+        if abs(v - self.v) > 0.004:
+            self.v = v
+            self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#15171c"))
+        col = "#e5534b" if self.v > 0.9 else ("#e3b341" if self.v > 0.7 else "#3ecf6e")
+        p.fillRect(QRectF(0, 0, self.width() * self.v, self.height()), QColor(col))
+        p.end()
+
+
+class VcCard(QFrame):
+    """One participant's small window (the classic card): picture, sound level, name (click: rename), state and its buttons."""
+
+    def __init__(self, dlg, pid, big=False):
+        super().__init__()
+        self.dlg, self.pid, self.big = dlg, pid, big
+        T = dlg.win.T
+        th = P.THEMES[dlg.win.theme]
+        self.th = th
+        self.setStyleSheet(f"VcCard{{background:{th['PANEL']}; border:2px solid {th['PANEL']};}}")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(6, 6, 6, 6)
+        v.setSpacing(3)
+        self.W, self.H = (dlg.big_w, dlg.big_h) if big else (320, 180)
+        self.pic = QLabel(T("vc_no_video"))
+        self.pic.setAlignment(Qt.AlignCenter)
+        self.pic.setFixedSize(self.W, self.H)
+        self.pic.setStyleSheet("background:black; color:#8a8f99;")
+        self.pic.setCursor(Qt.PointingHandCursor)
+        self.pic.mousePressEvent = lambda e: self.dlg.set_focus(pid) if e.button() == Qt.LeftButton else None
+        self.pic.mouseDoubleClickEvent = lambda _e: (not dlg.win.vc_items_of(pid)) and dlg.win.vc_add(pid)
+        v.addWidget(self.pic)
+        self.lv = VcLevel()
+        v.addWidget(self.lv)
+        info = QHBoxLayout()
+        self.name = QLabel("")
+        self.name.setStyleSheet(f"font-weight:bold; font-size:{'12' if big else '11'}pt;")
+        self.name.setCursor(Qt.PointingHandCursor)
+        self.name.mousePressEvent = lambda _e: self.dlg.p_rename(pid)
+        info.addWidget(self.name)
+        info.addStretch(1)
+        self.st = QLabel("")
+        self.st.setProperty("kind", "hint")
+        self.st.setWordWrap(True)
+        self.st.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.st.setMaximumWidth(self.W - 120)
+        info.addWidget(self.st)
+        v.addLayout(info)
+        srv, win = dlg.srv, dlg.win
+        self.row = QWidget()
+        r = QHBoxLayout(self.row)
+        r.setContentsMargins(0, 0, 0, 0)
+        small = not big
+        self.b_talk = Pill(T("vc_t_talk"), lambda: (win.vc_talk(pid), dlg.refresh()), small=small)
+        self.b_mic = Pill(T("vc_t_mute"), lambda: win.vc_mute(pid, not (srv.snapshot()[0].get(pid) or {}).get("opmute")), small=small)
+        self.b_vid = Pill(T("vc_t_vid_off"), lambda: (srv.set_opvideo(pid, not (srv.snapshot()[0].get(pid) or {}).get("opvideo")),
+                                                    dlg.refresh()), small=small)
+        self.b_list = Pill(T("vc_t_add"), lambda: (win.vc_remove(pid) if win.vc_items_of(pid) else win.vc_add(pid), dlg.refresh()),
+                           "green", small=small)
+        for b in (self.b_talk, self.b_vid, self.b_mic):
+            r.addWidget(b)
+        r.addStretch(1)
+        r.addWidget(self.b_list)
+        v.addWidget(self.row)
+        self.row2 = QWidget()
+        r2 = QHBoxLayout(self.row2)
+        r2.setContentsMargins(0, 0, 0, 0)
+        self.b_back = Pill(T("vc_back_room"), lambda: win.vc_backroom(pid), "warn", small=small)
+        self.b_end = Pill(T("vc_end_call"), lambda: win.vc_end_call(pid), "red", small=small)
+        r2.addWidget(self.b_back)
+        r2.addStretch(1)
+        r2.addWidget(self.b_end)
+        v.addWidget(self.row2)
+        self.seq, self.mode, self.lvv = -1, None, 0.0
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(lambda pos: dlg.menu_for(pid, self.mapToGlobal(pos)))
+
+    def style(self, p, talk, op):
+        T, th, srv = self.dlg.win.T, self.th, self.dlg.srv
+        if op:                                          # the clicked participant's card shows the operator instead
+            self.name.setText(srv.op_name or T("vc_operator"))
+            self.st.setText("")
+            self.row.hide()
+            self.row2.hide()
+            self.setStyleSheet(f"VcCard{{background:{th['PANEL']}; border:2px solid {th['PANEL']};}}")
+            return
+        self.row.show()
+        self.row2.show()
+        self.name.setText(p["name"] + "  ✎")
+        conn = {"connected": T("vc_c_ok")}.get(p.get("conn"), T("vc_c_wait"))
+        if p.get("conn") == "connected":
+            conn += " (WebRTC)" if p.get("via") == "rtc" else " (relay)"
+        mic = T("vc_m_op") if p["opmute"] else (T("vc_m_self") if p["selfmute"] else "")
+        vid_off = T("vc_v_self") if p.get("selfvideo") else ""
+        self.st.setText("  •  ".join(x for x in (conn, mic, vid_off, T("vc_t_listed") if p["listed"] else "") if x))
+        on_talk = talk in ("all", self.pid)
+        self.b_talk.set(("● " if on_talk else "") + T("vc_t_talk"), "accent" if on_talk else "norm")
+        self.b_mic.set(T("vc_t_unmute") if p["opmute"] else T("vc_t_mute"), "red" if p["opmute"] else "norm")
+        self.b_list.set(T("vc_t_remove") if p["listed"] else T("vc_t_add"), "norm" if p["listed"] else "green")
+        grp = bool(srv.group)
+        self.b_talk.setVisible(not grp)
+        self.b_vid.setVisible(grp)
+        if grp:
+            self.b_vid.set(T("vc_t_vid_on" if p.get("opvideo") else "vc_t_vid_off"), "red" if p.get("opvideo") else "norm")
+        self.b_back.setVisible(bool(p["listed"]))
+        if p["listed"]:
+            self.b_back.set(T("vc_back_list" if p.get("backroom") else "vc_back_room"))
+        col = th["ACCENT"] if on_talk else (th["GREEN"] if p["listed"] else th["PANEL"])
+        self.setStyleSheet(f"VcCard{{background:{th['PANEL']}; border:2px solid {col};}}")
+
+
+class VCallDialog(QDialog):
+    """«Video-Call» (the classic window): the room's title, password, simple / group call, the public link and its QR code, what the
+    participants receive (camera / microphone / an output / an item), the operator's picture and buttons, one card per participant,
+    and the buttons for everyone."""
+    _inst = None
+
+    def __init__(self, win, srv):
+        super().__init__(win, Qt.Window)
+        self.win, self.srv = win, srv
+        T = win.T
+        self.setWindowTitle(T("vc_title"))
+        self.resize(1180, 800)
+        self.setMinimumSize(900, 560)
+        self.big_w, self.big_h = 640, 360
+        v = QVBoxLayout(self)
+        v.setContentsMargins(12, 12, 12, 12)
+        head = QHBoxLayout()
+        hl = QVBoxLayout()
+        trow = QHBoxLayout()
+        trow.addWidget(QLabel(T("vc_room_title")))
+        self.title_e = QLineEdit(srv.title)
+        self.title_e.setFixedWidth(330)
+        self.title_e.editingFinished.connect(self.title_set)
+        trow.addWidget(self.title_e)
+        th_ = QLabel(T("vc_room_title_hint"))
+        th_.setProperty("kind", "hint")
+        trow.addWidget(th_)
+        self.pw_on = QCheckBox(T("vc_pw"))
+        self.pw_on.setChecked(srv.pw_on)
+        self.pw_on.toggled.connect(lambda _x: self.pw_apply())
+        trow.addSpacing(12)
+        trow.addWidget(self.pw_on)
+        self.pw_e = QLineEdit(srv.pw)
+        self.pw_e.setFixedWidth(100)
+        self.pw_e.setEnabled(srv.pw_on)
+        self.pw_e.editingFinished.connect(lambda: self.pw_on.isChecked() and self.pw_apply())
+        trow.addWidget(self.pw_e)
+        if getattr(getattr(win, "_vc_engine", None), "rtc", None) is None:
+            rl = QLabel(T("vc_rtc_off"))
+            rl.setProperty("kind", "hint")
+            trow.addWidget(rl)
+        trow.addStretch(1)
+        hl.addLayout(trow)
+        from PySide6.QtWidgets import QRadioButton, QButtonGroup
+        mrow = QHBoxLayout()
+        self.rb_simple, self.rb_group = QRadioButton(T("vc_mode_simple_l")), QRadioButton(T("vc_mode_group_l"))
+        grp = QButtonGroup(self)
+        for r_ in (self.rb_simple, self.rb_group):
+            grp.addButton(r_)
+            mrow.addWidget(r_)
+        (self.rb_group if srv.group else self.rb_simple).setChecked(True)
+        self.rb_group.toggled.connect(lambda on: win.vc_set_group(on) if on != bool(srv.group) else None)
+        mrow.addStretch(1)
+        hl.addLayout(mrow)
+        lrow = QHBoxLayout()
+        lrow.addWidget(QLabel(T("vc_link")))
+        self.link_e = QLineEdit()
+        self.link_e.setReadOnly(True)
+        self.link_e.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.link_e.customContextMenuRequested.connect(lambda pos: self.link_menu(self.link_e.mapToGlobal(pos)))
+        lrow.addWidget(self.link_e, 1)
+        lrow.addWidget(win.ibtn("send", "accent", win.vc_send_link, T("vc_send_link")))
+        hl.addLayout(lrow)
+        self.st_lbl = QLabel("")
+        self.st_lbl.setWordWrap(True)
+        self.st_lbl.setProperty("kind", "hint")
+        hl.addWidget(self.st_lbl)
+        srow = QHBoxLayout()
+        srow.addWidget(QLabel(T("vc_src_to")))
+        self.src_cb, self.src_map = {}, {}
+        for kind in ("video", "audio"):
+            srow.addSpacing(10)
+            srow.addWidget(QLabel(T("vc_src_" + kind)))
+            cb = QComboBox()
+            cb.setMinimumWidth(260)
+            cb.activated.connect(lambda _i, k=kind, c=cb: self.src_chosen(k, c))
+            srow.addWidget(cb)
+            self.src_cb[kind] = cb
+        srow.addStretch(1)
+        hl.addLayout(srow)
+        head.addLayout(hl, 1)
+        self.qr = QLabel()
+        self.qr.setFixedSize(128, 128)
+        self.qr.setCursor(Qt.PointingHandCursor)
+        self.qr.mousePressEvent = lambda e: win.vc_send_link() if e.button() == Qt.LeftButton else self.link_menu(e.globalPosition().toPoint())
+        self.qr_text = None
+        head.addWidget(self.qr, 0, Qt.AlignTop)
+        v.addLayout(head)
+        mainf = QHBoxLayout()
+        v.addLayout(mainf, 1)
+        self.left = QVBoxLayout()
+        self.pv_title = QLabel(T("vc_prev_title"))
+        self.pv_title.setStyleSheet("font-weight:bold;")
+        self.left.addWidget(self.pv_title)
+        th = P.THEMES[win.theme]
+        self.opf = QFrame()
+        self.opf.setObjectName("opf")
+        self.opf.setStyleSheet(f"#opf{{background:{th['PANEL']}; border:2px solid {th['PANEL']};}}")
+        ov = QVBoxLayout(self.opf)
+        ov.setContentsMargins(6, 6, 6, 6)
+        self.pv = QLabel(T("vc_prev_none"))
+        self.pv.setAlignment(Qt.AlignCenter)
+        self.pv.setFixedSize(self.big_w, self.big_h)
+        self.pv.setStyleSheet("background:black; color:#8a8f99;")
+        ov.addWidget(self.pv)
+        self.op_lv = VcLevel(8)
+        ov.addWidget(self.op_lv)
+        oi = QHBoxLayout()
+        if not srv.op_name and load_cfg().get("vc_op_name"):
+            srv.set_op_name(load_cfg().get("vc_op_name"))
+        self.op_name = QLabel("")
+        self.op_name.setStyleSheet("font-weight:bold; font-size:13pt;")
+        self.op_name.setCursor(Qt.PointingHandCursor)
+        self.op_name.mousePressEvent = lambda _e: self.op_rename()
+        oi.addWidget(self.op_name)
+        oi.addStretch(1)
+        self.op_st = QLabel("")
+        self.op_st.setProperty("kind", "hint")
+        oi.addWidget(self.op_st)
+        ov.addLayout(oi)
+        orow = QHBoxLayout()
+        self.op_talk = Pill(T("vc_talk_all"), lambda: (win.vc_talk_off() if srv.snapshot()[1] == "all" else win.vc_talk("all"),
+                                                      self.refresh()))
+        self.op_mic = Pill(T("vc_op_mic_off"), lambda: (win.vc_op_toggle("audio"), self.refresh()))
+        self.op_cam = Pill(T("vc_op_cam_off"), lambda: (win.vc_op_toggle("video"), self.refresh()))
+        for b in (self.op_talk, self.op_mic, self.op_cam):
+            orow.addWidget(b)
+        orow.addStretch(1)
+        ov.addLayout(orow)
+        self.left.addWidget(self.opf, 0, Qt.AlignLeft | Qt.AlignTop)
+        self.left.addStretch(1)
+        lw = QWidget()
+        lw.setLayout(self.left)
+        mainf.addWidget(lw, 1)
+        self.sc = QScrollArea()
+        self.sc.setWidgetResizable(True)
+        self.sc.setFixedWidth(360)
+        self.grid_w = QWidget()
+        self.grid = QVBoxLayout(self.grid_w)
+        self.grid.setContentsMargins(4, 4, 4, 4)
+        self.empty = QLabel(T("vc_empty"))
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.empty.setProperty("kind", "hint")
+        self.grid.addWidget(self.empty)
+        self.grid.addStretch(1)
+        self.sc.setWidget(self.grid_w)
+        mainf.addWidget(self.sc)
+        r1 = FlowLayout(None, 6, 4)
+        bw = QWidget()
+        bw.setLayout(r1)
+        self.talk_all = win.ibtn("record_voice_over", "", lambda: (win.vc_talk("all"), self.refresh()), T("vc_talk_all"))
+        r1.addWidget(self.talk_all)
+        for ic, key, fn in (("mic_off", "vc_mic_off", win.vc_talk_off), ("volume_off", "vc_mute_all", lambda: win.vc_mute(None, True)),
+                            ("volume_up", "vc_unmute_all", lambda: win.vc_mute(None, False)), ("playlist_add", "vc_add_all", win.vc_add_all)):
+            r1.addWidget(win.ibtn(ic, "", fn, T(key)))
+        self.b_gadd = win.ibtn("grid_view", "", lambda: (win.vc_remove_group() if win.vc_items_of("pgroup") else win.vc_add_group(),
+                                                           self.refresh()), T("vc_group_add"))
+        r1.addWidget(self.b_gadd)
+        self.listen = QCheckBox(T("vc_listen"))
+        self.listen.setChecked(getattr(getattr(win, "_vc_engine", None), "listen", True))
+        self.listen.toggled.connect(lambda on: setattr(win._vc_engine, "listen", bool(on)) if getattr(win, "_vc_engine", None) else None)
+        r1.addWidget(self.listen)
+        self.names = QCheckBox(T("vc_names_air"))
+        self.names.setChecked(bool(load_cfg().get("vc_names_on_air", False)))
+        srv.names_on_air = self.names.isChecked()
+        self.names.toggled.connect(self.names_set)
+        r1.addWidget(self.names)
+        r1.addWidget(win.ibtn("dashboard", "", win.vc_layout_editor, T("vc_layout_btn")))
+        v.addWidget(bw)
+        self.cards, self.focus, self.bigc = {}, None, None
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.loop)
+        self.tm.start(700)
+        self.ptm = QTimer(self)
+        self.ptm.timeout.connect(self.pictures)
+        self.ptm.start(40)
+        self.pv_seq = -1
+        self.refresh()
+
+    # ---- header
+    def title_set(self):
+        if self.title_e.text().strip() != self.srv.title:
+            self.srv.set_title(self.title_e.text())
+            self.win.status(self.win.T("vc_title_set").format(t=self.srv.title or "—"))
+
+    def pw_apply(self):
+        import random
+        on = self.pw_on.isChecked()
+        if on and not self.pw_e.text().strip():
+            self.pw_e.setText("".join(random.choice("23456789abcdefghjkmnpqrstuvwxyz") for _ in range(6)))
+        self.srv.set_password(on, self.pw_e.text())
+        self.pw_e.setEnabled(on)
+        self.win.status(self.win.T("vc_pw_set").format(p=self.srv.pw) if on else self.win.T("vc_pw_off"))
+
+    def link_menu(self, gpos):
+        m = QMenu(self)
+        m.addAction(self.win.T("vc_copy"), self.win.vc_copy_link)
+        m.addAction(self.win.T("vc_send_link"), self.win.vc_send_link)
+        m.exec(gpos)
+
+    def src_chosen(self, kind, cb):
+        key = self.src_map.get(kind, {}).get(cb.currentText())
+        if key is not None and key != self.srv.choice.get(kind):
+            self.win.vc_set_src(kind, key)
+
+    def names_set(self, on):
+        save_cfg({"vc_names_on_air": bool(on)})
+        self.srv.names_on_air = bool(on)
+        self.win.vc_names_tick()
+
+    def op_rename(self):
+        T = self.win.T
+        nm, ok = QInputDialog.getText(self, T("vc_rename_t"), T("vc_rename_op"), text=self.srv.op_name or T("vc_operator"))
+        if ok:
+            nm = nm.strip()[:40]
+            save_cfg({"vc_op_name": nm})
+            self.srv.set_op_name(nm)
+            self.refresh()
+
+    def p_rename(self, pid):
+        T = self.win.T
+        p = self.srv.snapshot()[0].get(pid)
+        if p is None:
+            return
+        nm, ok = QInputDialog.getText(self, T("vc_rename_t"), T("vc_rename_p"), text=p.get("name", ""))
+        if ok and nm.strip():
+            self.srv.rename(pid, nm)
+            self.refresh()
+
+    def menu_for(self, pid, gpos):
+        T, win, srv = self.win.T, self.win, self.srv
+        parts, talk = srv.snapshot()
+        p = parts.get(pid)
+        if p is None:
+            return
+        m = QMenu(self)
+        m.addAction(("✓  " if talk == pid else "") + T("vc_talk_one"), lambda: win.vc_talk(pid))
+        m.addAction(T("vc_unmute_one") if p["opmute"] else T("vc_mute_one"), lambda: win.vc_mute(pid, not p["opmute"]))
+        m.addSeparator()
+        if win.vc_items_of(pid):
+            m.addAction(T("vc_remove_one"), lambda: win.vc_remove(pid))
+        else:
+            m.addAction(T("vc_add_one"), lambda: win.vc_add(pid))
+        its = win.vc_items_of(pid)
+        m.addSeparator()
+        for key, lab in (("fh", "co_flip_h"), ("fv", "co_flip_v")):
+            on = bool(its) and all((it.get("xf") or {}).get(key) for it in its)
+            a = m.addAction(T(lab), lambda k=key, v_=not on, its=its: win.items_flip(its, k, v_))
+            a.setCheckable(True)
+            a.setChecked(on)
+            a.setEnabled(bool(its))
+        m.addSeparator()
+        m.addAction(T("vc_rename_m"), lambda: self.p_rename(pid))
+        m.addSeparator()
+        m.addAction(T("vc_kick"), lambda: win.vc_kick(pid))
+        m.exec(gpos)
+
+    def set_focus(self, pid):
+        self.focus = None if self.focus == pid else pid
+        if self.bigc is not None:
+            self.bigc.setParent(None)
+            self.bigc.deleteLater()
+            self.bigc = None
+        self.pv_seq = -1
+        if self.focus:
+            self.opf.hide()
+            self.pv_title.hide()
+            self.bigc = VcCard(self, self.focus, True)
+            self.left.insertWidget(0, self.bigc, 0, Qt.AlignLeft | Qt.AlignTop)
+        else:
+            self.pv_title.show()
+            self.opf.show()
+        for c in self.cards.values():
+            c.seq, c.mode = -1, None
+        self.refresh()
+
+    # ---- state
+    def loop(self):
+        self.win.vc_ensure_hub()
+        self.refresh()
+
+    def refresh(self):
+        win, srv, T = self.win, self.srv, self.win.T
+        th = P.THEMES[win.theme]
+        link = srv.link()
+        self.link_e.setText(link or T("vc_link_wait"))
+        if self.qr_text != link:
+            self.qr_text = link
+            self.qr.setPixmap(qr_pixmap(link, 128))
+        eng = getattr(win, "_vc_engine", None)
+        parts, talk = srv.snapshot()
+        prods = win.__dict__.get("_vc_prod", {})
+
+        def fmt(kind, last):
+            pr = prods.get(kind)
+            if srv.choice.get(kind) == "none" or pr is None:
+                return T("vc_send_none")
+            if pr.error:
+                return T("vc_send_err").format(err=pr.error[:70])
+            if not parts:
+                return T("vc_send_ready")
+            return T("vc_send_ok") if time.time() - last < 3 else T("vc_send_wait")
+        send_txt = ("   •   " + T("vc_sending").format(v=fmt("video", eng.v_last if eng else 0), a=fmt("audio", eng.a_last if eng else 0))
+                    + ("" if talk != "off" else "  " + T("vc_audio_gated")))
+        base = {"ok": T("vc_st_ok"), "download": T("vc_st_dl"),
+                "error": T("vc_st_err").format(err=srv.tunnel_err or "?")}.get(srv.tunnel_state, T("vc_st_wait"))
+        self.st_lbl.setText(base + send_txt)
+        win.vc_sync_listed()
+        for pid in list(self.cards):
+            if pid not in parts:
+                c = self.cards.pop(pid)
+                c.setParent(None)
+                c.deleteLater()
+        for pid, p in sorted(parts.items(), key=lambda kv: kv[1].get("t0", 0)):
+            c = self.cards.get(pid)
+            if c is None:
+                c = self.cards[pid] = VcCard(self, pid)
+                self.grid.insertWidget(self.grid.count() - 1, c)
+            c.style(p, talk, pid == self.focus)
+            if self.bigc is not None and pid == self.focus:
+                self.bigc.style(p, talk, False)
+        self.empty.setVisible(not parts)
+        for kind, cb in self.src_cb.items():
+            opts = win.vc_src_options(kind)
+            self.src_map[kind] = {lab: key for key, lab in opts}
+            labels = [lab for _k, lab in opts]
+            if [cb.itemText(i) for i in range(cb.count())] != labels:
+                cb.blockSignals(True)
+                cb.clear()
+                cb.addItems(labels)
+                cb.blockSignals(False)
+            cur = next((lab for key, lab in opts if key == srv.choice.get(kind)), T("vc_src_none"))
+            if cb.currentText() != cur and cur in labels:
+                cb.setCurrentText(cur)
+        win._decorate(self.talk_all, ("● " if talk == "all" else "") + T("vc_talk_all"), "")
+        cam_on = srv.choice.get("video") not in (None, "", "none")
+        mic_on = srv.choice.get("audio") not in (None, "", "none")
+        names = {k: v_["name"] for k, v_ in parts.items()}
+        who = (T("vc_op_to_all") if talk == "all" else names.get(talk, "") if talk not in ("off", None, "") else T("vc_op_to_none"))
+        self.op_name.setText((srv.op_name or T("vc_operator")) + "  ✎")
+        self.op_st.setText("  •  ".join(x for x in (T("vc_op_talking").format(who=who) if mic_on else T("vc_op_mic_is_off"),
+                                                     "" if cam_on else T("vc_op_cam_is_off"), T("vc_op_n").format(n=len(parts))) if x))
+        self.op_talk.set(("● " if talk == "all" else "") + T("vc_talk_all"), "accent" if talk == "all" else "norm")
+        self.op_mic.set(T("vc_op_mic_on" if not mic_on else "vc_op_mic_off"), "red" if not mic_on else "norm")
+        self.op_cam.set(T("vc_op_cam_on" if not cam_on else "vc_op_cam_off"), "red" if not cam_on else "norm")
+        col = th["ACCENT"] if (talk not in ("off", None, "") and mic_on) else th["PANEL"]
+        self.opf.setStyleSheet(f"#opf{{background:{th['PANEL']}; border:2px solid {col};}}")
+        self.b_gadd.setText(T("vc_group_rm" if win.vc_items_of("pgroup") else "vc_group_add"))
+        self.b_gadd.setVisible(bool(srv.group or win.vc_items_of("pgroup")))
+        if self.rb_group.isChecked() != bool(srv.group):
+            self.rb_group.blockSignals(True)
+            (self.rb_group if srv.group else self.rb_simple).setChecked(True)
+            self.rb_group.blockSignals(False)
+
+    # ---- pictures (small JPEGs the room receives) and sound levels
+    def pictures(self):
+        srv, win, T = self.srv, self.win, self.win.T
+        fd = srv.gfeed if srv.group else srv.feed
+        fj, fs = fd.jpeg, fd.jseq
+        fp = self.focus
+        if fp is not None and fp not in self.cards:
+            self.set_focus(fp)
+            fp = None
+        no_op = ((srv.src.get("video", {}) or {}).get("kind") == "none" and not srv.group) or fj is None
+        lmsg = {pid: bool(p["listed"] and not p.get("backroom")) for pid, p in srv.snapshot()[0].items()}
+
+        def put_op(lbl, holder, w, h):
+            if no_op:
+                if holder.get("seq") != -2:
+                    lbl.setPixmap(QPixmap())
+                    lbl.setText(T("vc_prev_none"))
+                    holder["seq"] = -2
+            elif fs != holder.get("seq"):
+                pm = jpeg_pixmap(fj, w, h)
+                if pm is not None:
+                    holder["seq"] = fs
+                    lbl.setPixmap(pm)
+
+        def put_pt(lbl, holder, pid, w, h, fill):
+            if lmsg.get(pid):
+                if holder.get("seq") != -3:
+                    lbl.setPixmap(QPixmap())
+                    lbl.setText(T("vc_in_list"))
+                    holder["seq"] = -3
+                return
+            th = srv.thumbs.get(pid)
+            if th is None or time.time() - th[2] > 3:
+                if holder.get("seq") not in (-1,):
+                    lbl.setPixmap(QPixmap())
+                    lbl.setText(T("vc_no_video"))
+                    holder["seq"] = -1
+            elif th[1] != holder.get("seq"):
+                pm = jpeg_pixmap(th[0], w, h, fill)
+                if pm is not None:
+                    holder["seq"] = th[1]
+                    lbl.setPixmap(pm)
+        if not hasattr(self, "_pvh"):
+            self._pvh = {}
+        if fp is None:
+            put_op(self.pv, self._pvh, self.big_w, self.big_h)
+        elif self.bigc is not None:
+            put_pt(self.bigc.pic, self.bigc.__dict__, fp, self.bigc.W, self.bigc.H, False)
+        for pid, c in self.cards.items():
+            mode = "op" if pid == fp else "pt"
+            if c.mode != mode:
+                c.mode, c.seq = mode, -9
+            if mode == "op":
+                put_op(c.pic, c.__dict__, c.W, c.H)
+            else:
+                put_pt(c.pic, c.__dict__, pid, c.W, c.H, True)
+        eng = getattr(win, "_vc_engine", None)
+        lvs = getattr(eng, "levels", {}) if eng is not None else {}
+        tnow = time.monotonic()
+        olv, ott = getattr(eng, "op_level", (0.0, 0.0)) if eng is not None else (0.0, 0.0)
+        self.op_lv.set(0.0 if tnow - ott > 0.3 or (srv.choice.get("audio") or "none") == "none" else min(1.0, olv ** 0.5))
+        parts = srv.snapshot()[0]
+        for pid, c in self.cards.items():
+            lv, tt = lvs.get(pid, (0.0, 0.0))
+            pp = parts.get(pid) or {}
+            c.lv.set(0.0 if (tnow - tt > 0.3 or pp.get("opmute") or pp.get("selfmute")) else min(1.0, lv ** 0.5))
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        self.ptm.stop()
+        VCallDialog._inst = None
+        super().closeEvent(e)
+
+
+class VcLayoutCanvas(QWidget):
+    SW, SH = 768, 432
+
+    def __init__(self, dlg):
+        super().__init__()
+        self.dlg = dlg
+        self.setFixedSize(self.SW, self.SH)
+        self.drag, self.ghost = None, None
+        self.cache = {}
+        self.setAcceptDrops(True)
+
+    def paintEvent(self, e):
+        d = self.dlg
+        th = P.THEMES[d.win.theme]
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("black"))
+        p.setPen(QColor("#1c1f26"))
+        for g in (1 / 3, 2 / 3):
+            p.drawLine(QPointF(g * self.SW, 0), QPointF(g * self.SW, self.SH))
+            p.drawLine(QPointF(0, g * self.SH), QPointF(self.SW, g * self.SH))
+        names = dict(d.sources())
+        f = QFont(P.UI_FONT)
+        f.setPointSize(9)
+        f.setBold(True)
+        p.setFont(f)
+        for b in d.boxes:
+            r = QRectF(b["x"] * self.SW, b["y"] * self.SH, max(4, b["w"] * self.SW), max(4, b["h"] * self.SH))
+            p.fillRect(r, QColor("#14161b"))
+            pm = d.photo(b["k"], int(r.width()), int(r.height()), self.cache)
+            if pm is not None:
+                p.drawPixmap(r.topLeft(), pm)
+            sel = self.drag is not None and self.drag.get("b") is b
+            p.setPen(QPen(QColor(th["ACCENT"] if sel else "#8a8f99"), 2 if sel else 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(r)
+            nm = names.get(b["k"], "?")
+            p.fillRect(QRectF(r.x() + 4, r.y() + 4, 10 + 7 * len(nm), 18), QColor("black"))
+            p.setPen(QColor("white"))
+            p.drawText(QPointF(r.x() + 7, r.y() + 17), nm)
+            p.fillRect(QRectF(r.right() - 12, r.bottom() - 12, 12, 12), QColor(th["ACCENT"]))
+        if self.ghost is not None:
+            gx, gy = self.ghost
+            p.setPen(QPen(QColor(th["ACCENT"]), 2, Qt.DashLine))
+            p.drawRect(QRectF(gx - 0.2 * self.SW, gy - 0.2 * self.SH, 0.4 * self.SW, 0.4 * self.SH))
+        p.end()
+
+    def hit(self, x, y):
+        for b in reversed(self.dlg.boxes):
+            x0, y0, x1, y1 = b["x"] * self.SW, b["y"] * self.SH, (b["x"] + b["w"]) * self.SW, (b["y"] + b["h"]) * self.SH
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return b, (x >= x1 - 14 and y >= y1 - 14)
+        return None, False
+
+    def mousePressEvent(self, e):
+        x, y = e.position().x(), e.position().y()
+        b, corner = self.hit(x, y)
+        if e.button() == Qt.RightButton:
+            if b is not None:
+                self.dlg.menu(b, e.globalPosition().toPoint())
+            return
+        self.drag = None if b is None else {"b": b, "mode": "size" if corner else "move", "x": x, "y": y, "o": dict(b)}
+        self.update()
+
+    @staticmethod
+    def snap(v):
+        for t_ in (0.0, 0.5, 1.0, 1 / 3, 2 / 3):
+            if abs(v - t_) < 0.015:
+                return t_
+        return v
+
+    @staticmethod
+    def clamp(b):
+        b["w"] = max(0.05, min(1.0, b["w"]))
+        b["h"] = max(0.05, min(1.0, b["h"]))
+        b["x"] = max(0.0, min(1.0 - b["w"], b["x"]))
+        b["y"] = max(0.0, min(1.0 - b["h"], b["y"]))
+
+    def mouseMoveEvent(self, e):
+        d = self.drag
+        if d is None:
+            return
+        b, o = d["b"], d["o"]
+        dx, dy = (e.position().x() - d["x"]) / self.SW, (e.position().y() - d["y"]) / self.SH
+        sn = self.snap
+        if d["mode"] == "move":
+            b["x"], b["y"] = o["x"] + dx, o["y"] + dy
+            self.clamp(b)
+            nx, ny, ex, ey = sn(b["x"]), sn(b["y"]), sn(b["x"] + b["w"]), sn(b["y"] + b["h"])
+            b["x"] = nx if nx != b["x"] else (ex - b["w"] if ex != b["x"] + b["w"] else b["x"])
+            b["y"] = ny if ny != b["y"] else (ey - b["h"] if ey != b["y"] + b["h"] else b["y"])
+        else:
+            keep = self.dlg.keep.isChecked()
+            b["w"] = sn(o["x"] + max(0.05, o["w"] + dx)) - o["x"]
+            b["h"] = b["w"] if keep else sn(o["y"] + max(0.05, o["h"] + dy)) - o["y"]
+            if keep and o["y"] + b["h"] > 1.0:
+                b["h"] = b["w"] = 1.0 - o["y"]
+        self.clamp(b)
+        self.dlg.commit()
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.drag is not None:
+            self.dlg.commit()
+        self.drag = None
+        self.update()
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasText() and e.mimeData().text().startswith("vcsrc:"):
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        self.ghost = (e.position().x(), e.position().y())
+        self.update()
+        e.acceptProposedAction()
+
+    def dragLeaveEvent(self, e):
+        self.ghost = None
+        self.update()
+
+    def dropEvent(self, e):
+        self.ghost = None
+        key = e.mimeData().text()[6:]
+        x, y = e.position().x(), e.position().y()
+        d = self.dlg
+        b = next((bb for bb in d.boxes if bb["k"] == key), None)
+        if b is None:
+            b = {"k": key, "w": 0.4, "h": 0.4}
+            d.boxes.append(b)
+        b["x"], b["y"] = x / self.SW - b["w"] / 2, y / self.SH - b["h"] / 2
+        self.clamp(b)
+        d.commit()
+        d.fill_pal(force=True)
+        self.update()
+
+
+class VcPalItem(QLabel):
+    def __init__(self, key):
+        super().__init__()
+        self.key = key
+        self.setFixedSize(92, 92)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAlignment(Qt.AlignCenter)
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            from PySide6.QtGui import QDrag
+            from PySide6.QtCore import QMimeData
+            dr = QDrag(self)
+            md = QMimeData()
+            md.setText("vcsrc:" + self.key)
+            dr.setMimeData(md)
+            if self.pixmap() is not None and not self.pixmap().isNull():
+                dr.setPixmap(self.pixmap().scaled(60, 60))
+            dr.exec(Qt.CopyAction)
+
+
+class VcLayoutDialog(QDialog):
+    """The group call's screen (the classic editor): drag the participants (and the operator) onto a 16:9 screen, move and resize
+    them; the group picture follows at once."""
+    _inst = None
+
+    def __init__(self, win, srv):
+        super().__init__(win)
+        self.win, self.srv = win, srv
+        T = win.T
+        self.setWindowTitle(T("vc_lay_title"))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 10, 10, 10)
+        hl = QLabel(T("vc_lay_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.need = QLabel(T("vc_lay_need_group"))
+        self.need.setWordWrap(True)
+        self.need.setStyleSheet("color:#e3b341;")
+        v.addWidget(self.need)
+        mid = QHBoxLayout()
+        self.boxes = [dict(b) for b in (srv.layout or [])]
+        self.cv = VcLayoutCanvas(self)
+        mid.addWidget(self.cv, 0, Qt.AlignTop)
+        self.pal = QVBoxLayout()
+        pw = QWidget()
+        pw.setLayout(self.pal)
+        psc = QScrollArea()
+        psc.setWidget(pw)
+        psc.setWidgetResizable(True)
+        psc.setFixedWidth(130)
+        mid.addWidget(psc)
+        v.addLayout(mid)
+        bot = QHBoxLayout()
+        bot.addWidget(win.ibtn("grid_view", "", self.auto_grid, T("vc_lay_grid")))
+        bot.addWidget(win.ibtn("delete_sweep", "", self.clear, T("vc_lay_clear")))
+        self.keep = QCheckBox(T("vc_lay_keep"))
+        self.keep.setChecked(True)
+        bot.addWidget(self.keep)
+        bot.addStretch(1)
+        bot.addWidget(win.ibtn("close", "", self.close, P._ico_split(T("btn_close"))[1]))
+        v.addLayout(bot)
+        self.pal_keys, self.pal_items, self.pcache = None, {}, {}
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.tick)
+        self.tm.start(200)
+        self.tick()
+
+    def sources(self):
+        parts, _t = self.srv.snapshot()
+        lst = [("op", self.srv.op_name or self.win.T("vc_operator"))]
+        lst += [(pid, p.get("name", "")) for pid, p in sorted(parts.items(), key=lambda kv: kv[1].get("t0", 0))]
+        return lst
+
+    def jpeg_of(self, k):
+        srv = self.srv
+        if k == "op":
+            if (srv.src.get("video", {}) or {}).get("kind") == "none":
+                return None, -1
+            return srv.feed.jpeg, srv.feed.jseq
+        th = srv.thumbs.get(k)
+        return (th[0], th[1]) if th is not None and time.time() - th[2] < 3 else (None, -1)
+
+    def photo(self, k, bw, bh, cache):
+        jpg, seq = self.jpeg_of(k)
+        if jpg is None or bw < 2 or bh < 2:
+            return None
+        ent = cache.get(k)
+        if ent is not None and ent[0] == seq and ent[1] == (bw, bh):
+            return ent[2]
+        pm = jpeg_pixmap(jpg, bw, bh, True)
+        cache[k] = (seq, (bw, bh), pm)
+        return pm
+
+    def commit(self):
+        self.srv.layout = [{"k": b["k"], "x": round(b["x"], 4), "y": round(b["y"], 4), "w": round(b["w"], 4), "h": round(b["h"], 4)}
+                           for b in self.boxes]
+
+    def menu(self, b, gpos):
+        T = self.win.T
+        m = QMenu(self)
+
+        def act(fn):
+            fn()
+            self.commit()
+            self.cv.update()
+            self.fill_pal(force=True)
+        m.addAction(T("vc_lay_front"), lambda: act(lambda: (self.boxes.remove(b), self.boxes.append(b))))
+        m.addAction(T("vc_lay_back"), lambda: act(lambda: (self.boxes.remove(b), self.boxes.insert(0, b))))
+        m.addAction(T("vc_lay_full"), lambda: act(lambda: b.update(x=0.0, y=0.0, w=1.0, h=1.0)))
+        m.addSeparator()
+        m.addAction(T("vc_lay_rm"), lambda: act(lambda: self.boxes.remove(b)))
+        m.exec(gpos)
+
+    def fill_pal(self, force=False):
+        th = P.THEMES[self.win.theme]
+        src = self.sources()
+        keys = [k for k, _n in src]
+        if force or keys != self.pal_keys:
+            while self.pal.count():
+                w = self.pal.takeAt(0).widget()
+                if w is not None:
+                    w.setParent(None)
+                    w.deleteLater()
+            self.pal_items = {}
+            for k, nm in src:
+                it = VcPalItem(k)
+                used = any(b["k"] == k for b in self.boxes)
+                it.setStyleSheet(f"background:#14161b; border:2px solid {th['GREEN'] if used else '#3b4250'}; color:#8a8f99;")
+                self.pal.addWidget(it)
+                lb = QLabel(nm)
+                lb.setStyleSheet("font-weight:bold;")
+                lb.setWordWrap(True)
+                lb.setFixedWidth(92)
+                self.pal.addWidget(lb)
+                self.pal_items[k] = it
+            self.pal.addStretch(1)
+            self.pal_keys = keys
+        for k, it in self.pal_items.items():
+            pm = self.photo(k, 88, 88, self.pcache)
+            if pm is not None:
+                it.setPixmap(pm)
+            else:
+                it.setText("—")
+
+    def auto_grid(self):
+        src = [k for k, _n in self.sources()]
+        n = len(src)
+        if not n:
+            return
+        best = (0, 1)
+        for cols in range(1, n + 1):
+            rows = -(-n // cols)
+            sc = min(1.0 / cols, 1.0 / rows)
+            if sc > best[0] + 1e-9:
+                best = (sc, cols)
+        cols = best[1]
+        rows = -(-n // cols)
+        self.boxes[:] = [{"k": k, "x": (i % cols) / cols, "y": (i // cols) / rows, "w": 1.0 / cols, "h": 1.0 / rows} for i, k in enumerate(src)]
+        self.commit()
+        self.cv.update()
+        self.fill_pal(force=True)
+
+    def clear(self):
+        self.boxes[:] = []
+        self.commit()
+        self.cv.update()
+        self.fill_pal(force=True)
+
+    def tick(self):
+        here = {k for k, _n in self.sources()}
+        if any(b["k"] not in here for b in self.boxes):
+            self.boxes[:] = [b for b in self.boxes if b["k"] in here]
+            self.commit()
+        self.need.setVisible(not self.srv.group)
+        if self.cv.drag is None:
+            self.cv.update()
+        self.fill_pal()
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        VcLayoutDialog._inst = None
+        super().closeEvent(e)
+
+
+class VideoCall:
+    """Video-call (the classic room server, WebRTC engine and participant sources): the room window, participants as list items,
+    talk / mute / on-air cue, names on air, what the participants receive, the group call and its layout."""
+
+    def vc(self, start=True):
+        srv = self.__dict__.get("_vc_srv")
+        if srv is None and start:
+            srv = P.VCallServer(os.path.join(P.app_data_dir(), "player_cache", "vcall.json"),
+                                os.path.join(P.app_data_dir(), "player_cache", "tools"), log=P.diag_log)
+            srv.lang_pt = self.lang == "pt"
+            try:
+                srv.start()
+            except OSError as exc:
+                P.diag_log(f"video-call (qt): server failed ({exc})")
+                self.status(self.T("vc_srv_fail").format(err=str(exc)[:120]))
+                return None
+            self._vc_srv = srv
+            self._vc_tm = QTimer(self)
+            self._vc_tm.timeout.connect(self._vc_tick)
+            self._vc_tm.start(500)
+        return srv
+
+    @staticmethod
+    def vc_of(it):
+        cap = (it or {}).get("cap") or {}
+        return cap.get("vc", "") if it and it.get("is_capture") and cap.get("kind") == "web" else ""
+
+    def vc_items_of(self, pid):
+        return [it for it in self.items if self.vc_of(it) == "p:" + pid]
+
+    def vc_ensure_hub(self):
+        srv = self.vc(start=False)
+        if srv is None:
+            return None
+        hub = self.__dict__.get("_vc_engine")
+        if hub is None:
+            ff = find_ffmpeg()
+            hub = self._vc_engine = P.VCEngine(srv, ff, mpv_factory=lambda: P.new_mpv(
+                vo="null", video=False, idle=True, volume=100, demuxer="rawaudio", demuxer_rawaudio_format="floatle",
+                demuxer_rawaudio_rate=48000, demuxer_rawaudio_channels=2, cache="no", demuxer_readahead_secs=0,
+                audio_buffer=0.1, ytdl=False), log=P.diag_log)
+        for x in self.items:
+            if self.vc_of(x).startswith("p:") and x["id"] not in self.feeds.ls:
+                self.feeds.start(x)
+        return hub
+
+    def _vc_tick(self):
+        n = self.__dict__["_vc_n"] = self.__dict__.get("_vc_n", 0) + 1
+        try:
+            self._vc_onair()
+            if n % 3 == 0:
+                self._vc_gone()
+                self.vc_names_tick()
+                self._vc_idle_check()
+        except Exception as exc:
+            P.diag_log(f"video-call tick (qt): {exc}")
+
+    def _vc_onair(self):
+        srv = self.vc(start=False)
+        if srv is None or self.__dict__.get("_vc_engine") is None:
+            return
+        live = {o.eng.cur["id"] for o in self.outs if o.eng.cur is not None}
+        for o in self.outs:
+            live |= {it["id"] for it in o.eng.pip_items().values()}
+        parts, _t = srv.snapshot()
+        for pid in parts:
+            srv.set_onair(pid, any(it["id"] in live for it in self.vc_items_of(pid)))
+
+    def _vc_gone(self):
+        """A participant who ended the call leaves the list too (the outputs / PiPs showing them stop first)."""
+        srv = self.vc(start=False)
+        with srv.lock:
+            here = set(srv.parts)
+            names = {k: v.get("name", "") for k, v in srv.parts.items()}
+        now = time.time()
+        ch = False
+        for it in self.items:
+            v = str(self.vc_of(it) or "")
+            nm = names.get(v[2:]) if v.startswith("p:") and v != "p:pgroup" else None
+            if nm and it.get("name") != nm:
+                it["name"] = nm
+                ch = True
+        miss = self.__dict__.setdefault("_vc_miss", {})
+        gone = []
+        for it in list(self.items):
+            v = str(self.vc_of(it) or "")
+            if not v.startswith("p:") or v == "p:pgroup":
+                continue
+            if v[2:] in here:
+                miss.pop(it["id"], None)
+            elif now - miss.setdefault(it["id"], now) >= 3.0:
+                gone.append(it)
+        if gone:
+            for it in gone:
+                miss.pop(it["id"], None)
+            self.remove_ids({it["id"] for it in gone})
+        elif ch:
+            self.refresh_rows()
+
+    def _vc_idle_check(self):
+        srv = self.vc(start=False)
+        with srv.lock:
+            n = len(srv.parts)
+        idle = n == 0 and VCallDialog._inst is None and not any(self.vc_of(it) for it in self.items)
+        prods = self.__dict__.setdefault("_vc_prod", {})
+        paused = self.__dict__.get("_vc_paused")
+        if idle and prods and not paused:
+            self._vc_paused = sorted(prods)
+            for kind in list(prods):
+                try:
+                    prods.pop(kind).stop()
+                except Exception:
+                    pass
+        elif not idle and paused:
+            self._vc_paused = None
+            for kind in paused:
+                self.vc_set_src(kind, srv.choice.get(kind) or "dev:")
+
+    def remove_ids(self, ids):
+        """Items leave the list (no question): the outputs / PiPs showing them stop first, then their feed."""
+        ids = set(ids)
+        if not ids:
+            return
+        for o in self.outs:
+            if o.eng.cur is not None and o.eng.cur.get("id") in ids:
+                self.stop_output(o)
+            for n, it in list(o.eng.pip_items().items()):
+                if it.get("id") in ids:
+                    self.pip_stop(o, n, fade=False)
+        for iid in ids:
+            ls = self.feeds.ls.pop(iid, None)
+            if ls is not None:
+                try:
+                    ls.stop()
+                except Exception:
+                    pass
+        self.items = [it for it in self.items if it["id"] not in ids]
+        for it in self.items:
+            if it.get("group") in ids:
+                it["group"] = None
+            if it.get("next") in ids:
+                it["next"] = "next"
+            if it.get("sim") in ids:
+                it["sim"] = "none"
+        self.sel = min(self.sel, len(self.items) - 1)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def vc_sync_listed(self):
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        parts, _t = srv.snapshot()
+        for pid in parts:
+            srv.set_listed(pid, bool(self.vc_items_of(pid)))
+
+    def vc_add(self, pid):
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        p = srv.snapshot()[0].get(pid)
+        if p is None:
+            return
+        if self.vc_items_of(pid):
+            self.status(self.T("vc_already").format(name=p["name"]))
+            return
+        it = self._add_cap({"kind": "web", "url": "http://127.0.0.1/vc", "amode": "page", "size": "1280x720", "fps": "25",
+                            "vc": "p:" + pid}, p["name"])
+        if it is not None:
+            srv.set_listed(pid, True)
+            self.status(self.T("vc_added").format(name=p["name"]))
+            QTimer.singleShot(30, lambda: self.feeds.start(it))
+
+    def vc_add_all(self):
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        parts, _t = srv.snapshot()
+        for pid in sorted(parts, key=lambda k: parts[k]["t0"]):
+            if not self.vc_items_of(pid):
+                self.vc_add(pid)
+
+    def vc_remove(self, pid):
+        its = self.vc_items_of(pid)
+        if its:
+            self.remove_ids([it["id"] for it in its])
+            self.status(self.T("vc_removed").format(name=its[0].get("name") or ""))
+        srv = self.vc(start=False)
+        if srv is not None:
+            srv.set_listed(pid, False)
+
+    def vc_set_group(self, on):
+        srv = self.vc()
+        if srv is None:
+            return
+        srv.set_group(on)
+        self.status(self.T("vc_mode_group" if on else "vc_mode_simple"))
+        self.vc_refresh_now()
+
+    def vc_add_group(self):
+        srv = self.vc()
+        if srv is None:
+            return
+        if self.vc_items_of("pgroup"):
+            self.status(self.T("vc_already").format(name=self.T("vc_group_item")))
+            return
+        it = self._add_cap({"kind": "web", "url": "http://127.0.0.1/vc", "amode": "page", "size": "1280x720", "fps": "25",
+                            "vc": "p:pgroup"}, self.T("vc_group_item"))
+        if it is not None:
+            self.feeds.start(it)
+
+    def vc_remove_group(self):
+        self.remove_ids({it["id"] for it in self.vc_items_of("pgroup")})
+
+    def vc_cue(self, item, out, go):
+        """Play of a listed participant not on air yet: their page counts «on air in 3 - 2 - 1», then it plays."""
+        if getattr(self, "_vc_cue_go", False):
+            return False
+        v = str(self.vc_of(item) or "")
+        srv = self.__dict__.get("_vc_srv")
+        if srv is None or not v.startswith("p:") or v == "p:pgroup":
+            return False
+        pid = v[2:]
+        p = srv.parts.get(pid)
+        if p is None or p.get("onair") or (out is not None and out.eng.cur is item):
+            return False
+        srv.push(pid, {"type": "cue", "s": 3})
+        self.status(self.T("vc_cue").format(name=item.get("name") or ""))
+        iid = item["id"]
+
+        def later():
+            if self.item_by_id(iid) is None:
+                return
+            self._vc_cue_go = True
+            try:
+                go()
+            finally:
+                self._vc_cue_go = False
+        QTimer.singleShot(3000, later)
+        return True
+
+    def vc_end_call(self, pid):
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        name = (srv.snapshot()[0].get(pid) or {}).get("name", "")
+        if QMessageBox.question(VCallDialog._inst or self, self.T("vc_title"), self.T("vc_end_ask").format(name=name)) != QMessageBox.Yes:
+            return
+        self.remove_ids([it["id"] for it in self.vc_items_of(pid)])
+        srv.layout = [b for b in (srv.layout or []) if b.get("k") != pid]
+        srv.end_call(pid)
+        self.vc_refresh_now()
+
+    def vc_names_tick(self):
+        """«Names on air»: the participant's name in the bottom-left corner of the output / PiP that shows them."""
+        srv = self.__dict__.get("_vc_srv")
+        on = bool(srv is not None and srv.names_on_air)
+        names = {}
+        if srv is not None:
+            with srv.lock:
+                names = {k: v.get("name", "") for k, v in srv.parts.items()}
+
+        def want(item):
+            v = str(self.vc_of(item) or "") if item else ""
+            return (names.get(v[2:]) or "") if on and v.startswith("p:") and v != "p:pgroup" else ""
+        engs = []
+        for o in self.outs:
+            engs.append((o.eng, want(o.eng.cur)))
+            engs += [(o.eng.pips[n]["eng"], want(it)) for n, it in o.eng.pip_items().items()]
+        for e, txt in engs:
+            if getattr(e, "_vc_nm", "") == txt:
+                continue
+            e._vc_nm = txt
+            try:
+                if txt:
+                    t = txt.replace("\\", "").replace("{", "(").replace("}", ")")
+                    bw = 60 + 27 * len(t)
+                    ass = ("{\\an7\\pos(56,968)\\bord0\\shad0\\1c&H000000&\\1a&H48&\\p1}"
+                           f"m 0 0 l {bw} 0 {bw} 76 0 76{{\\p0}}\n"
+                           "{\\an4\\pos(86,1006)\\fs46\\b1\\bord0\\shad0\\1c&HFFFFFF&}" + t)
+                    e.m.command("osd-overlay", 7, "ass-events", ass, 1920, 1080)
+                else:
+                    e.m.command("osd-overlay", 7, "none", "")
+            except Exception:
+                pass
+
+    def vc_backroom(self, pid):
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        parts, talk = srv.snapshot()
+        p = parts.get(pid)
+        if p is None or not p["listed"]:
+            return
+        if p.get("backroom"):
+            srv.set_backroom(pid, False)
+        self.vc_remove(pid)
+        if talk != pid:
+            srv.set_talk(pid)
+        self.status(self.T("vc_back_on").format(name=p["name"]))
+        self.vc_refresh_now()
+
+    def vc_talk(self, mode):
+        srv = self.vc()
+        if srv is None:
+            return
+        _p, cur = srv.snapshot()
+        srv.set_talk("off" if mode == cur else mode)
+        self.vc_refresh_now()
+
+    def vc_talk_off(self):
+        srv = self.vc()
+        if srv is not None:
+            srv.set_talk("off")
+            self.vc_refresh_now()
+
+    def vc_mute(self, pid, on):
+        srv = self.vc()
+        if srv is not None:
+            srv.set_opmute(pid, on)
+            self.vc_refresh_now()
+
+    def vc_kick(self, pid):
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        name = (srv.snapshot()[0].get(pid) or {}).get("name", "")
+        if QMessageBox.question(VCallDialog._inst or self, self.T("vc_title"), self.T("vc_kick_ask").format(name=name)) != QMessageBox.Yes:
+            return
+        self.vc_remove(pid)
+        srv.kick(pid)
+
+    def vc_op_toggle(self, kind, on=None):
+        srv = self.__dict__.get("_vc_srv")
+        if srv is None:
+            return
+        last = self.__dict__.setdefault("_vc_last_src", {})
+        cur = srv.choice.get(kind)
+        is_on = bool(cur and cur != "none")
+        if on is None:
+            on = not is_on
+        if on == is_on:
+            return
+        if is_on:
+            last[kind] = cur
+            self.vc_set_src(kind, "none")
+        else:
+            self.vc_set_src(kind, last.get(kind) or "dev:")
+        self.vc_refresh_now()
+
+    def vc_refresh_now(self):
+        d = VCallDialog._inst
+        if d is not None:
+            d.refresh()
+
+    def vc_copy_link(self):
+        srv = self.vc(start=False)
+        link = srv.link() if srv is not None else ""
+        if not link:
+            self.status(self.T("vc_no_link"))
+            return
+        QApplication.clipboard().setText(link)
+        self.status(self.T("vc_copied"))
+
+    def vc_send_link(self):
+        T = self.T
+        srv = self.vc()
+        if srv is None:
+            return
+        link = srv.link()
+        if not link:
+            QMessageBox.information(self, T("vc_title"), T("vc_no_link"))
+            return
+        d = QDialog(VCallDialog._inst or self)
+        d.setWindowTitle(T("vc_link_title"))
+        v = QVBoxLayout(d)
+        v.setContentsMargins(14, 14, 14, 14)
+        hl = QLabel(T("vc_link_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        hl.setFixedWidth(520)
+        v.addWidget(hl)
+        e = QLineEdit(link)
+        e.setReadOnly(True)
+        v.addWidget(e)
+        q = QLabel()
+        q.setPixmap(qr_pixmap(link, 260))
+        v.addWidget(q, 0, Qt.AlignHCenter)
+        ql = QLabel(T("vc_qr_hint"))
+        ql.setProperty("kind", "hint")
+        v.addWidget(ql, 0, Qt.AlignHCenter)
+
+        def mail():
+            import webbrowser
+            subj = urllib.parse.quote(T("vc_mail_subject"))
+            text = urllib.parse.quote(T("vc_mail_body").format(link=link))
+            webbrowser.open(f"mailto:?subject={subj}&body={text}")
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.ibtn("content_copy", "accent", self.vc_copy_link, T("vc_copy")))
+        row.addWidget(self.ibtn("mail", "", mail, T("vc_mail")))
+        row.addWidget(self.ibtn("close", "", d.close, P._ico_split(T("btn_close"))[1]))
+        v.addLayout(row)
+        self.vc_copy_link()
+        d.show()
+
+    def vc_devices(self):
+        st = self.__dict__.setdefault("_vc_devs", {"t": 0.0, "v": {"video": [], "audio": []}, "busy": False})
+        if time.time() - st["t"] > 15 and not st["busy"]:
+            st["busy"] = True
+            ff = find_ffmpeg()
+
+            def work():
+                try:
+                    lst = P.dshow_devices(ff) if ff else []
+                    st["v"] = {"video": [n for n, k in lst if k == "video"], "audio": [n for n, k in lst if k == "audio"]}
+                except Exception as exc:
+                    P.diag_log(f"video-call: device list: {exc}")
+                finally:
+                    st["t"], st["busy"] = time.time(), False
+            threading.Thread(target=work, daemon=True, name="vc-devices").start()
+        return st["v"]
+
+    def vc_src_options(self, kind):
+        T = self.T
+        opts = [("none", T("vc_src_none"))]
+        dev_word = T("vc_src_cam" if kind == "video" else "vc_src_mic")
+        devs = self.vc_devices()
+        if devs.get(kind):
+            opts.append(("dev:", f"{dev_word}: {T('vc_src_default')} ({devs[kind][0]})"))
+        for name in devs.get(kind, []):
+            opts.append(("dev:" + name, f"{dev_word}: {name}"))
+        for o in self.outs:
+            if o.src is None:
+                opts.append((f"out:{o.num}", f"{T('vc_src_out')}: {o.name.text()}"))
+        for it in self.items:
+            if it.get("is_group") or is_live_item(it) or it.get("is_youtube") or it.get("is_countdown") or it.get("is_slideshow"):
+                continue
+            path = it.get("path") or ""
+            if not os.path.isfile(path):
+                continue
+            ext = os.path.splitext(path)[1].lower()
+            if kind == "video" and not (P.is_image(path) or (ext in P.MEDIA_EXT and ext not in P.AUDIO_EXT)):
+                continue
+            if kind == "audio" and (P.is_image(path) or ext not in P.MEDIA_EXT):
+                continue
+            opts.append(("item:" + it["id"], f"{T('vc_src_item')}: {self.item_name(it)}"))
+        return opts
+
+    def vc_set_src(self, kind, key):
+        srv = self.vc()
+        if srv is None:
+            return
+        prods = self.__dict__.setdefault("_vc_prod", {})
+        old = prods.pop(kind, None)
+        if old is not None:
+            old.stop()
+        ff = find_ffmpeg()
+        spec = {"kind": "none"}
+        try:
+            if key.startswith("dev:"):
+                name = key[4:]
+                if not name:
+                    lst = self.vc_devices().get(kind) or ([n for n, k in P.dshow_devices(ff) if k == kind] if ff else [])
+                    name = lst[0] if lst else ""
+                if not name or not ff:
+                    raise ValueError("no device")
+                prods[kind] = P.VCProducer(kind, ("dev", name), srv.feed, ff)
+                spec = {"kind": "feed"}
+            elif key.startswith("out:"):
+                num = int(key[4:])
+                out = self.out_by_num(num)
+                if out is None:
+                    raise ValueError("output")
+                if kind == "video":
+                    comp = TapComp(self, out)
+                    prods[kind] = P.VCProducer("video", ("out", num), srv.feed, ff, comp_fn=lambda c=comp: c)
+                else:
+                    prods[kind] = P.VCProducer("audio", ("out", num), srv.feed, ff,
+                                               audio_feed=P.RtmpAudioFeed(ff, out.audio_source, out.audio_pos, P.VC_FEED_SR))
+                spec = {"kind": "feed"}
+            elif key.startswith("item:"):
+                it = self.item_by_id(key[5:])
+                if it is None or not ff:
+                    raise ValueError("item")
+                prods[kind] = P.VCProducer(kind, ("item", it["path"]), srv.feed, ff)
+                spec = {"kind": "feed"}
+        except (ValueError, StopIteration) as exc:
+            P.diag_log(f"video-call source {kind} {key}: {exc}")
+            key, spec = "none", {"kind": "none"}
+        if spec["kind"] == "none" and kind == "video":
+            with srv.feed.cond:
+                srv.feed.jpeg = None
+        srv.set_src(kind, spec, key)
+        P.diag_log(f"video-call (qt): participants receive {kind} = {key}")
+
+    def vc_apply_saved_src(self):
+        if self.__dict__.get("_vc_src_applied"):
+            return
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        self._vc_src_applied = True
+        for kind in ("video", "audio"):
+            self.vc_set_src(kind, srv.choice.get(kind) or "dev:")
+
+    def open_vcall_room(self):
+        T = self.T
+        if not find_ffmpeg():
+            QMessageBox.critical(self, T("vc_title"), T("rtmp_no_ffmpeg"))
+            return
+        if not P.yt_find_browser():
+            QMessageBox.critical(self, T("vc_title"), T("web_no_browser"))
+            return
+        d = VCallDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        srv = self.vc()
+        if srv is None:
+            return
+        self.remove_ids([it["id"] for it in self.items if self.vc_of(it) == "room"])
+        self.vc_ensure_hub()
+        if self.__dict__.get("_vc_paused"):
+            paused, self._vc_paused = self._vc_paused, None
+            for kind in paused:
+                self.vc_set_src(kind, srv.choice.get(kind) or "dev:")
+        self.vc_apply_saved_src()
+        d = VCallDialog._inst = VCallDialog(self, srv)
+        d.show()
+
+    def vc_layout_editor(self):
+        srv = self.vc(start=False)
+        if srv is None:
+            return
+        d = VcLayoutDialog._inst
+        if d is not None:
+            d.raise_()
+            return
+        d = VcLayoutDialog._inst = VcLayoutDialog(self, srv)
+        d.show()
+
+    def vc_close(self):
+        for o in (VCallDialog._inst, VcLayoutDialog._inst):
+            if o is not None:
+                o.close()
+        for p in list(self.__dict__.get("_vc_prod", {}).values()):
+            try:
+                p.stop()
+            except Exception:
+                pass
+        eng = self.__dict__.get("_vc_engine")
+        if eng is not None:
+            try:
+                eng.stop()
+            except Exception:
+                pass
+        srv = self.__dict__.get("_vc_srv")
+        if srv is not None:
+            try:
+                srv.stop()
+            except Exception:
+                pass
+
+    # ---- control API (Companion): the classic «vc_…» commands
+    def api_vc_parts(self):
+        srv = self.__dict__.get("_vc_srv")
+        if srv is None:
+            return [], "off", None
+        parts, talk = srv.snapshot()
+        return sorted(parts.items(), key=lambda kv: kv[1].get("t0", 0)), talk, srv
+
+    def api_vc(self):
+        lst, talk, srv = self.api_vc_parts()
+        if srv is None:
+            return {"on": False, "participants": []}
+        eng = self.__dict__.get("_vc_engine")
+        lvs = getattr(eng, "levels", {}) if eng is not None else {}
+        now = time.monotonic()
+        out = []
+        for k, (pid, p) in enumerate(lst):
+            lv, tt = lvs.get(pid, (0.0, 0.0))
+            out.append({"num": k + 1, "id": pid, "name": p.get("name", ""), "listed": bool(p.get("listed")),
+                        "on_air": bool(p.get("onair")), "conn": p.get("conn", ""), "via": p.get("via", ""),
+                        "talk": talk in ("all", pid), "opmute": bool(p.get("opmute")), "selfmute": bool(p.get("selfmute")),
+                        "selfvideo_off": bool(p.get("selfvideo")), "opvideo_off": bool(p.get("opvideo")),
+                        "level": round(lv, 3) if now - tt < 0.4 else 0.0})
+        return {"on": True, "link": srv.link(), "group": bool(srv.group), "group_item": bool(self.vc_items_of("pgroup")),
+                "talk": "all" if talk == "all" else ("off" if talk in ("off", None, "") else "one"),
+                "op_mic": (srv.choice.get("audio") or "none") != "none", "op_cam": (srv.choice.get("video") or "none") != "none",
+                "op_name": srv.op_name, "participants": out}
+
+    def api_vc_do(self, cmd, q, state):
+        srv = self.__dict__.get("_vc_srv")
+        if srv is None:
+            return
+
+        def part():
+            lst, _t, _s = self.api_vc_parts()
+            v = str(q.get("participant") or "").strip()
+            if not v:
+                return None
+            if v.isdigit():
+                k = int(v)
+                return lst[k - 1][0] if 1 <= k <= len(lst) else None
+            for pid, p in lst:
+                if pid == v or str(p.get("name", "")).lower() == v.lower():
+                    return pid
+            return next((pid for pid, p in lst if str(p.get("name", "")).lower().startswith(v.lower())), None)
+        if cmd == "vc_talk":
+            m = str(q.get("mode") or "all").lower()
+            _p, cur = srv.snapshot()
+            if m == "off":
+                self.vc_talk_off()
+            elif m == "all":
+                if cur != "all":
+                    self.vc_talk("all")
+            else:
+                pid = part()
+                if pid is not None:
+                    want = state(cur == pid)
+                    if want != (cur == pid):
+                        self.vc_talk(pid) if want else self.vc_talk_off()
+        elif cmd == "vc_group":
+            on = state(bool(srv.group))
+            if on != bool(srv.group):
+                self.vc_set_group(on)
+        elif cmd == "vc_group_item":
+            has = bool(self.vc_items_of("pgroup"))
+            if state(has) != has:
+                self.vc_remove_group() if has else self.vc_add_group()
+        elif cmd in ("vc_op_mic", "vc_op_cam"):
+            kind = "audio" if cmd == "vc_op_mic" else "video"
+            self.vc_op_toggle(kind, state((srv.choice.get(kind) or "none") != "none"))
+        elif cmd == "vc_room":
+            self.open_vcall_room()
+        else:
+            pid = part()
+            p = srv.snapshot()[0].get(pid) if pid else None
+            if p is None:
+                return
+            if cmd == "vc_mute":
+                on = state(bool(p.get("opmute")))
+                if on != bool(p.get("opmute")):
+                    self.vc_mute(pid, on)
+            elif cmd == "vc_list":
+                on = state(bool(p.get("listed")))
+                if on != bool(p.get("listed")):
+                    self.vc_add(pid) if on else self.vc_remove(pid)
+            elif cmd == "vc_back":
+                self.vc_backroom(pid)
+            elif cmd == "vc_video":
+                on = state(bool(p.get("opvideo")))
+                if on != bool(p.get("opvideo")):
+                    srv.set_opvideo(pid, on)
+                    self.vc_refresh_now()
+            elif cmd == "vc_rename" and str(q.get("to") or "").strip():
+                srv.rename(pid, q.get("to"))
+
+
+class ItemXfTarget:
+    """«Input Transform» of a list item through the Output Transform window: the item's picture changes before any output / tile /
+    slice sees it (its preview: the output that shows it, else the preview player)."""
+
+    def __init__(self, win, it):
+        self.win, self.it = win, it
+        o = next((x for x in win.outs if x.eng.cur is it), None)
+        self.eng = o.eng if o is not None else win.pv_eng
+        self.xf = dict(it.get("xf") or P.xf_default())
+        self.name = QLabel(f"{win.item_name(it)} — {P._ico_split(win.T('xf_item_title'))[1]}")
+
+    def set_xf(self, xf):
+        self.xf = xf
+        if P.xf_is_default(xf):
+            self.it.pop("xf", None)
+        else:
+            self.it["xf"] = xf
+        self.win.item_xf_changed(self.it)
+
+
+class InputTransform:
+    def apply_item_xf(self, eng, it):
+        """The item's Input Transform as a filter in front of the player's chain (removed for an item without one)."""
+        xf = (it or {}).get("xf")
+        f = P.xf_chain([xf]) if xf and not P.xf_is_default(xf) else []
+        key = tuple(f)
+        if getattr(eng, "_itxf", ()) == key:
+            return
+        eng._itxf = key
+        try:
+            eng.m.command("vf", "remove", "@itxf")
+        except Exception:
+            pass
+        if f:
+            try:
+                eng.m.command("vf", "pre", f"@itxf:lavfi=[{','.join(f)}]")
+            except Exception as exc:
+                P.diag_log(f"qt input transform refused: {exc}")
+
+    def item_xf_changed(self, it):
+        for o in self.outs:
+            if o.eng.cur is it:
+                self.apply_item_xf(o.eng, it)
+            for n, x in o.eng.pip_items().items():
+                if x is it:
+                    self.apply_item_xf(o.eng.pips[n]["eng"], it)
+        if self.pv_item is it:
+            self.apply_item_xf(self.pv_eng, it)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def open_item_transform(self, it):
+        tgt = ItemXfTarget(self, it)
+        d = TransformDialog(tgt)
+        TransformDialog._open[id(tgt)] = d
+        d.show()
+
+    def items_flip(self, its, key, on):
+        for it in its:
+            xf = P.xf_clean(it.get("xf") or P.xf_default())
+            xf[key] = bool(on)
+            if P.xf_is_default(xf):
+                it.pop("xf", None)
+            else:
+                it["xf"] = xf
+            self.item_xf_changed(it)
+
+    def items_xf_reset(self, its):
+        for it in its:
+            it.pop("xf", None)
+            self.item_xf_changed(it)
+
+
 class NetMixin:
     """Network (the classic interface's servers, same ports and formats): the web server (the app in a browser: outputs, list, the
     output's picture as MJPEG, the full DMX window) and Main / Backup synchronisation."""
@@ -13157,7 +14963,7 @@ class WebDialog(QDialog):
         super().closeEvent(e)
 
 
-class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite, MoreImports):
+class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite, MoreImports, VideoCall, InputTransform):
     api_kick = Signal()
     ui_call = Signal(object)
 
@@ -13206,6 +15012,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._net_tm.start(400)
         QTimer.singleShot(500, self.web_start)
         QTimer.singleShot(0, self.refresh_account_bar)
+        self._pg_tm = QTimer(self)
+        self._pg_tm.timeout.connect(self._pg_tick)
+        self._pg_tm.start(200)
         self._tp_tm = QTimer(self)
         self._tp_tm.timeout.connect(self.tp_tick)
         self._tp_tm.start(33)
@@ -13435,7 +15244,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.down_btn = self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   ")
         for w in [self.import_btn, self.group_btn, self.view_btn,
                   self.kbtn("btn_audio_routing", lambda: AudioDialog.open_for(self)), self.kbtn("btn_pip", self.pip_settings), self.kbtn("btn_triggers", self.open_triggers),
-                  self.kbtn("btn_vcall_opts", self.todo), self.up_btn, self.down_btn, self.kbtn("btn_about", self._about)] \
+                  self.kbtn("btn_vcall_opts", self.open_vcall_room), self.up_btn, self.down_btn, self.kbtn("btn_about", self._about)] \
                 + self.pp_extra:
             bar.addWidget(w)
         ml.addWidget(barw)
@@ -13669,9 +15478,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.pg_screen.clicked.connect(lambda: self._pg_card() and self._pg_card()._screen_menu())
         cl.addWidget(self.pg_screen)
         r2 = QHBoxLayout()
-        r2.addWidget(self.ibtn("transform", "icon", self.todo, "Transform"))
-        r2.addWidget(self.ibtn("palette", "icon", self.todo, "DMX"))
-        r2.addWidget(self.ibtn("view_quilt", "icon", self.todo, "Test"))
+        r2.addWidget(self.ibtn("transform", "icon", lambda: self._pg_card() and TransformDialog.open_for(self._pg_card()), "Transform"))
+        r2.addWidget(self.ibtn("palette", "icon", lambda: self._pg_card() and DmxDialog.open_for(self._pg_card()), "DMX"))
+        self.pg_tp = self.ibtn("view_quilt", "icon", lambda: self._pg_card() and self._pg_tp_menu(), "Test")
+        r2.addWidget(self.pg_tp)
         cl.addLayout(r2)
         cl.addWidget(self.lbl("out_vol_lbl", "hint"))
         r3 = QHBoxLayout()
@@ -13730,7 +15540,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                        ("play_arrow", lambda: self._pg_card() and self._pg_card()._play_pause()),
                        ("stop", lambda: self._pg_card() and self._pg_card()._stop()),
                        ("skip_next", lambda: self._pg_card() and self.step(self._pg_card(), 1)),
-                       ("fullscreen", self.todo)):
+                       ("fullscreen", lambda: self._pg_card() and self._pg_card().toggle_fullscreen())):
             gb.addWidget(self.ibtn(ic, "small", fn))
         gb.addStretch(1)
         pg.addLayout(gb)
@@ -13747,7 +15557,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         row.addWidget(ow)
         pl.addLayout(row)
         tabs = QHBoxLayout()
-        tabs.addWidget(self.kbtn("btn_group", self.todo))
+        tabs.addWidget(self.kbtn("btn_group", self.add_group))
         self.pp_all = QPushButton()
         self.pp_all.setProperty("kind", "tab")
         tabs.addWidget(self.pp_all)
@@ -13763,21 +15573,62 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         bl = QHBoxLayout(bot)
         bl.setContentsMargins(8, 6, 8, 6)
         bl.addStretch(1)
-        for text in (self.T("btn_ndi_out"), "◙ MMP - Virtual Camera", "🎤 MMP - Output 1 Audio", self.T("btn_tc"),
-                     "📊 " + self.T("stats_btn")):
+        self.pg_chks = []
+        for k, text in enumerate((self.T("btn_ndi_out"), "◙ MMP - Virtual Camera", "🎤 MMP - Output 1 Audio", self.T("btn_tc"),
+                                  "📊 " + self.T("stats_btn"))):
             c = QCheckBox()
             ic_, rest = P._ico_split(text)
             c.setText(rest if ic_ else text)
             if ic_:
                 c.setIcon(mat_icon(ic_, P.ICON_COLOR.get(ic_, th["FG"])))
-            c.toggled.connect(lambda _v: self.todo())
+            c.toggled.connect(lambda v, k=k: self._pg_chk(k, v))     # (the PROGRAM output's own boxes, as on its card)
+            self.pg_chks.append(c)
             bl.addWidget(c)
             bl.addSpacing(14)
-        bl.addWidget(self.kbtn("btn_rtmp_out", self.todo, "smalltext"))
-        bl.addWidget(self.kbtn("btn_rec", self.todo, "smalltext"))
+        self.pg_rtmp = self.kbtn("btn_rtmp_out", lambda: self._pg_card() and self._pg_card().rtmp_menu(), "smalltext")
+        bl.addWidget(self.pg_rtmp)
+        self.pg_rec = self.kbtn("btn_rec", lambda: self._pg_card() and self._pg_card().rec_toggle(), "smalltext")
+        bl.addWidget(self.pg_rec)
         bl.addStretch(1)
         pl.addWidget(bot)
         return page
+
+    def _pg_chk(self, k, on):
+        o = self._pg_card()
+        if o is not None and o.chks[k].isChecked() != on:
+            o.chks[k].setChecked(on)
+
+    def _pg_tp_menu(self):
+        o = self._pg_card()
+        tb = o.tp_btn
+        o.tp_btn = self.pg_tp                         # (the menu opens under this button)
+        try:
+            o.toggle_testpat()
+        finally:
+            o.tp_btn = tb
+
+    def _pg_tick(self):
+        """The PROGRAM output's time, timeline, boxes and buttons follow it (Preview/Program view)."""
+        if self.stack.currentIndex() != 2:
+            return
+        o = self._pg_card()
+        if o is None:
+            return
+        pos, dur = o.eng._pos if o.eng.synth is None and o.eng.cd_item is None else (0.0, 0.0)
+        self.pg_tl.set(pos, dur)
+        self.pg_time.setText(f"{fmt_t(pos)} / {fmt_t(dur)}")
+        self.pg_rem.setText("−" + fmt_t(max(0.0, dur - pos)))
+        for k, c in enumerate(self.pg_chks):
+            on = o.chks[k].isChecked()
+            if c.isChecked() != on:
+                c.blockSignals(True)
+                c.setChecked(on)
+                c.blockSignals(False)
+        for b, src in ((self.pg_rec, o.row_btns.get("rec")), (self.pg_rtmp, o.row_btns.get("rtmp"))):
+            if src is not None and (b.text() != src.text() or b.styleSheet() != src.styleSheet()):
+                b.setText(src.text())
+                b.setIcon(src.icon())
+                b.setStyleSheet(src.styleSheet())
 
     def _pg_card(self):
         num = self.pg_pick.currentData()
@@ -14638,7 +16489,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         A("btn_countdown", self.add_countdown)
         A("btn_teleprompter", self.add_teleprompter)
         m.addSeparator()
-        A("btn_vcall_bar", self.todo)
+        A("btn_vcall_bar", self.open_vcall_room)
         m.exec(self.import_btn.mapToGlobal(self.import_btn.rect().bottomLeft()))
 
     def _isf_menu(self):
@@ -15294,6 +17145,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         return [it for it in self.items if int(it.get("output") or 0) == num and not it.get("is_group")]
 
     def play_item(self, it, out=None):
+        if self.vc_cue(it, out, lambda: self.play_item(it, out)):
+            return                                       # (a participant not on air yet: «on air in 3 - 2 - 1» first)
         if it.get("is_group"):                          # (a header plays its first item)
             it = next((x for x in self.items if x.get("group") == it["id"]), None)
             if it is None:
@@ -15354,6 +17207,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             loop = (int(it.get("rep_n")) - 1 if int(it.get("rep_n") or 0) > 1 else False) if P.loop_finite(it) else bool(it.get("repeat"))
             self.load_media(eng, it, "out", loop=loop, keep=bool(it.get("fl")), paused=bool(it.get("f1")))
         eng.aspect = it.get("aspect") or "fit"
+        self.apply_item_xf(eng, None if it.get("is_countdown") else it)
         try:
             eng.m.mute = bool(it.get("mute") or o.mute.isChecked())
         except Exception:
@@ -15462,6 +17316,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         else:
             self.load_media(pe, it, "pv", loop=True)
         pe.set_volume(o.vol.value())
+        self.apply_item_xf(pe, None if it.get("is_countdown") else it)
         try:
             pe.m.mute = bool(o.mute.isChecked() or it.get("mute") or c.get("mute"))
             pe.m.audio_device = o.audio_dev
@@ -15504,7 +17359,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             keep.add(self.pv_item.get("id"))
         if getattr(self, "ip_item", None) is not None:
             keep.add(self.ip_item.get("id"))
-        keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") in ("web", "spotify")}   # (a web page keeps running)
+        keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") in ("web", "spotify")}   # (a web page / call keeps running)
         self.feeds.gc(keep)
 
     def stop_output(self, card):
@@ -15856,6 +17711,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self._live_on(self.pv_eng, it, 2)
         else:
             self.load_media(self.pv_eng, it, "pv", loop=True)
+        self.apply_item_xf(self.pv_eng, None if it.get("is_countdown") else it)
         QTimer.singleShot(1500, self._feeds_gc)
 
     def take(self):
@@ -15876,6 +17732,18 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         m.addAction("▶  " + self.t("play"), lambda: self.play_row(r))
         m.addAction("✎  " + self.t("rename"), lambda: self.rename(r))
         m.addSeparator()
+        if not it.get("is_group"):
+            xm = m.addMenu(self.T("ctx_input_xf").rstrip("…") + ("  •" if not P.xf_is_default(it.get("xf")) else ""))
+            xm.addAction(self.T("xf_open_win"), lambda: self.open_item_transform(it))
+            xm.addSeparator()
+            for key, lab in (("fh", "co_flip_h"), ("fv", "co_flip_v")):
+                on_ = bool((it.get("xf") or {}).get(key))
+                a_ = xm.addAction(self.T(lab), lambda k=key, v_=not on_: self.items_flip([it], k, v_))
+                a_.setCheckable(True)
+                a_.setChecked(on_)
+            xm.addSeparator()
+            a_ = xm.addAction(self.T("xf_reset"), lambda: self.items_xf_reset([it]))
+            a_.setEnabled(not P.xf_is_default(it.get("xf")))
         m.addAction(("✓ " if it.get("fade_in_on") else "") + self.t("fade_in") + "…", lambda: self.ask_fade(it, "fade_in"))
         m.addAction(("✓ " if it.get("fade_out_on") else "") + self.t("fade_out") + "…", lambda: self.ask_fade(it, "fade_out"))
         if it.get("is_ndi"):
@@ -15902,6 +17770,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if it.get("is_rtmp"):
             m.addSeparator()
             m.addAction(self.T("ctx_options"), lambda: self.add_rtmp(it))
+        vcp = self.vc_of(it)
+        if vcp.startswith("p:") and self.__dict__.get("_vc_srv") is not None:
+            pid = vcp[2:]
+            talk = self._vc_srv.snapshot()[1]
+            m.addSeparator()
+            m.addAction(("✓  " if talk == pid else "") + self.T("vc_talk_one"), lambda: self.vc_talk(pid))
+            m.addAction(self.T("vc_remove_one"), lambda: self.vc_remove(pid))
+            m.addAction(self.T("vc_room_win"), self.open_vcall_room)
         if it.get("stems") is not None:
             m.addSeparator()
             m.addAction("Stems…", lambda: StemsDialog.open_for(self, it))
@@ -16200,7 +18076,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
     def _api_cmd(self, cmd, q):
         """(HTTP thread) checks the request, runs it on the GUI thread. (ok, error)"""
         known = {"play", "next", "prev", "pause", "stop", "output", "volume", "mute", "blackout", "select", "go",
-                 "select_next", "select_prev", "seek", "loop", "countdown", "action", "pip", "ndi", "rec", "vcam"}
+                 "select_next", "select_prev", "seek", "loop", "countdown", "action", "pip", "ndi", "rec", "vcam",
+                 "vc_talk", "vc_mute", "vc_list", "vc_back", "vc_group", "vc_group_item", "vc_op_mic", "vc_op_cam", "vc_video",
+                 "vc_rename", "vc_room"}
         if cmd not in known:
             return False, f"unknown command (use: {', '.join(sorted(known))})"
         if cmd == "action" and q.get("name") not in P.SC_ACTIONS:
@@ -16211,7 +18089,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 and self._api_item(q) is None:
             return False, "no such item (item = number in the list, name = its name or the start of it)"
         if q.get("output") not in (None, "", "0", "all") and cmd not in ("blackout", "select", "select_next", "select_prev",
-                                                                           "countdown", "go", "action"):
+                                                                           "countdown", "go", "action") \
+                and not cmd.startswith("vc_"):
             try:
                 n = int(float(q.get("output")))
             except (TypeError, ValueError):
@@ -16250,6 +18129,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             fn = self._sc_fn(q.get("name"))
             if fn is not None:
                 fn()
+            return
+        if cmd.startswith("vc_"):
+            self.api_vc_do(cmd, q, state)
             return
         if cmd == "pip" and o is not None:
             pn = int(num("pip"))
@@ -16417,7 +18299,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                            "kind": self._api_kind(it), "repeat": bool(it.get("repeat")), "pip": 0,
                            "on_air": any(o.eng.cur is it for o in self.outs),
                            "cd": self._api_cd(it) if it.get("is_countdown") else None} for k, it in enumerate(self.items)],
-                "vc": {"on": False, "participants": []},
+                "vc": self.api_vc(),
                 "mute_all": self.acts["mute_all"].isChecked(), "blackout": self.acts["blackout"].isChecked(),
                 "selected": self.sel + 1 if 0 <= self.sel < len(self.items) else 0}
         except Exception as exc:
@@ -16790,6 +18672,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.web_stop()
         self.sync_stop(quiet=True)
         self.co_close()
+        self.vc_close()
         for o in self.outs:
             o.close_()
         self.pv_eng.close()

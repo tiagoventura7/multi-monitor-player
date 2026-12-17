@@ -2980,12 +2980,8 @@ class OutputIO:
 
     def out_size(self):
         c = self.out_canvas()
-        if not c:
-            tex = self.eng.texture()
-            if tex is not None and tex[1] >= 16 and tex[2] >= 16:
-                c = (int(tex[1]), int(tex[2]))
-            else:
-                c = self._screen_size() or (1920, 1080)
+        if not c:                                     # «Original»: the output's screen (one steady size for streams / recordings)
+            c = self._screen_size() or (1920, 1080)
         div = {"1/2": 2, "1/4": 4}.get(getattr(self, "ndi_quality", "1"), 1)
         w, h = c[0] // div, c[1] // div
         return max(16, w // 2 * 2), max(16, h // 2 * 2)
@@ -3372,6 +3368,7 @@ class OutputIO:
     # ---- the checkboxes follow the real state
     def _sync_checks(self):
         for k, on in ((0, self.ndi_sender is not None), (1, self.vcam is not None or getattr(self, "_vcam_ndi", False)),
+                      (2, getattr(self, "vmic", None) is not None), (3, getattr(self, "_tc", None) is not None),
                       (6, self.rec is not None)):
             c = self.chks[k]
             if c.isChecked() != on:
@@ -3695,8 +3692,1409 @@ class RecDialog(QDialog):
         super().closeEvent(e)
 
 
+class TapRtmpStreamer(P.RtmpStreamer):
+    """«Live Stream» of a Qt output (RTMP / SRT / MPEG2-TS / LAN): the classic interface's streamer fed with the Output Tap."""
+
+    def __init__(self, ffmpeg, cfg, tap, audio=None):
+        self.tap = tap
+        super().__init__(ffmpeg, cfg, lambda: None, lambda t=tap: t.size_value, audio)
+
+    def _grab(self):
+        s = self.tap._slot
+        if s is None:
+            return None
+        f = s[0]
+        return f.shape[1], f.shape[0], f
+
+
+class TapSt2110Sender(P.St2110Sender):
+    """«10 bits (ST 2110)» of a Qt output: the classic interface's sender fed with the Output Tap."""
+
+    def __init__(self, name, tap, ff, cfg, size, fps, sdp):
+        self.tap = tap
+        super().__init__(name, lambda: None, lambda t=tap: t.size_value, lambda t=tap: t.fps_value, ff, cfg, size, fps, sdp)
+
+    def _grab(self):
+        s = self.tap._slot
+        return s if s is not None else self._grab_black()
+
+
+class OutputIO2:
+    """Live Stream, virtual microphone, LTC timecode, ST 2110 and DMX of an output (mixed into OutputCard)."""
+
+    # ---- what the output plays, for the sound followers (Live Stream «Output audio», virtual microphone)
+    def audio_source(self):
+        it = self.eng.cur
+        if it is None or it.get("is_countdown") or it.get("is_slideshow") or is_live_item(it):
+            return None
+        path = it.get("path") or ""
+        if os.path.isfile(path) and os.path.splitext(path)[1].lower() in (P.VIDEO_EXT | P.AUDIO_EXT):
+            return path
+        return None
+
+    def audio_pos(self):
+        try:
+            return self.eng.m.time_pos, bool(self.eng.m.pause)
+        except Exception:
+            return None, False
+
+    # ---- Live Stream
+    def rtmp_live(self, k=None):
+        sts = self.rtmps if k is None else [self.rtmps[k]]
+        return any(st is not None and st.state in ("starting", "live") for st in sts)
+
+    def rtmp_ui(self):
+        b = self.row_btns["rtmp"]
+        live = self.rtmp_live()
+        n = sum(1 for k in range(P.RTMP_TABS) if self.rtmp_live(k))
+        warn = bool(live and any(st is not None and st.unstable for st in self.rtmps) and int(time.monotonic() * 3) % 2 == 0)
+        txt = ("● " if live else "") + P._ico_split(self.win.T("btn_rtmp_out"))[1] + (f" ×{n}" if n > 1 else "")
+        if b.text() != txt:
+            b.setText(txt)
+        b.setStyleSheet("color:#f0b429; font-weight:bold;" if warn else
+                        f"color:{P.THEMES[self.win.theme]['RED']}; font-weight:bold;" if live else "")
+
+    def rtmp_start(self, k=0):
+        T = self.win.T
+        ff = find_ffmpeg()
+        if not ff:
+            self.win.status(T("ss_conv_noff"))
+            return False
+        cfg = dict(P.rtmp_clean(self.rtmp_cfgs[k]), kind=P.STREAM_KINDS[k])
+        if not P.rtmp_target(cfg):
+            self.win.status(T("rt_need_url").format(name=self.rtmp_cfgs[k].get("name") or P.STREAM_TAB_NAMES[k]))
+            return False
+        self.rtmp_stop(k)
+        feed = P.RtmpAudioFeed(ff, self.audio_source, self.audio_pos, cfg["asr"]) if cfg["adev"] == P.RTMP_AUDIO_OUT else None
+        self.tap.use(f"rtmp{k}", True)
+        st = TapRtmpStreamer(ff, cfg, self.tap, feed)
+        self.rtmps[k] = st
+        st.start()
+        self.rtmp_ui()
+        self.win.io_tick_start()
+        return True
+
+    def rtmp_stop(self, k=None):
+        for j in (range(P.RTMP_TABS) if k is None else [k]):
+            st, self.rtmps[j] = self.rtmps[j], None
+            if st is not None:
+                st.stop()
+                self.tap.use(f"rtmp{j}", False)
+        self.rtmp_ui()
+
+    def rtmp_menu(self):
+        T = self.win.T
+        m = QMenu(self)
+        tabs = self.rtmp_cfgs
+        ready = [k for k in range(P.RTMP_TABS) if tabs[k].get("in_all", True) and P.rtmp_target(dict(tabs[k], kind=P.STREAM_KINDS[k]))]
+        if self.rtmp_live():
+            m.addAction("■ " + T("ls_stop_all"), lambda: self.rtmp_stop())
+        else:
+            a = m.addAction("▶ " + T("ls_start_all"), lambda: [self.rtmp_start(k) for k in ready])
+            a.setEnabled(bool(ready))
+        m.addSeparator()
+        for k in range(P.RTMP_TABS):
+            nm = tabs[k].get("name") or P.STREAM_TAB_NAMES[k]
+            if self.rtmp_live(k):
+                m.addAction(T("ls_stop_n").format(n=nm), lambda kk=k: self.rtmp_stop(kk))
+            else:
+                ok = bool(P.rtmp_target(dict(tabs[k], kind=P.STREAM_KINDS[k])))
+                m.addAction(T("ls_start_n").format(n=nm) + ("" if ok else "  " + T("ls_not_set")),
+                            (lambda kk=k: self.rtmp_start(kk)) if ok else (lambda kk=k: RtmpDialog.open_for(self, kk)))
+        m.addSeparator()
+        m.addAction(T("ls_settings"), lambda: RtmpDialog.open_for(self))
+        b = self.row_btns["rtmp"]
+        m.exec(b.mapToGlobal(b.rect().bottomLeft()))
+
+    # ---- virtual microphone (Windows: the app's own DirectShow filter)
+    def vmic_name_get(self):
+        nm = getattr(self, "vmic_name", None)
+        if isinstance(nm, str) and nm.strip():
+            return nm.strip()
+        return re.sub(r'["|\r\n]', " ", f"MMP - {self.name.text()} Audio").strip()[:60]
+
+    def vmic_toggle(self, on=None):
+        on = (self.vmic is None) if on is None else on
+        self.vmic_stop()
+        if on:
+            self.vmic_start()
+        self._sync_checks()
+
+    def vmic_start(self, silent=False):
+        T, win = self.win.T, self.win
+        if not P.IS_WIN:
+            if not silent:
+                win.status(T("vmic_win_only"))
+            return False
+        ff = find_ffmpeg()
+        if not ff:
+            win.status(T("ss_conv_noff"))
+            return False
+        if not P._mmpvcam_built():
+            if silent or getattr(win, "_vcam_build_tried", False):
+                return False
+            win._vcam_build_tried = True
+            if QMessageBox.question(win, T("vcam_inst_title"), T("vcam_build_ask")) != QMessageBox.StandardButton.Yes:
+                return False
+
+            def job(prog):
+                return P._mmpvcam_build(prog)
+            self._vcam_bg(job, after=lambda: self.vmic_start(silent=True))
+            return False
+        v = P.VirtualMicSender(ff, self.audio_source, self.audio_pos, P.mmpvmic_clsid(self.num), self.vmic_name_get(), self.name.text())
+        v.cfg = P.vmic_cfg_clean(getattr(self, "vmic_cfg", None))
+        v.start()
+        self.vmic = v
+        self._sync_checks()
+        QTimer.singleShot(1500, self._vmic_poll)
+        win.mark_dirty()
+        return True
+
+    def vmic_stop(self):
+        v, self.vmic = self.vmic, None
+        if v is not None:
+            v.stop()
+            self.win.mark_dirty()
+
+    def _vmic_poll(self):
+        v = self.vmic
+        if v is None:
+            return
+        T = self.win.T
+        if v.state == "error":
+            self.vmic = None
+            self._sync_checks()
+            P.diag_log(f"virtual microphone {self.name.text()}: {v.error}")
+            self.win.status(T("vmic_err").format(name=self.name.text(), err=v.error))
+            return
+        v.cfg = P.vmic_cfg_clean(getattr(self, "vmic_cfg", None))
+        if v.state == "live" and not getattr(v, "_told", False):
+            v._told = True
+            self.win.status(T("vmic_on").format(name=self.name.text(), dev=v.want))
+        QTimer.singleShot(1000, self._vmic_poll)
+
+    def vmic_rename(self):
+        T = self.win.T
+        new, ok = QInputDialog.getText(self.win, T("vmic_rename_title"), T("vmic_rename_q"), text=self.vmic_name_get())
+        if not ok:
+            return
+        new = re.sub(r'["|\r\n]', " ", new).strip()[:60]
+        if not new or new == self.vmic_name_get():
+            return
+        if any(o is not self and o.vmic_name_get() == new for o in self.win.outs):
+            self.win.status(T("vcam_name_taken").format(name=new))
+            return
+        self.vmic_name = new
+        self.win._decorate(self.row_btns["vmic"], "🎤 " + new, "smalltext")
+        self.win.mark_dirty()
+        if self.vmic is not None:
+            self.vmic_stop()
+            QTimer.singleShot(800, self.vmic_start)
+
+    # ---- LTC timecode: the list's time (Σ) on one channel of an audio device
+    def list_time(self):
+        """(position s within this output's list, total s): the items before the one playing + where that one is."""
+        items = [it for it in self.win.items if not it.get("is_group") and it.get("output") == self.num]
+        total = sum(item_len(it) for it in items)
+        cur = self.eng.cur
+        if cur is None or cur not in items:
+            return None, total
+        before = 0.0
+        for it in items:
+            if it is cur:
+                break
+            before += item_len(it)
+        return before + max(0.0, float(self.eng._pos[0] or 0.0) - float(cur.get("in") or 0.0)), total
+
+    def tc_clock_update(self):
+        pos, _tot = self.list_time()
+        try:
+            paused = bool(self.eng.m.pause)
+            sp = float(self.eng.m.speed or 1.0)
+        except Exception:
+            paused, sp = True, 1.0
+        playing = pos is not None and not paused
+        cfg = self.tc_cfg or {}
+        run = playing or (pos is not None and not cfg.get("only_play", True))
+        self._tc_clock = (pos, time.monotonic(), playing, sp, run)
+        if cfg.get("auto"):
+            self._tc_auto(pos is not None and not paused)
+        self.tc_label()
+
+    def _tc_auto(self, playing):
+        g = self._tc
+        if g is None and playing:
+            if time.time() < getattr(self, "_tc_auto_retry", 0.0):
+                return
+            err = self.tc_start()
+            if err:
+                self._tc_auto_retry = time.time() + 10
+            else:
+                self._tc_auto_on = True
+        elif g is not None and getattr(self, "_tc_auto_on", False) and self.eng.cur is None:
+            self._tc_auto_on = False
+            self.tc_stop()
+
+    def _tc_clock_fn(self):
+        def fn():
+            c = self._tc_clock
+            if not c or c[0] is None or not c[4]:
+                return None, False
+            pos, t0, playing, sp, _run = c
+            return pos + ((time.monotonic() - t0) * sp if playing else 0.0), True
+        return fn
+
+    def tc_start(self):
+        self.tc_stop()
+        cfg = self.tc_cfg or {}
+        T = self.win.T
+        if P.sd_mod is None or np is None:
+            return T("tc_need")
+        got = P.pa_find(cfg.get("dev") or "")
+        if got is None:
+            return T("tc_no_dev")
+        idx, nch, sr = got
+        ch = int(cfg.get("ch", 1)) - 1
+        if ch >= nch:
+            return T("tc_bad_ch").format(n=nch)
+        kind = cfg.get("fps") if cfg.get("fps") in P.LTC_RATES else "25"
+        self.tc_clock_update()
+        try:
+            self._tc = P.LtcGen(idx, max(ch + 1, min(nch, 2)) if ch < 2 else ch + 1, ch, sr, kind, float(cfg.get("level", -12)),
+                                P.ltc_parse(cfg.get("start", "00:00:00:00"), kind), self._tc_clock_fn()).start()
+        except Exception as exc:
+            self._tc = None
+            P.diag_log(f"{self.name.text()}: timecode failed ({exc})")
+            return str(exc)[:200]
+        P.diag_log(f"{self.name.text()}: LTC {kind} on {cfg.get('dev')} channel {ch + 1}")
+        self.win.io_tick_start()
+        self.tc_label()
+        return ""
+
+    def tc_stop(self):
+        self._tc_auto_on = False
+        g, self._tc = self._tc, None
+        if g is not None:
+            g.stop()
+        self.tc_label()
+
+    def tc_toggle(self, on=None):
+        on = (self._tc is None) if on is None else on
+        if on:
+            cfg = self.tc_cfg or {}
+            if not cfg.get("dev"):
+                self._sync_checks()
+                TimecodeDialog.open_for(self)
+                return
+            err = self.tc_start()
+            self.tc_cfg = dict(cfg, on=not err)
+            if err:
+                self.win.status(self.win.T("tc_err").format(err=err))
+        else:
+            self.tc_cfg = dict(self.tc_cfg or {}, on=False)
+            self.tc_stop()
+        self._sync_checks()
+        self.win.mark_dirty()
+
+    def tc_label(self):
+        g = self._tc
+        txt = P._ico_split(self.win.T("btn_tc"))[1]
+        if g is not None and g.last:
+            txt += "  " + ":".join(f"{v:02d}" for v in g.last)
+        b = self.row_btns["tc"]
+        if b.text() != txt:
+            b.setText(txt)
+        # Σ: the list's time belongs to the timecode (shown only with it on, as the classic interface)
+        if g is None:
+            self.tot.setText("")
+        else:
+            lp, lt = self.list_time()
+            self.tot.setText(f"Σ {fmt_t(lp)} / {fmt_t(lt)}" if lp is not None else f"Σ —:— / {fmt_t(lt)}")
+        if (g is not None) != self.chks[3].isChecked():
+            self._sync_checks()
+
+    # ---- ST 2110 («Bits: 10 bits»)
+    def st_cfg_get(self):
+        if not isinstance(getattr(self, "st_cfg", None), dict):
+            self.st_cfg = P.st2110_clean(None, self.num)
+        return self.st_cfg
+
+    def st_needs_format(self):
+        return not (self.out_canvas() and self.out_fps_set())
+
+    def st_sdp_path(self):
+        d = os.path.join(P.app_data_dir(), "st2110")
+        return os.path.join(d, re.sub(r"[^\w\- ]+", "_", self.name.text()).strip().replace(" ", "_") + ".sdp")
+
+    def on_depth(self, i):
+        T = self.win.T
+        cb = self.combos["depth_label"]
+        if i <= 0:
+            self.st_stop(silent=False)
+            return
+        if self._st is not None:
+            return
+        if self.st_needs_format():
+            cb.setCurrentIndex(0)
+            QMessageBox.critical(self.win, T("depth_label"), T("st_need_format"))
+            return
+        cb.setCurrentIndex(0)
+        St2110Dialog(self, starting=True).exec()
+
+    def st_start(self, silent=False):
+        T = self.win.T
+        if self._st is not None:
+            return
+        ff = find_ffmpeg()
+        if not ff or np is None:
+            if not silent:
+                QMessageBox.critical(self.win, T("depth_label"), T("rec_no_ffmpeg"))
+            return
+        if self.st_needs_format():
+            if not silent:
+                QMessageBox.critical(self.win, T("depth_label"), T("st_need_format"))
+            return
+        (w, h), fps = self.out_canvas(), float(self.out_fps_set())
+        cfg = self.st_cfg_get()
+        sdp = self.st_sdp_path()
+        os.makedirs(os.path.dirname(sdp), exist_ok=True)
+        self.tap.use("st2110", True)
+        snd = TapSt2110Sender(self.name.text(), self.tap, ff, cfg, (w, h), fps, sdp)
+        snd.audio.update(self.rec_audio_spec())
+        snd.start()
+        self._st = snd
+        cb = self.combos["depth_label"]
+        cb.blockSignals(True)
+        cb.setCurrentIndex(1)
+        cb.blockSignals(False)
+        P.diag_log(f"st2110 {self.name.text()} (qt): start {w}x{h} {fps:g} fps -> {cfg['ip']}:{cfg['port']}")
+        self.win.status(T("st_on").format(name=self.name.text(), ip=cfg["ip"], port=cfg["port"]))
+        self.win.io_tick_start()
+        self.win.mark_dirty()
+
+    def st_stop(self, silent=True):
+        snd, self._st = self._st, None
+        if snd is not None:
+            threading.Thread(target=snd.finish, daemon=True).start()
+            self.tap.use("st2110", False)
+            P.diag_log(f"st2110 {self.name.text()}: stop")
+            if not silent:
+                self.win.status(self.win.T("st_off").format(name=self.name.text()))
+        cb = self.combos["depth_label"]
+        if cb.currentIndex() != 0:
+            cb.blockSignals(True)
+            cb.setCurrentIndex(0)
+            cb.blockSignals(False)
+
+    # ---- DMX / Art-Net
+    def dmx_frame(self):
+        """For the Art-Net thread: the output's picture now (RGB, top-down, at most ~960 x 540) or None."""
+        if self.eng.cur is None and self.eng.testpat is None:
+            return None
+        s = self.tap._slot
+        if s is None:
+            return None
+        if s[0] is getattr(self, "_dmx_src", None):
+            return self._dmx_ret
+        f = s[0]
+        k = max(1, -(-f.shape[1] // 960), -(-f.shape[0] // 540))
+        self._dmx_src, self._dmx_ret = f, np.ascontiguousarray(f[::k, ::k, 2::-1])
+        return self._dmx_ret
+
+    def dmx_apply(self):
+        cfg = P.dmx_clean(self.dmx)
+        self.dmx = cfg
+        mp = self._dmx
+        if cfg["on"] and np is not None:
+            if mp is None or mp.stop_ev.is_set():
+                self.tap.use("dmx", True)
+                self._dmx = P.ArtNetMapper(cfg, self.dmx_frame, name=f"dmx-{self.num}").start()
+                P.diag_log(f"{self.name.text()}: DMX / Art-Net on -> {cfg['dest']}:{cfg['port']} ({len(cfg['fixtures'])} fixtures)")
+            else:
+                mp.cfg = cfg
+        elif mp is not None:
+            mp.cfg = cfg
+            mp.stop()
+            self._dmx = None
+            self.tap.use("dmx", False)
+        self.win._decorate(self.dmx_btn, "DMX" + (" •" if cfg["on"] else ""), "icon")
+        self.win.mark_dirty()
+
+    def dmx_stop(self):
+        mp, self._dmx = self._dmx, None
+        if mp is not None:
+            mp.stop()
+            self.tap.use("dmx", False)
+
+    def close_io2(self):
+        self.rtmp_stop()
+        self.vmic_stop()
+        self.tc_stop()
+        self.dmx_stop()
+        snd, self._st = self._st, None
+        if snd is not None:
+            try:
+                snd.finish()
+            except Exception:
+                pass
+
+
+def item_len(it):
+    """Seconds an item plays (its IN-OUT part); 0 for groups, live inputs and items of unknown length."""
+    if it.get("is_group") or is_live_item(it) or it.get("is_capture") or it.get("is_ndi") or it.get("is_rtmp"):
+        return 0.0
+    d = float(it.get("dur") or 0.0)
+    end = float(it.get("out") or 0.0) or d
+    return max(0.0, end - float(it.get("in") or 0.0))
+
+
+class RtmpDialog(QDialog):
+    """«Live Stream» settings (the classic window): one tab per destination - 3 × RTMP, SRT, MPEG2-TS, Stream to LAN - with its
+    name, «Stream on», «in Start All», the destination, codec, resolution, fps, bitrates, GOP, preset, profile, CBR, zero latency,
+    the sound source; the state of each stream (connecting / on air with time, bitrate, speed, frames)."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, card, tab=None):
+        d = cls._open.get(id(card))
+        if d is None:
+            d = cls._open[id(card)] = cls(card)
+            d.show()
+        else:
+            d.raise_()
+            d.activateWindow()
+        if tab is not None:
+            d.nb.setCurrentIndex(tab)
+
+    def __init__(self, card):
+        super().__init__(card.win)
+        self.card, win = card, card.win
+        T = win.T
+        self.setWindowTitle(T("rt_title").format(name=card.name.text()))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 8, 8, 8)
+        self.nb = QTabWidget()
+        v.addWidget(self.nb)
+        self.none_lbl, self.aout_lbl = T("rt_silence"), T("rt_aout")
+        self.devs = [self.none_lbl, self.aout_lbl] + P.rtmp_audio_devices(find_ffmpeg())
+        self.codec_names = {c: (T("ls_codec_auto") if c == "auto" else n) for c, n in P.STREAM_CODECS.items()}
+        self.tabs = []
+        for k in range(P.RTMP_TABS):
+            self._build(k)
+        self.nb.setCurrentIndex(next((k for k in range(P.RTMP_TABS) if card.rtmp_live(k)), 0))
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self._refresh)
+        self.tm.start(500)
+        self._refresh()
+
+    def _build(self, k):
+        T, card = self.card.win.T, self.card
+        kind = P.STREAM_KINDS[k]
+        cfg = card.rtmp_cfgs[k]
+        body = QWidget()
+        self.nb.addTab(body, cfg.get("name") or P.STREAM_TAB_NAMES[k])
+        g = QGridLayout(body)
+        g.setContentsMargins(12, 12, 12, 12)
+        g.setVerticalSpacing(4)
+        g.setColumnStretch(1, 1)
+        g.setColumnStretch(3, 1)
+        row = [0]
+
+        def nxt():
+            row[0] += 1
+            return row[0] - 1
+        w = {}
+
+        def lab(r, col, key):
+            g.addWidget(QLabel(T(key)), r, col)
+
+        def combo(r, col, key, name, values, cur, editable=True, span=1):
+            lab(r, col, key)
+            c = QComboBox()
+            c.setEditable(editable)
+            c.addItems([str(x) for x in values])
+            c.setCurrentText(str(cur))
+            g.addWidget(c, r, col + 1, 1, span)
+            w[name] = c
+            return c
+
+        def entry(key, name, cur, pw=False, span=3):
+            r = nxt()
+            lab(r, 0, key)
+            e = QLineEdit(str(cur))
+            if pw:
+                e.setEchoMode(QLineEdit.Password)
+            g.addWidget(e, r, 1, 1, span)
+            w[name] = e
+            return e, r
+        top = QHBoxLayout()
+        on = QCheckBox(T("rt_on"))
+        on.setChecked(card.rtmp_live(k))
+        top.addWidget(on)
+        top.addStretch(1)
+        ia = QCheckBox(T("ls_in_all"))
+        ia.setChecked(cfg.get("in_all", True))
+        top.addWidget(ia)
+        g.addLayout(top, nxt(), 0, 1, 4)
+        status = QLabel("")
+        status.setProperty("kind", "hint")
+        status.setWordWrap(True)
+        g.addWidget(status, nxt(), 0, 1, 4)
+        ne, _r = entry("rt_tab_name", "name", cfg.get("name") or P.STREAM_TAB_NAMES[k], span=2)
+        ne.textChanged.connect(lambda s, i=k: self.nb.setTabText(i, s.strip()[:40] or P.STREAM_TAB_NAMES[i]))
+
+        def sep():
+            f = QFrame()
+            f.setFrameShape(QFrame.Shape.HLine)
+            g.addWidget(f, nxt(), 0, 1, 4)
+        sep()
+        lan = None
+        if kind == "rtmp":
+            sv = combo(nxt(), 0, "rt_server", "server", list(P.RTMP_SERVERS), cfg["server"], editable=False)
+            ue, _r = entry("rt_url", "url", cfg["url"])
+            ke, r = entry("rt_key", "key", cfg["key"], pw=True, span=2)
+            sk = QCheckBox(T("rt_show_key"))
+            sk.toggled.connect(lambda s_, e_=ke: e_.setEchoMode(QLineEdit.Normal if s_ else QLineEdit.Password))
+            g.addWidget(sk, r, 3)
+            sv.currentTextChanged.connect(lambda s_, u_=ue: P.RTMP_SERVERS.get(s_) and u_.setText(P.RTMP_SERVERS[s_]))
+        elif kind == "srt":
+            entry("ls_srt_url", "srt_url", cfg["srt_url"])
+            r = nxt()
+            combo(r, 0, "ls_srt_mode", "srt_mode", ["caller", "listener"], cfg.get("srt_mode", "caller"), editable=False)
+            combo(r, 2, "ls_latency", "latency", ["80", "120", "200", "500", "1000", "2000"], cfg["latency"])
+            entry("ls_pass", "passphrase", cfg["passphrase"], pw=True, span=2)
+            entry("ls_streamid", "streamid", cfg["streamid"], span=2)
+        elif kind == "ts":
+            entry("ls_ts_url", "ts_url", cfg["ts_url"])
+            hl = QLabel(T("ls_ts_hint"))
+            hl.setWordWrap(True)
+            hl.setProperty("kind", "hint")
+            g.addWidget(hl, nxt(), 0, 1, 4)
+        else:
+            combo(nxt(), 0, "ls_lan_port", "lan_port", ["8090", "8080", "8000", "9000"], cfg["lan_port"])
+            lan = QLabel("")
+            lan.setStyleSheet(f"color:{P.THEMES[card.win.theme]['ACCENT']};")
+            lan.setCursor(Qt.PointingHandCursor)
+            lan.setWordWrap(True)
+            lan.mousePressEvent = lambda _e, kk=k: __import__("webbrowser").open(
+                P.LanHlsServer.urls(int(card.rtmp_cfgs[kk].get("lan_port", 8090)))[0])
+            g.addWidget(lan, nxt(), 0, 1, 4)
+            hl = QLabel(T("ls_lan_hint"))
+            hl.setWordWrap(True)
+            hl.setProperty("kind", "hint")
+            g.addWidget(hl, nxt(), 0, 1, 4)
+        sep()
+        r = nxt()
+        if kind == "ts":
+            lab(r, 0, "ls_codec")
+            g.addWidget(QLabel(T("ls_ts_codec")), r, 1, 1, 3)
+        else:
+            combo(r, 0, "ls_codec", "codec", list(self.codec_names.values()),
+                  self.codec_names.get(cfg.get("codec", "auto"), self.codec_names["auto"]), editable=False, span=3)
+        r = nxt()
+        combo(r, 0, "rt_res", "res", P.RTMP_RESOLUTIONS, cfg["res"])
+        combo(r, 2, "rt_fps", "fps", ["24", "25", "30", "50", "60"], f"{float(cfg['fps']):g}")
+        r = nxt()
+        combo(r, 0, "rt_vbr", "vbr", ["1500", "2500", "4500", "6000", "8000", "12000"], cfg["vbr"])
+        flags = {}
+        if kind != "ts":
+            combo(r, 2, "rt_gop", "gop", ["1", "2", "4"], f"{float(cfg['gop']):g}")
+            r = nxt()
+            combo(r, 0, "rt_preset", "preset", P.RTMP_X264, cfg["preset"], editable=False)
+            combo(r, 2, "rt_profile", "profile", P.RTMP_PROFILES, cfg["profile"], editable=False)
+            fl = QHBoxLayout()
+            fl.setSpacing(16)
+            for key, lb in (("cbr", "rt_cbr"), ("zerolat", "rt_zerolat")):
+                c = QCheckBox(T(lb))
+                c.setChecked(bool(cfg[key]))
+                fl.addWidget(c)
+                flags[key] = c
+            fl.addStretch(1)
+            g.addLayout(fl, nxt(), 0, 1, 4)
+        sep()
+        adev = self.none_lbl if not cfg["adev"] else self.aout_lbl if cfg["adev"] == P.RTMP_AUDIO_OUT else cfg["adev"]
+        combo(nxt(), 0, "rt_adev", "adev", self.devs, adev, editable=False, span=3)
+        r = nxt()
+        combo(r, 0, "rt_abr", "abr", ["96", "128", "160", "192", "256", "320"], cfg["abr"])
+        combo(r, 2, "rt_asr", "asr", ["44100", "48000"], cfg["asr"])
+        hl = QLabel(T("rt_hint"))
+        hl.setWordWrap(True)
+        hl.setFixedWidth(560)
+        hl.setMinimumHeight(hl.heightForWidth(560) + 6)
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl, nxt(), 0, 1, 4)
+        g.setRowStretch(row[0], 1)
+
+        def collect():
+            def num(x, d):
+                try:
+                    return float(str(x).replace(",", "."))
+                except ValueError:
+                    return d
+            gt = lambda n, d="": (w[n].currentText() if isinstance(w[n], QComboBox) else w[n].text()) if n in w else d
+            res = gt("res").strip()
+            ad = gt("adev")
+            c = P.rtmp_clean({"server": gt("server", cfg["server"]), "url": gt("url", cfg["url"]), "key": gt("key", cfg["key"]),
+                              "res": "Output" if res.lower().startswith("output") else res,
+                              "fps": num(gt("fps"), 30), "vbr": int(num(gt("vbr"), 4500)), "gop": num(gt("gop", "2"), 2),
+                              "preset": gt("preset", cfg["preset"]), "profile": gt("profile", cfg["profile"]),
+                              "cbr": flags["cbr"].isChecked() if "cbr" in flags else cfg["cbr"],
+                              "zerolat": flags["zerolat"].isChecked() if "zerolat" in flags else cfg["zerolat"],
+                              "abr": int(num(gt("abr"), 160)), "asr": int(num(gt("asr"), 44100)),
+                              "adev": "" if ad == self.none_lbl else P.RTMP_AUDIO_OUT if ad == self.aout_lbl else ad,
+                              "codec": next((c_ for c_, n_ in self.codec_names.items() if n_ == gt("codec")), cfg.get("codec", "auto")),
+                              "kind": kind, "in_all": ia.isChecked(), "srt_url": gt("srt_url", cfg["srt_url"]),
+                              "srt_mode": gt("srt_mode", cfg.get("srt_mode", "caller")), "latency": int(num(gt("latency", cfg["latency"]), 200)),
+                              "passphrase": gt("passphrase", cfg["passphrase"]), "streamid": gt("streamid", cfg["streamid"]),
+                              "ts_url": gt("ts_url", cfg["ts_url"]), "lan_port": int(num(gt("lan_port", cfg["lan_port"]), 8090))})
+            c["name"] = gt("name").strip()[:40] or P.STREAM_TAB_NAMES[k]
+            card.rtmp_cfgs[k] = c
+            return c
+
+        def toggle(v_):
+            collect()
+            if v_:
+                if not card.rtmp_start(k):
+                    on.blockSignals(True)
+                    on.setChecked(False)
+                    on.blockSignals(False)
+            else:
+                card.rtmp_stop(k)
+            card.win.mark_dirty()
+        on.toggled.connect(toggle)
+        self.tabs.append({"collect": collect, "on": on, "status": status, "k": k, "lan": lan})
+
+    def _refresh(self):
+        T, card = self.card.win.T, self.card
+        for t in self.tabs:
+            k = t["k"]
+            st = card.rtmps[k]
+            live = card.rtmp_live(k)
+            if t["on"].isChecked() != live:
+                t["on"].blockSignals(True)
+                t["on"].setChecked(live)
+                t["on"].blockSignals(False)
+            if st is None:
+                t["status"].setText(T("rt_idle"))
+            elif st.state == "starting":
+                t["status"].setText(T("rt_connecting"))
+            elif st.state == "live":
+                up = int(time.monotonic() - st.stats["t0"])
+                t["status"].setText(T("rt_live").format(t=P.fmt_duration(up), br=st.stats["bitrate"] or "-", sp=st.stats["speed"] or "-",
+                                                         fr=st.stats["frames"]))
+            if t["lan"] is not None:
+                port = int(card.rtmp_cfgs[k].get("lan_port", 8090))
+                t["lan"].setText(("● " if live else "") + "   ".join(P.LanHlsServer.urls(port)))
+
+    def closeEvent(self, e):
+        for t in self.tabs:
+            t["collect"]()
+        self.card.win.mark_dirty()
+        RtmpDialog._open.pop(id(self.card), None)
+        super().closeEvent(e)
+
+
+class TimecodeDialog(QDialog):
+    """«Timecode (LTC)» (the classic window): device and channel, fps, level, start timecode, only while playing, auto play, the
+    LTC now and Σ, Start / Stop / Close. (The classic interface picks the device / channel in Audio Options › Hardware: here,
+    until that window is in Qt, they are chosen in this window.)"""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, card):
+        d = cls._open.get(id(card))
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls._open[id(card)] = cls(card)
+        d.show()
+
+    def __init__(self, card):
+        super().__init__(card.win)
+        self.card, win = card, card.win
+        T = win.T
+        cfg = dict(card.tc_cfg or {})
+        self.setWindowTitle(f"{card.name.text()} — Timecode (LTC)")
+        g = QGridLayout(self)
+        g.setContentsMargins(12, 12, 12, 12)
+
+        def hint(text, row):
+            hl = QLabel(text)
+            hl.setWordWrap(True)
+            hl.setFixedWidth(470)
+            hl.setMinimumHeight(hl.heightForWidth(470) + 6)
+            hl.setProperty("kind", "hint")
+            g.addWidget(hl, row, 0, 1, 3)
+        hint(T("tc_hint"), 0)
+        self.names, labels = self._devs()
+        g.addWidget(QLabel(T("tc_dev")), 1, 0)
+        self.dev = QComboBox()
+        self.dev.addItems([T("tc_dev_none")] + labels)
+        self.dev.setMinimumWidth(330)
+        if cfg.get("dev") in self.names:
+            self.dev.setCurrentIndex(1 + self.names.index(cfg["dev"]))
+        g.addWidget(self.dev, 1, 1, 1, 2)
+        g.addWidget(QLabel(T("tc_ch")), 2, 0)
+        self.ch = QSpinBox()
+        self.ch.setRange(1, 64)
+        self.ch.setValue(int(cfg.get("ch", 1)))
+        g.addWidget(self.ch, 2, 1)
+        g.addWidget(QLabel(T("tc_fps")), 3, 0)
+        self.fps = QComboBox()
+        self.fps.addItems(list(P.LTC_RATES))
+        self.fps.setCurrentText(cfg.get("fps", "25") if cfg.get("fps") in P.LTC_RATES else "25")
+        g.addWidget(self.fps, 3, 1)
+        g.addWidget(QLabel(T("tc_level")), 4, 0)
+        self.lvl = QSpinBox()
+        self.lvl.setRange(-30, 0)
+        self.lvl.setValue(int(cfg.get("level", -12)))
+        g.addWidget(self.lvl, 4, 1)
+        g.addWidget(QLabel(T("tc_start")), 5, 0)
+        self.start = QLineEdit(cfg.get("start", "00:00:00:00"))
+        self.start.setFixedWidth(110)
+        g.addWidget(self.start, 5, 1)
+        self.only = QCheckBox(T("tc_only_play"))
+        self.only.setChecked(cfg.get("only_play", True))
+        g.addWidget(self.only, 6, 0, 1, 2)
+        self.auto = QCheckBox(T("tc_auto"))
+        self.auto.setChecked(bool(cfg.get("auto")))
+        self.auto.setToolTip(T("tc_auto_tip"))
+        self.auto.toggled.connect(lambda v_: (setattr(card, "tc_cfg", dict(card.tc_cfg or {}, auto=bool(v_))), card.win.io_tick_start()))
+        g.addWidget(self.auto, 6, 2)
+        self.info = QLabel("")
+        self.info.setProperty("kind", "time")
+        g.addWidget(self.info, 7, 0, 1, 3)
+        self.msg = QLabel("")
+        self.msg.setProperty("kind", "hint")
+        self.msg.setWordWrap(True)
+        g.addWidget(self.msg, 8, 0, 1, 3)
+        bar = QHBoxLayout()
+        bar.addWidget(win.kbtn("tc_go", self._start, "accent"))
+        bar.addWidget(win.kbtn("tc_stop_b", self._stop))
+        bar.addStretch(1)
+        bar.addWidget(win.kbtn("btn_close", self.close))
+        g.addLayout(bar, 9, 0, 1, 3)
+        if not labels:
+            self.msg.setText(T("tc_need") if P.sd_mod is None else T("tc_no_dev"))
+        g.setSizeConstraint(QLayout.SetFixedSize)
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self._tick)
+        self.tm.start(100)
+
+    def _devs(self):
+        T = self.card.win.T
+        try:
+            devs = P.pa_devices()
+        except Exception:
+            devs = []
+        taken = [(str((o.audio or {}).get("dev") or ""), o.name.text()) for o in self.card.win.outs if getattr(o, "audio", None)]
+
+        def in_use(api, nm):
+            key = P.pa_dev_name(api, nm)
+            return next((on for d, on in taken if d and d == key), None)
+        names = [P.pa_dev_name(api, nm) for api, nm, _c, _sr in devs]
+        labels = [f"{nm}  ({api}, {c} ch)" + (f"  — {T('tc_in_use').format(o=in_use(api, nm))}" if in_use(api, nm) else "")
+                  for api, nm, c, _sr in devs]
+        return names, labels
+
+    def _read(self):
+        i = self.dev.currentIndex() - 1
+        return {"dev": self.names[i] if 0 <= i < len(self.names) else "", "ch": self.ch.value(),
+                "fps": self.fps.currentText() if self.fps.currentText() in P.LTC_RATES else "25", "level": self.lvl.value(),
+                "only_play": self.only.isChecked(), "auto": self.auto.isChecked(), "start": self.start.text().strip() or "00:00:00:00"}
+
+    def _start(self):
+        c = self.card
+        c.tc_cfg = dict(self._read(), on=True)
+        err = c.tc_start()
+        if err:
+            c.tc_cfg["on"] = False
+        self.msg.setText(err or self.card.win.T("tc_running"))
+        c._sync_checks()
+        c.win.mark_dirty()
+
+    def _stop(self):
+        c = self.card
+        c.tc_cfg = dict(self._read(), on=False)
+        c.tc_stop()
+        self.msg.setText(self.card.win.T("tc_stopped"))
+        c._sync_checks()
+        c.win.mark_dirty()
+
+    def _tick(self):
+        g = self.card._tc
+        pos, tot = self.card.list_time()
+        tctxt = ":".join(f"{v:02d}" for v in g.last) if (g is not None and g.last) else "--:--:--:--"
+        self.info.setText(f"LTC {tctxt}     Σ {P.fmt_duration(pos or 0.0)} / {P.fmt_duration(tot)}")
+
+    def closeEvent(self, e):
+        c = self.card
+        c.tc_cfg = dict(self._read(), on=c._tc is not None)
+        c.win.mark_dirty()
+        TimecodeDialog._open.pop(id(c), None)
+        super().closeEvent(e)
+
+
+class St2110Dialog(QDialog):
+    """ST 2110 options of an output (the classic window): destination, ports, sound, TTL, network card, the bandwidth."""
+
+    def __init__(self, card, starting=False):
+        super().__init__(card.win)
+        self.card, self.starting = card, starting
+        T = card.win.T
+        cfg = dict(card.st_cfg_get())
+        self.setWindowTitle(T("st_dlg_title").format(name=card.name.text()))
+        g = QGridLayout(self)
+        g.setContentsMargins(14, 14, 14, 14)
+        hl = QLabel(T("st_dlg_intro"))
+        hl.setWordWrap(True)
+        hl.setFixedWidth(440)
+        hl.setMinimumHeight(hl.heightForWidth(440) + 6)
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl, 0, 0, 1, 3)
+        self.vs = {}
+        rows = (("ip", "st_dlg_ip", 140), ("port", "st_dlg_port", 80), ("aport", "st_dlg_aport", 80), ("ttl", "st_dlg_ttl", 60),
+                ("iface", "st_dlg_iface", 140))
+        for k, (key, lab, wd) in enumerate(rows, start=1):
+            g.addWidget(QLabel(T(lab)), k, 0)
+            e = QLineEdit(str(cfg[key]))
+            e.setFixedWidth(wd)
+            g.addWidget(e, k, 1)
+            self.vs[key] = e
+        self.aud = QCheckBox(T("st_dlg_audio"))
+        self.aud.setChecked(bool(cfg["audio"]))
+        g.addWidget(self.aud, len(rows) + 1, 0, 1, 2)
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        self.info.setFixedWidth(440)
+        self.info.setProperty("kind", "hint")
+        g.addWidget(self.info, len(rows) + 2, 0, 1, 3)
+        self.aud.toggled.connect(self._upd)
+        self._upd()
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        b = QPushButton(T("st_dlg_start") if starting else "OK")
+        b.clicked.connect(self._ok)
+        bar.addWidget(b)
+        b = QPushButton(T("yt_btn_cancel"))
+        b.clicked.connect(self.reject)
+        bar.addWidget(b)
+        g.addLayout(bar, len(rows) + 3, 0, 1, 3)
+        g.setSizeConstraint(QLayout.SetFixedSize)
+
+    def _upd(self, *_a):
+        T, c = self.card.win.T, self.card
+        sz, fps = c.out_canvas(), c.out_fps_set()
+        if sz and fps:
+            mb = P.st2110_mbps(sz, fps, self.aud.isChecked())
+            self.info.setText(T("st_dlg_rate").format(w=sz[0], h=sz[1], fps=f"{fps:g}", mb=f"{mb:,.0f}".replace(",", " "),
+                                                      warn=T("st_dlg_gbe") if mb > 950 else "", sdp=c.st_sdp_path()))
+            self.info.setMinimumHeight(self.info.heightForWidth(440) + 6)
+
+    def _ok(self):
+        c = self.card
+        c.st_cfg = P.st2110_clean({k: e.text() for k, e in self.vs.items()} | {"audio": self.aud.isChecked()}, c.num)
+        self.accept()
+        if self.starting or c._st is not None:
+            c.st_stop()
+            c.st_start()
+        c.win.mark_dirty()
+
+
+class DmxScreen(QWidget):
+    """The DMX window's simulated screen: the output's own picture, the fixtures over it with the colours sent to each cell
+    (drag = move, corner of the selected one = resize, click = select)."""
+
+    def __init__(self, dlg):
+        super().__init__(dlg)
+        self.dlg = dlg
+        self.drag = None
+        self.setMinimumSize(560, 320)
+        self.setCursor(Qt.CrossCursor)
+        self.img = None
+
+    def geo(self):
+        c = self.dlg.card
+        sz = c.out_size()
+        ar = sz[0] / max(1, sz[1])
+        cw, ch = self.width(), self.height()
+        sw = min(cw - 20, (ch - 20) * ar)
+        sh = sw / ar
+        return (cw - sw) / 2, (ch - sh) / 2, sw, sh
+
+    def paintEvent(self, e):
+        d = self.dlg
+        cfg, th = d.cfg, P.THEMES[d.card.win.theme]
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("black"))
+        x0, y0, sw, sh = self.geo()
+        p.setPen(QPen(QColor(th["MUTED"]), 2))
+        p.drawRect(QRectF(x0 - 2, y0 - 2, sw + 4, sh + 4))
+        s = d.card.tap._slot
+        if s is not None and d.card.eng.cur is not None:
+            f = s[0]
+            if self.img is None or self.img[0] is not f:
+                self.img = (f, QImage(f.data, f.shape[1], f.shape[0], f.strides[0], QImage.Format_RGB32))
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(QRectF(x0, y0, sw, sh), self.img[1])
+        mp = d.card._dmx
+        colors = mp.colors if mp is not None else {}
+        f8 = QFont(P.UI_FONT)
+        f8.setPointSize(8)
+        f8.setBold(True)
+        p.setFont(f8)
+        for k, fx in enumerate(cfg["fixtures"]):
+            fx0, fy0 = x0 + fx["x"] * sw, y0 + fx["y"] * sh
+            fx1, fy1 = fx0 + fx["w"] * sw, fy0 + fx["h"] * sh
+            cells = colors.get(k)
+            if cells is not None and fx["cols"] * fx["rows"] <= 600:
+                cw_, ch_ = (fx1 - fx0) / fx["cols"], (fy1 - fy0) / fx["rows"]
+                for j in range(fx["rows"]):
+                    for i in range(fx["cols"]):
+                        r_, g_, b_ = (int(max(0, min(255, v))) for v in cells[j * fx["cols"] + i])
+                        rc = QRectF(fx0 + i * cw_, fy0 + j * ch_, cw_, ch_)
+                        p.fillRect(rc, QColor(r_, g_, b_))
+                        if fx["cols"] * fx["rows"] > 1:
+                            p.setPen(QPen(QColor("#333333"), 1))
+                            p.drawRect(rc)
+            sel = k == d.sel
+            col = QColor(th["ACCENT"] if sel else ("#ffffff" if fx.get("on", True) else "#777777"))
+            p.setPen(QPen(col, 2 if sel else 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(fx0, fy0, fx1 - fx0, fy1 - fy0))
+            p.drawText(QPointF(fx0 + 3, fy0 + 12), f"{fx['name']}  {fx['univ']}.{fx['addr']}")
+            if sel:
+                p.fillRect(QRectF(fx1 - 7, fy1 - 7, 8, 8), col)
+        p.end()
+
+    def hit(self, x, y):
+        d = self.dlg
+        x0, y0, sw, sh = self.geo()
+        for k in range(len(d.cfg["fixtures"]) - 1, -1, -1):
+            f = d.cfg["fixtures"][k]
+            fx0, fy0 = x0 + f["x"] * sw, y0 + f["y"] * sh
+            fx1, fy1 = fx0 + f["w"] * sw, fy0 + f["h"] * sh
+            if fx1 - 10 <= x <= fx1 + 3 and fy1 - 10 <= y <= fy1 + 3 and k == d.sel:
+                return k, "size"
+            if fx0 <= x <= fx1 and fy0 <= y <= fy1:
+                return k, "move"
+        return None, None
+
+    def mousePressEvent(self, e):
+        d = self.dlg
+        x, y = e.position().x(), e.position().y()
+        k, what = self.hit(x, y)
+        d.select(k)
+        self.drag = (what, x, y, dict(d.cfg["fixtures"][k])) if k is not None else None
+
+    def mouseMoveEvent(self, e):
+        d = self.dlg
+        if not self.drag or d.sel is None:
+            return
+        what, sx, sy, f0 = self.drag
+        _x0, _y0, sw, sh = self.geo()
+        dx, dy = (e.position().x() - sx) / sw, (e.position().y() - sy) / sh
+        f = d.cfg["fixtures"][d.sel]
+        if what == "move":
+            f["x"], f["y"] = round(f0["x"] + dx, 4), round(f0["y"] + dy, 4)
+        else:
+            f["w"], f["h"] = round(max(0.005, f0["w"] + dx), 4), round(max(0.005, f0["h"] + dy), 4)
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.drag is not None:
+            self.drag = None
+            self.dlg.push()
+
+
+class DmxDialog(QDialog):
+    """«DMX / Art-Net» (the classic window): fixtures over a simulated screen with the output's picture; the colours under them go
+    out as Art-Net - network card, destination (broadcast), port, fps, master, ArtSync, 512-channel packets, what happens without a
+    picture; the fixtures (universe, address, mode incl. moving heads, cells, gain, gamma, colour / cell order, active)."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, card):
+        d = cls._open.get(id(card))
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls._open[id(card)] = cls(card)
+        d.show()
+
+    def __init__(self, card):
+        super().__init__(card.win)
+        from PySide6.QtWidgets import QGroupBox
+        self.card, win = card, card.win
+        T = win.T
+        self.cfg = P.dmx_clean(card.dmx)
+        card.dmx = self.cfg
+        self.sel, self.lock = None, False
+        self.setWindowTitle(f"{card.name.text()} — DMX / Art-Net")
+        self.resize(1180, 760)
+        self.setMinimumSize(980, 640)
+        h = QHBoxLayout(self)
+        left = QVBoxLayout()
+        h.addLayout(left, 1)
+        hl = QLabel(T("dmx_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        left.addWidget(hl)
+        self.scr = DmxScreen(self)
+        left.addWidget(self.scr, 1)
+        right = QVBoxLayout()
+        rw = QWidget()
+        rw.setFixedWidth(450)
+        rw.setLayout(right)
+        h.addWidget(rw)
+        cfg = self.cfg
+        gen = QGroupBox("Art-Net")
+        g = QGridLayout(gen)
+        right.addWidget(gen)
+        self.v_on = QCheckBox(T("dmx_on"))
+        self.v_on.setChecked(cfg["on"])
+        self.v_on.toggled.connect(lambda v_: (cfg.__setitem__("on", bool(v_)), self.push()))
+        g.addWidget(self.v_on, 0, 0, 1, 3)
+        self.ifs = P.local_ipv4()
+        g.addWidget(QLabel(T("dmx_iface")), 1, 0)
+        self.v_if = QComboBox()
+        self.v_if.addItems([T("dmx_if_all")] + [lab for _ip, lab, _m in self.ifs])
+        self.v_if.setCurrentIndex(next((i + 1 for i, (ip, _l, _m) in enumerate(self.ifs) if ip == cfg["iface"]), 0))
+        self.v_if.currentIndexChanged.connect(self.gen_changed)
+        g.addWidget(self.v_if, 1, 1, 1, 2)
+        g.addWidget(QLabel(T("dmx_dest")), 2, 0)
+        self.v_dest = QLineEdit(cfg["dest"])
+        self.v_dest.editingFinished.connect(self.gen_changed)
+        g.addWidget(self.v_dest, 2, 1)
+        b = QPushButton(T("sync_broadcast"))
+        b.clicked.connect(self._bcast)
+        g.addWidget(b, 2, 2)
+        g.addWidget(QLabel(T("dmx_port")), 3, 0)
+        self.v_port = QSpinBox()
+        self.v_port.setRange(1, 65535)
+        self.v_port.setValue(int(cfg["port"]))
+        self.v_port.valueChanged.connect(self.gen_changed)
+        g.addWidget(self.v_port, 3, 1)
+        g.addWidget(QLabel("FPS"), 4, 0)
+        self.v_fps = QSpinBox()
+        self.v_fps.setRange(1, 60)
+        self.v_fps.setValue(int(cfg["fps"]))
+        self.v_fps.valueChanged.connect(self.gen_changed)
+        g.addWidget(self.v_fps, 4, 1)
+        g.addWidget(QLabel(T("dmx_master")), 5, 0)
+        self.v_m = QSlider(Qt.Orientation.Horizontal)
+        self.v_m.setRange(0, 100)
+        self.v_m.setValue(int(cfg["master"]))
+        self.v_ms = QSpinBox()
+        self.v_ms.setRange(0, 100)
+        self.v_ms.setValue(int(cfg["master"]))
+        self.v_m.valueChanged.connect(self.v_ms.setValue)
+        self.v_ms.valueChanged.connect(self.v_m.setValue)
+        self.v_ms.valueChanged.connect(self.gen_changed)
+        g.addWidget(self.v_m, 5, 1)
+        g.addWidget(self.v_ms, 5, 2)
+        self.v_sync = QCheckBox("ArtSync")
+        self.v_sync.setChecked(cfg["sync"])
+        self.v_sync.toggled.connect(self.gen_changed)
+        g.addWidget(self.v_sync, 6, 0)
+        self.v_full = QCheckBox(T("dmx_full"))
+        self.v_full.setChecked(cfg["full"])
+        self.v_full.toggled.connect(self.gen_changed)
+        g.addWidget(self.v_full, 6, 1, 1, 2)
+        g.addWidget(QLabel(T("dmx_stop")), 7, 0)
+        self.v_stop = QComboBox()
+        self.v_stop.addItems([T("dmx_stop_black"), T("dmx_stop_hold")])
+        self.v_stop.setCurrentIndex(1 if cfg["stop"] == "hold" else 0)
+        self.v_stop.currentIndexChanged.connect(self.gen_changed)
+        g.addWidget(self.v_stop, 7, 1, 1, 2)
+        fxf = QGroupBox(T("dmx_fixtures"))
+        fv = QVBoxLayout(fxf)
+        right.addWidget(fxf, 1)
+        self.tv = QTableWidget(0, 5)
+        self.tv.setHorizontalHeaderLabels([T("dmx_name"), T("dmx_univ"), T("dmx_addr"), T("dmx_mode"), T("dmx_cells")])
+        self.tv.verticalHeader().setVisible(False)
+        self.tv.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tv.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tv.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tv.setFixedHeight(140)
+        from PySide6.QtWidgets import QHeaderView
+        hh = self.tv.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.Stretch)
+        for i_ in range(1, 5):
+            hh.setSectionResizeMode(i_, QHeaderView.ResizeToContents)
+        self.tv.itemSelectionChanged.connect(lambda: self.select(self.tv.currentRow() if self.tv.selectedItems() else None, False))
+        fv.addWidget(self.tv)
+        fb = QHBoxLayout()
+        for key, fn in (("dmx_add", self.add_fx), ("dmx_dup", self.dup_fx), ("dmx_del", self.del_fx)):
+            b = QPushButton(P._ico_split(T(key))[1].lstrip("＋ ") if key != "dmx_add" else T(key))
+            b.clicked.connect(fn)
+            fb.addWidget(b)
+        fb.addStretch(1)
+        fv.addLayout(fb)
+        pg = QGridLayout()
+        fv.addLayout(pg)
+        self.pv = {}
+        rows_ = [("name", "dmx_name"), ("univ", "dmx_univ"), ("addr", "dmx_addr"), ("cols", "dmx_cols"), ("rows", "dmx_rows"),
+                 ("gain", "dmx_gain"), ("gamma", "Gamma")]
+        for r_, (key, lab) in enumerate(rows_):
+            rr, cc = (0, 0) if key == "name" else ((r_ + 1) // 2, ((r_ + 1) % 2) * 2)
+            pg.addWidget(QLabel(T(lab) if lab.startswith("dmx_") else lab), rr, cc)
+            e = QLineEdit()
+            e.editingFinished.connect(self.prop_changed)
+            pg.addWidget(e, rr, cc + 1, 1, 3 if key == "name" else 1)
+            self.pv[key] = e
+        r0 = (len(rows_) + 1) // 2 + 1
+        self.mode_names = {m: T("dmx_m_" + m) for m in P.DMX_MODES}
+        self.pix_names = {p_: T("dmx_p_" + p_) for p_ in P.DMX_PIX_ORDERS}
+        self.cbm, self.cbo, self.cbp = QComboBox(), QComboBox(), QComboBox()
+        self.cbm.addItems(list(self.mode_names.values()))
+        self.cbo.addItems(list(P.DMX_ORDERS))
+        self.cbp.addItems(list(self.pix_names.values()))
+        for k, (lab, cb) in enumerate((("dmx_mode", self.cbm), ("dmx_order", self.cbo), ("dmx_pix", self.cbp))):
+            pg.addWidget(QLabel(T(lab)), r0 + k, 0)
+            pg.addWidget(cb, r0 + k, 1, 1, 3)
+            cb.activated.connect(lambda _i: self.prop_changed())
+        self.pv_on = QCheckBox(T("dmx_fx_on"))
+        self.pv_on.toggled.connect(lambda _v: self.prop_changed())
+        pg.addWidget(self.pv_on, r0 + 3, 1, 1, 3)
+        self.info = QLabel("")
+        self.info.setProperty("kind", "hint")
+        self.info.setWordWrap(True)
+        pg.addWidget(self.info, r0 + 4, 0, 1, 4)
+        self.rbf = QGroupBox(T("dmx_rb_title"))
+        rg = QGridLayout(self.rbf)
+        self.rbv = {}
+        for i_, (k_, _d) in enumerate(P.DMX_RB_KEYS):
+            rg.addWidget(QLabel(T("dmx_rb_" + k_)), i_, 0)
+            sl = QSlider(Qt.Orientation.Horizontal)
+            sl.setRange(0, 1000)
+            lb = QLabel("")
+            lb.setFixedWidth(46)
+            sl.valueChanged.connect(lambda v_, l_=lb: l_.setText(f"{v_ / 10:.0f} %"))
+            sl.valueChanged.connect(lambda _v: self.rb_changed())
+            rg.addWidget(sl, i_, 1)
+            rg.addWidget(lb, i_, 2)
+            self.rbv[k_] = sl
+        rg.addWidget(QLabel(T("dmx_rb_color")), len(P.DMX_RB_KEYS), 0)
+        self.rb_cnames = {"cmy": T("dmx_rb_cmy"), "white": T("dmx_rb_white")}
+        self.rbc = QComboBox()
+        self.rbc.addItems(list(self.rb_cnames.values()))
+        self.rbc.activated.connect(lambda _i: self.rb_changed())
+        rg.addWidget(self.rbc, len(P.DMX_RB_KEYS), 1, 1, 2)
+        pg.addWidget(self.rbf, r0 + 5, 0, 1, 4)
+        self.rbf.hide()
+        self.status = QLabel("")
+        self.status.setProperty("kind", "hint")
+        self.status.setWordWrap(True)
+        right.addWidget(self.status)
+        card.tap.use("dmxview", True)
+        self.fill_list()
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self._tick)
+        self.tm.start(33)
+
+    def push(self):
+        self.card.dmx = P.dmx_clean(self.cfg)
+        self.cfg.update(self.card.dmx)
+        self.card.dmx_apply()
+
+    def _bcast(self):
+        i = self.v_if.currentIndex() - 1
+        ip = self.ifs[i] if 0 <= i < len(self.ifs) else None
+        self.v_dest.setText(P.dmx_broadcast(ip[0], ip[2]) if ip else "255.255.255.255")
+        self.gen_changed()
+
+    def gen_changed(self, *_a):
+        if self.lock:
+            return
+        cfg = self.cfg
+        i = self.v_if.currentIndex() - 1
+        cfg["iface"] = self.ifs[i][0] if 0 <= i < len(self.ifs) else "0.0.0.0"
+        d = self.v_dest.text().strip()
+        if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", d):
+            cfg["dest"] = d
+        cfg["port"], cfg["fps"], cfg["master"] = self.v_port.value(), self.v_fps.value(), self.v_ms.value()
+        cfg["sync"], cfg["full"] = self.v_sync.isChecked(), self.v_full.isChecked()
+        cfg["stop"] = "hold" if self.v_stop.currentIndex() == 1 else "black"
+        self.push()
+
+    def end_of(self, k):
+        f = self.cfg["fixtures"][k]
+        cells = P.dmx_layout(self.cfg["fixtures"])[k]
+        if not cells:
+            return f["univ"], f["addr"]
+        u, c = cells[-1]
+        return u, c + P.DMX_MODES[f["mode"]]
+
+    def fill_list(self):
+        self.lock = True
+        fx = self.cfg["fixtures"]
+        self.tv.setRowCount(len(fx))
+        for k, f in enumerate(fx):
+            for c, val in enumerate((("" if f.get("on", True) else "⏸ ") + f["name"], f["univ"], f["addr"], f["mode"].upper(),
+                                     f"{f['cols']}×{f['rows']}")):
+                it = QTableWidgetItem(str(val))
+                if c:
+                    it.setTextAlignment(Qt.AlignCenter)
+                self.tv.setItem(k, c, it)
+        if self.sel is not None and self.sel < len(fx):
+            self.tv.selectRow(self.sel)
+        else:
+            self.tv.clearSelection()
+        self.lock = False
+        self.show_props()
+
+    def select(self, k, sync_table=True):
+        if self.lock:
+            return
+        self.sel = k
+        if sync_table:
+            self.lock = True
+            if k is None:
+                self.tv.clearSelection()
+            else:
+                self.tv.selectRow(k)
+            self.lock = False
+        self.show_props()
+        self.scr.update()
+
+    def show_props(self):
+        T = self.card.win.T
+        k = self.sel
+        self.lock = True
+        if k is None or k >= len(self.cfg["fixtures"]):
+            for e in self.pv.values():
+                e.setText("")
+            self.info.setText(T("dmx_none_sel"))
+            self.rbf.hide()
+        else:
+            f = self.cfg["fixtures"][k]
+            for key in ("name", "univ", "addr", "cols", "rows", "gain"):
+                self.pv[key].setText(str(f[key]))
+            self.pv["gamma"].setText(f"{f['gamma']:g}")
+            self.cbm.setCurrentText(self.mode_names[f["mode"]])
+            self.cbo.setCurrentText(f["order"])
+            self.cbp.setCurrentText(self.pix_names[f["pix"]])
+            self.pv_on.setChecked(f.get("on", True))
+            eu, ec = self.end_of(k)
+            self.info.setText(T("dmx_uses").format(n=P.dmx_fixture_channels(f), u=f["univ"], a=f["addr"], eu=eu, ec=ec))
+            if f["mode"] in P.DMX_ROBOTS:
+                rb = P.dmx_rb_clean(f.get("rb"))
+                for kk, _d in P.DMX_RB_KEYS:
+                    self.rbv[kk].setValue(int(round(rb[kk] * 10)))
+                self.rbc.setCurrentText(self.rb_cnames[rb["color"]])
+                self.rbf.show()
+            else:
+                self.rbf.hide()
+        self.lock = False
+
+    def prop_changed(self):
+        k = self.sel
+        if self.lock or k is None or k >= len(self.cfg["fixtures"]):
+            return
+        f = dict(self.cfg["fixtures"][k])
+        f["name"] = self.pv["name"].text() or f["name"]
+        for key in ("univ", "addr", "cols", "rows", "gain"):
+            try:
+                f[key] = int(float(self.pv[key].text()))
+            except ValueError:
+                pass
+        try:
+            f["gamma"] = float(self.pv["gamma"].text().replace(",", "."))
+        except ValueError:
+            pass
+        f["mode"] = next((m for m, n in self.mode_names.items() if n == self.cbm.currentText()), f["mode"])
+        f["order"] = self.cbo.currentText() if self.cbo.currentText() in P.DMX_ORDERS else f["order"]
+        f["pix"] = next((p_ for p_, n in self.pix_names.items() if n == self.cbp.currentText()), f["pix"])
+        f["on"] = self.pv_on.isChecked()
+        self.cfg["fixtures"][k] = P.dmx_fixture_clean(f, k + 1)
+        self.push()
+        self.fill_list()
+        self.scr.update()
+
+    def rb_changed(self):
+        k = self.sel
+        if self.lock or k is None or k >= len(self.cfg["fixtures"]):
+            return
+        f = self.cfg["fixtures"][k]
+        rb = dict(f.get("rb") or {})
+        for kk, _d in P.DMX_RB_KEYS:
+            rb[kk] = round(self.rbv[kk].value() / 10.0, 1)
+        rb["color"] = next((c for c, n in self.rb_cnames.items() if n == self.rbc.currentText()), rb.get("color", "cmy"))
+        f["rb"] = P.dmx_rb_clean(rb)
+        self.push()
+
+    def next_addr(self):
+        if not self.cfg["fixtures"]:
+            return 0, 1
+        eu, ec = self.end_of(len(self.cfg["fixtures"]) - 1)
+        return (eu, ec + 1) if ec < 512 else (eu + 1, 1)
+
+    def add_fx(self):
+        u, a = self.next_addr()
+        k = len(self.cfg["fixtures"]) + 1
+        f = P.dmx_fixture_default(k, addr=a, univ=u)
+        f["x"], f["y"] = 0.02 + 0.16 * ((k - 1) % 6), 0.02 + 0.2 * (((k - 1) // 6) % 5)
+        f["w"], f["h"] = 0.14, 0.17
+        self.cfg["fixtures"].append(f)
+        self.sel = len(self.cfg["fixtures"]) - 1
+        self.push()
+        self.fill_list()
+        self.scr.update()
+
+    def dup_fx(self):
+        k = self.sel
+        if k is None or k >= len(self.cfg["fixtures"]):
+            return
+        f = dict(self.cfg["fixtures"][k])
+        u, a = self.next_addr()
+        f.update(name=f["name"] + " +", univ=u, addr=a, x=min(0.95, f["x"] + 0.03), y=min(0.95, f["y"] + 0.03))
+        self.cfg["fixtures"].append(P.dmx_fixture_clean(f, len(self.cfg["fixtures"]) + 1))
+        self.sel = len(self.cfg["fixtures"]) - 1
+        self.push()
+        self.fill_list()
+        self.scr.update()
+
+    def del_fx(self):
+        k = self.sel
+        if k is None or k >= len(self.cfg["fixtures"]):
+            return
+        del self.cfg["fixtures"][k]
+        self.sel = None if not self.cfg["fixtures"] else min(k, len(self.cfg["fixtures"]) - 1)
+        self.push()
+        self.fill_list()
+        self.scr.update()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Delete and not isinstance(QApplication.focusWidget(), (QLineEdit, QComboBox, QSpinBox)):
+            self.del_fx()
+            return
+        super().keyPressEvent(e)
+
+    def _tick(self):
+        T, cfg, mp = self.card.win.T, self.cfg, self.card._dmx
+        if self.scr.drag is None:
+            self.scr.update()
+        if not cfg["on"]:
+            self.status.setText(T("dmx_st_off"))
+        elif mp is None:
+            self.status.setText(T("dmx_st_nonp") if np is None else "…")
+        elif mp.err:
+            self.status.setText(T("dmx_st_err").format(err=mp.err))
+        else:
+            self.status.setText(T("dmx_st_on").format(u=mp.status or "0", d=cfg["dest"], p=cfg["port"], n=mp.sent))
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        self.card.tap.use("dmxview", False)
+        DmxDialog._open.pop(id(self.card), None)
+        super().closeEvent(e)
+
+
 # ---------------------------------------------------------------------------------------------------------------- outputs
-class OutputCard(QFrame, OutputIO):
+class OutputCard(QFrame, OutputIO, OutputIO2):
     """An output's card, laid out like the classic interface's: title row (collapse, colour, name, screen, Turn On, ✕), tools,
     volume, [format | Audio Out + monitor + transition + item name | NDI / camera / … ], progress bar, times, transport."""
 
@@ -3766,7 +5164,9 @@ class OutputCard(QFrame, OutputIO):
         tl.addStretch(1)
         self.xf_btn = win.ibtn("transform", "icon", lambda: TransformDialog.open_for(self), P._ico_split(T("xf_title"))[1])
         tl.addWidget(self.xf_btn)
-        tl.addWidget(win.ibtn("palette", "icon", win.todo, "DMX"))
+        self.dmx_btn = win.ibtn("palette", "icon", lambda: DmxDialog.open_for(self), "DMX")
+        self.dmx_btn.setToolTip(T("dmx_tip"))
+        tl.addWidget(self.dmx_btn)
         self.tp_btn = win.kbtn("btn_testpat", self.toggle_testpat, "icon")
         self.tp_btn.setToolTip(T("tp_tip"))
         tl.addWidget(self.tp_btn)
@@ -3816,7 +5216,9 @@ class OutputCard(QFrame, OutputIO):
             cb.addItems([str(v) for v in vals])
             cb.setFixedWidth(108 if key != "depth_label" else 134)
             if key == "depth_label":
-                cb.activated.connect(lambda i, c=cb: (c.setCurrentIndex(0), self.win.todo()) if i else None)   # (ST 2110: later)
+                cb.activated.connect(lambda i: self.on_depth(i))
+                cb.setContextMenuPolicy(Qt.CustomContextMenu)
+                cb.customContextMenuRequested.connect(lambda _p: St2110Dialog(self).exec())
             elif ed:
                 cb.currentTextChanged.connect(self._fmt_changed)
             fl.addWidget(cb)
@@ -3883,6 +5285,11 @@ class OutputCard(QFrame, OutputIO):
         self.ndi_sender = self.rec = self.vcam = None
         self.ndi_cfg, self.ndi_quality, self.vcam_name = P.ndi_cfg_clean(None), "1", None
         self.tap = OutputTap(self)
+        self.rtmp_cfgs, self.rtmps = P.rtmp_tabs_clean(None), [None] * P.RTMP_TABS
+        self.vmic = self.vmic_name = None
+        self.vmic_cfg, self.tc_cfg, self._tc, self._tc_clock = P.vmic_cfg_clean(None), {}, None, None
+        self.st_cfg, self._st = None, None
+        self.dmx, self._dmx = P.dmx_clean(None), None
         vname = "MMP - Virtual Camera" + ("" if num == 1 else f" {num}")
         for kind, text, edit in (("chk", T("btn_ndi_opts"), False), ("chk", "◙ " + vname, True),
                                  ("chk", "🎤 " + f"MMP - Output {num} Audio", True), ("chk", T("btn_tc"), True),
@@ -3905,10 +5312,12 @@ class OutputCard(QFrame, OutputIO):
             self.row_btns[rk] = b
             b.clicked.connect({"ndi": lambda: self.ndi_dialog(), "rec": lambda: self.rec_toggle(),
                                "vcam": lambda: self.vcam_toggle(), "stats": lambda: self.chks[4].toggle(),
-                               "mouse": lambda: self.chks[5].toggle()}.get(rk, win.todo))
+                               "mouse": lambda: self.chks[5].toggle(), "vmic": lambda: self.vmic_toggle(),
+                               "tc": lambda: self.tc_toggle(), "rtmp": lambda: self.rtmp_menu()}.get(rk, win.todo))
             h.addWidget(b)
             if edit:
-                h.addWidget(win.ibtn("edit", "icon", (lambda: self.vcam_rename()) if rk == "vcam" else win.todo))
+                h.addWidget(win.ibtn("edit", "icon", {"vcam": lambda: self.vcam_rename(), "vmic": lambda: self.vmic_rename(),
+                                                      "tc": lambda: TimecodeDialog.open_for(self)}.get(rk, win.todo)))
             h.addStretch(1)
             cl.addLayout(h)
         cl.addStretch(1)
@@ -3930,7 +5339,8 @@ class OutputCard(QFrame, OutputIO):
         self.rem.setProperty("kind", "rem")
         tr.addWidget(self.rem)
         tr.addSpacing(10)
-        self.tot = QLabel("Σ 00:00")
+        self.tot = QLabel("")                         # (Σ: the list's time, shown while the LTC timecode is on)
+        self.tot.setToolTip(T("tip_list_total"))
         self.tot.setProperty("kind", "time")
         tr.addWidget(self.tot)
         tr.addStretch(1)
@@ -3975,6 +5385,10 @@ class OutputCard(QFrame, OutputIO):
                 c.toggled.connect(lambda v: self.ndi_toggle(v))
             elif k == 1:
                 c.toggled.connect(lambda v: self.vcam_toggle(v))
+            elif k == 2:
+                c.toggled.connect(lambda v: self.vmic_toggle(v))
+            elif k == 3:
+                c.toggled.connect(lambda v: self.tc_toggle(v))
             elif k == 6:
                 c.toggled.connect(lambda v: (self.rec_toggle() if (v and self.rec is None) or (not v and self.rec is not None) else None,
                                              self._sync_checks()))
@@ -4020,6 +5434,31 @@ class OutputCard(QFrame, OutputIO):
         if isinstance(spec.get("vcam_name"), str) and spec["vcam_name"].strip():
             self.vcam_name = spec["vcam_name"].strip()[:60]
             self.win._decorate(self.row_btns["vcam"], "◙ " + self.vcam_name, "smalltext")
+        self.st_cfg = P.st2110_clean(spec.get("st2110"), self.num)
+        if spec.get("rtmp") is not None:
+            old = self.rtmp_cfgs
+            self.rtmp_cfgs = P.rtmp_tabs_clean(spec.get("rtmp"))
+            for k, c in enumerate(self.rtmp_cfgs):           # (the stream keys are not in shows: the ones typed stay)
+                if not c.get("key") and k < len(old) and old[k].get("key"):
+                    c["key"] = old[k]["key"]
+        self.vmic_cfg = P.vmic_cfg_clean(spec.get("vmic_cfg"))
+        mn = spec.get("vmic_name")
+        if isinstance(mn, str) and mn.strip():
+            self.vmic_name = re.sub(r'["|\r\n]', " ", mn).strip()[:60]
+            self.win._decorate(self.row_btns["vmic"], "🎤 " + self.vmic_name, "smalltext")
+        if isinstance(spec.get("timecode"), dict):
+            tcc = spec["timecode"]
+            self.tc_cfg = {k: tcc[k] for k in ("dev", "ch", "fps", "level", "start", "only_play", "on", "auto") if k in tcc}
+            if self.tc_cfg.get("on") and self.src is None:
+                QTimer.singleShot(700, lambda: self.tc_start())
+            elif self.tc_cfg.get("auto"):
+                QTimer.singleShot(700, self.win.io_tick_start)
+        if isinstance(spec.get("dmx"), dict):
+            self.dmx = P.dmx_clean(spec["dmx"])
+            if self.src is None:
+                QTimer.singleShot(800, self.dmx_apply)
+        if spec.get("vmic") is True and self.src is None:
+            QTimer.singleShot(1000, lambda: self.vmic_start(silent=True))
         if spec.get("ndi") is True and self.src is None:      # (saved on: on again, as the classic interface)
             QTimer.singleShot(600, lambda: self.ndi_start(silent=True))
         if spec.get("vcam") is True and self.src is None:
@@ -4042,7 +5481,10 @@ class OutputCard(QFrame, OutputIO):
                      "resolution": self.out_canvas() and self.combos["res_label"].currentText().strip() or "",
                      "fps": self.out_fps_set() and self.combos["fps_label"].currentText().strip() or "",
                      "ndi": self.ndi_sender is not None and not getattr(self, "_vcam_ndi", False), "vcam": self.vcam is not None,
-                     "ndi_cfg": self.ndi_cfg_get(), "ndi_quality": self.ndi_quality, "vcam_name": getattr(self, "vcam_name", None) or ""})
+                     "ndi_cfg": self.ndi_cfg_get(), "ndi_quality": self.ndi_quality, "vcam_name": getattr(self, "vcam_name", None) or "",
+                     "st2110": self.st_cfg_get(), "rtmp": [{k: v for k, v in c.items() if k != "key"} for c in self.rtmp_cfgs],
+                     "vmic": self.vmic is not None, "vmic_name": self.vmic_name or "", "vmic_cfg": dict(self.vmic_cfg or {}),
+                     "dmx": P.dmx_clean(self.dmx), "timecode": dict(self.tc_cfg or {})})
         ar = dict(spec.get("audio") if isinstance(spec.get("audio"), dict) else P.ar_default())
         ar["dev"], ar["dev_label"] = self.audio_dev, getattr(self, "audio_dev_label", "") or ""
         spec["audio"] = ar
@@ -4291,6 +5733,7 @@ class OutputCard(QFrame, OutputIO):
         self.btns["play"].setIcon(mat_icon(n, P.ICON_COLOR.get(n, th["FG"]), 18))
 
     def close_(self):
+        self.close_io2()
         self.ndi_stop()
         self.vcam_stop()
         r, self.rec = self.rec, None
@@ -7452,6 +8895,49 @@ class MainWindow(QMainWindow):
             self.load_countdown(self.pv_eng, it, 2)
         if self.ip_eng.cd_item is it:
             self.load_countdown(self.ip_eng, it, 3)
+
+    def io_tick_start(self):
+        if getattr(self, "_io_tm", None) is None:
+            self._io_tm = QTimer(self)
+            self._io_tm.timeout.connect(self._io_tick)
+        if not self._io_tm.isActive():
+            self._io_tm.start(200)
+
+    def _io_tick(self):
+        """Every 0.2 s while an output streams, sends ST 2110 or runs its LTC (or waits for auto play): the stream buttons, dead
+        streams / senders said, the sound followers fed, the timecode's clock (Σ) updated."""
+        busy = False
+        T = self.T
+        for o in list(self.outs):
+            for k in range(P.RTMP_TABS):
+                st = o.rtmps[k]
+                if st is None:
+                    continue
+                if st.state == "error":
+                    nm = o.rtmp_cfgs[k].get("name") or f"RTMP {k + 1}"
+                    self.status(T("rt_err").format(name=f"{o.name.text()} · {nm}", err=(T("rt_err_size") if st.error == "size" else st.error)))
+                    o.rtmps[k] = None
+                    o.tap.use(f"rtmp{k}", False)
+                elif st.state in ("starting", "live"):
+                    busy = True
+            o.rtmp_ui()
+            snd = o._st
+            if snd is not None:
+                busy = True
+                try:
+                    snd.audio.update(o.rec_audio_spec())
+                    if snd._stop.is_set() or (snd.enc is not None and snd.enc.poll() is not None):
+                        err = snd.err or " | ".join(getattr(snd, "_errs", [])) or "ffmpeg"
+                        o.st_stop()
+                        P.diag_log(f"st2110 {o.name.text()}: failed: {err}")
+                        self.status(T("st_err").format(name=o.name.text(), err=err[:160]))
+                except Exception:
+                    pass
+            if o._tc is not None or (o.tc_cfg or {}).get("auto"):
+                busy = True
+                o.tc_clock_update()
+        if not busy:
+            self._io_tm.stop()
 
     def rec_tick_start(self):
         if getattr(self, "_rec_tm", None) is None:

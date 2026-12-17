@@ -634,6 +634,19 @@ class OutputEngine(QObject):
             self.ctx.doneCurrent()
             self.stex = None
 
+    def _end_ss(self):
+        """A slideshow was on this player: its settings go (sound, image duration, effects, transition overlay)."""
+        if not getattr(self, "_ss_on", False):
+            return
+        self._ss_on, self._ss_fx, self._ss_shown = False, None, None
+        try:
+            self.m.aid = "auto"
+            self.m.image_display_duration = "5"
+            self.m.command("vf", "remove", "@ssfx")
+            self.m.command("osd-overlay", 2, "none", "")
+        except Exception:
+            pass
+
     # ---- playback
     def _mpv_stop(self):
         self.user_stop = True
@@ -646,6 +659,7 @@ class OutputEngine(QObject):
     def play(self, path, loop=False, opts="", keep=False, paused=False):
         self._end_synth()
         self._end_cd()
+        self._end_ss()
         self.user_stop = False
         self.m.loop_file = loop if isinstance(loop, int) and not isinstance(loop, bool) else ("inf" if loop else "no")
         try:
@@ -668,6 +682,7 @@ class OutputEngine(QObject):
     def stop(self):
         self._end_synth()
         self._end_cd()
+        self._end_ss()
         self._mpv_stop()
         self.cur = None
         self._fade = None
@@ -7920,12 +7935,20 @@ class Feeds(QObject):
             elif it.get("is_rtmp"):
                 if ff:
                     listener = P.RtmpListener(ff, it["name"], it["rtmp_port"], P.free_udp_ports(P.UDP_PORTS), notify)
+            elif it.get("is_slideshow"):
+                if ff:
+                    listener = P.SlideshowRunner(ff, it.get("ss"), [], notify, os.path.join(P.app_data_dir(), "player_cache"))
             elif it.get("is_capture"):
                 cap = P.cap_clean(it.get("cap"))
                 if cap is None:
                     return None
                 k = cap["kind"]
-                if k == "isf":
+                if k == "web" and ff and cap.get("url") and not cap.get("vc"):
+                    w_, h_ = (int(x) for x in cap["size"].split("x"))
+                    listener = P.SpotifyWebSource(ff, cap, P.free_udp_ports(P.UDP_PORTS), notify,
+                                                  os.path.join(P.app_data_dir(), "player_cache", "browser", cap["pid"]),
+                                                  url=cap["url"], size=(w_, h_), fps=int(cap["fps"]), web=True)
+                elif k == "isf":
                     listener = P.IsfSource(cap, notify)
                 elif k in ("screen", "window") and P.IS_WIN and P.np is not None and not cap.get("ffmpeg"):
                     listener = P.ScreenGrabSource(cap, notify)
@@ -7951,6 +7974,8 @@ class Feeds(QObject):
         ls = self.ls.get(it.get("id"))
         if ls is None or ls.state != "live":
             return False
+        if it.get("is_slideshow"):
+            return True                                # (the slideshow driver puts the slides on the players)
         eng.live_gen = getattr(ls, "gen", 0)
         if getattr(ls, "mf", False):
             w_, h_ = (getattr(ls, "w", 0) or getattr(ls, "W", 1280)), (getattr(ls, "h", 0) or getattr(ls, "H", 720))
@@ -8805,6 +8830,1014 @@ class TriggersDialog(QDialog):
         super().closeEvent(e)
 
 
+# ---------------------------------------------------------------------------------------------------------------- YouTube
+YT_CACHE = {}                                          # (url, format) -> {"t", "urls", "ua"}
+YT_LOCKS = {}
+
+
+def yt_args():
+    """(yt-dlp program or None, cookie args, extra args) - the classic interface's settings (cookies / extra options)."""
+    cookie_args = P.yt_cookie_opts()[1]
+    extra = []
+    for part in (P.yt_extra_opts()[1] or "").split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            extra += ["--" + k, v]
+    return P.yt_dlp_exe(), cookie_args, extra
+
+
+def yt_run(args, timeout=120):
+    import subprocess
+    exe = P.ytdlp_tool() if P.ytdlp_tool_newer() else None
+    cmd = ([exe] if exe else ([P.yt_dlp_exe()] if P.yt_dlp_exe() else list(P.YT_DLP_SELF))) + args
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace",
+                          stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def yt_resolve(path, fmt):
+    """yt-dlp -g (worker thread) -> ([video (+ audio) address], user agent). Cached for 3 h (lives 15 min)."""
+    key = (path, fmt)
+    lk = YT_LOCKS.setdefault(key, threading.Lock())
+    with lk:
+        ent = YT_CACHE.get(key)
+        if ent and ent["urls"] and time.time() - ent["t"] < ent.get("ttl", 3 * 3600):
+            return ent["urls"], ent.get("ua")
+        exe, ck, ex = yt_args()
+        m = re.search(r"height<=(\d+)", fmt or "")
+        hf = f"[height<={m.group(1)}]" if m else ""
+        fb = f"bestvideo{hf}[vcodec!^=av01]+bestaudio/best{hf}[vcodec!^=av01]/bestvideo{hf}+bestaudio/best{hf}/best"
+        urls, ua, err = [], None, ""
+        t0 = time.time()
+        for f in (fmt, fb):
+            try:
+                r = yt_run(["-g", "--no-playlist", "--no-warnings", "-f", f, "--print",
+                            "HDR:%(http_headers,requested_formats.0.http_headers)j"] + ck + ex + [path], timeout=90)
+            except Exception as exc:
+                err = str(exc)
+                continue
+            urls = [u.strip() for u in r.stdout.splitlines() if u.strip().startswith("http")][:2]
+            if urls:
+                for ln in r.stdout.splitlines():
+                    if ln.startswith("HDR:"):
+                        try:
+                            ua = (json.loads(ln[4:]) or {}).get("User-Agent")
+                        except (ValueError, AttributeError):
+                            ua = None
+                break
+            err = ((r.stderr or "").strip().splitlines() or ["no address returned"])[-1]
+        P.diag_log(f"qt YouTube {path[-11:]}: yt-dlp took {time.time() - t0:.1f} s ({'ok' if urls else 'no address: ' + err[:120]})")
+        if urls:
+            YT_CACHE[key] = {"t": time.time(), "urls": urls, "ua": ua and str(ua)[:400]}
+        return urls, ua
+
+
+def yt_fmt(it, role):
+    if role != "out":
+        return "worstaudio/worst" if it.get("yt_audio") else P.PV_YTDL_FORMAT
+    fmt = it.get("ytdl_format")
+    if not fmt or fmt == "best":
+        return P.YT_DEFAULT_FORMAT
+    return P.yt_prefer_h264(fmt)
+
+
+class YtDialog(QDialog):
+    """«YouTube…» (the classic import window): paste a link -> title and picture; Video tab (quality, codec, hardware decoding) or
+    Audio only tab; a playlist link asks for the video or the whole list (its videos listed)."""
+
+    def __init__(self, win, initial=""):
+        super().__init__(win)
+        self.win = win
+        T = win.T
+        self.setWindowTitle(T("dlg_youtube"))
+        self.setFixedWidth(560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 12, 14, 14)
+        v.addWidget(QLabel(T("ask_youtube_url")))
+        self.url = QLineEdit(initial)
+        self.url.textChanged.connect(lambda _t: self.tm.start(500))
+        v.addWidget(self.url)
+        self.thumb = QLabel("▶")
+        self.thumb.setAlignment(Qt.AlignCenter)
+        self.thumb.setFixedSize(320, 180)
+        th = P.THEMES[win.theme]
+        self.thumb.setStyleSheet(f"background:{th['PANEL']}; border:1px solid {th['LINE']}; color:{th['MUTED']}; font-size:28pt;")
+        v.addWidget(self.thumb, 0, Qt.AlignHCenter)
+        self.title = QLabel("")
+        self.title.setWordWrap(True)
+        self.title.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.title)
+        self.nb = QTabWidget()
+        tv, ta = QWidget(), QWidget()
+        self.nb.addTab(tv, T("yt_tab_video"))
+        self.nb.addTab(ta, T("yt_tab_audio"))
+        g = QGridLayout(tv)
+        g.addWidget(QLabel(T("yt_q_video")), 0, 0)
+        self.vq = QComboBox()
+        self.vq.addItems([T("yt_q_best")] + [f"{h}p" for h in P.YT_VIDEO_HEIGHTS[1:]])
+        g.addWidget(self.vq, 0, 1)
+        g.addWidget(QLabel(T("yt_codec")), 0, 2)
+        self.vc = QComboBox()
+        self.vc.addItems([T("yt_codec_auto")] + [n for n, _p in P.YT_CODECS[1:]])
+        g.addWidget(self.vc, 0, 3)
+        self.hw = QCheckBox(T("yt_hw"))
+        g.addWidget(self.hw, 1, 0, 1, 4)
+        hl = QLabel(T("yt_hw_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        g.addWidget(hl, 2, 0, 1, 4)
+        g2 = QGridLayout(ta)
+        g2.addWidget(QLabel(T("yt_q_audio")), 0, 0)
+        self.aq = QComboBox()
+        self.aq.addItems([T("yt_q_best")] + [T("yt_q_abr").format(n=a) for a in P.YT_AUDIO_ABR[1:]])
+        g2.addWidget(self.aq, 0, 1)
+        g2.setColumnStretch(2, 1)
+        g2.setRowStretch(1, 1)
+        v.addWidget(self.nb)
+        from PySide6.QtWidgets import QRadioButton, QListWidget
+        self.plbox = QWidget()
+        pv = QVBoxLayout(self.plbox)
+        pv.setContentsMargins(0, 6, 0, 0)
+        self.rb_v, self.rb_p = QRadioButton(T("yt_opt_video")), QRadioButton(T("yt_opt_playlist"))
+        self.rb_v.setChecked(True)
+        for r_ in (self.rb_v, self.rb_p):
+            r_.toggled.connect(lambda _x: self.refresh_button())
+            pv.addWidget(r_)
+        self.pl_title = QLabel("")
+        self.pl_title.setWordWrap(True)
+        pv.addWidget(self.pl_title)
+        self.pl_lb = QListWidget()
+        self.pl_lb.setFixedHeight(150)
+        pv.addWidget(self.pl_lb)
+        self.pl_count = QLabel("")
+        pv.addWidget(self.pl_count)
+        self.plbox.hide()
+        v.addWidget(self.plbox)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.ok = win.ibtn("download", "accent", self.accept, T("yt_btn_import"))
+        self.ok.setEnabled(False)
+        row.addWidget(self.ok)
+        row.addWidget(win.ibtn("close", "", self.reject, T("yt_btn_cancel")))
+        v.addLayout(row)
+        self.state = {"seq": 0, "pl": None}
+        self.tm = QTimer(self)
+        self.tm.setSingleShot(True)
+        self.tm.timeout.connect(self.lookup)
+        if initial:
+            self.tm.start(100)
+
+    def refresh_button(self):
+        T = self.win.T
+        pl = self.state["pl"]
+        if self.rb_p.isChecked() and pl:
+            self.ok.setText(T("yt_btn_import_n").format(n=len(pl["entries"])))
+        else:
+            self.ok.setText(T("yt_btn_import"))
+        self.ok.setEnabled(bool(P.yt_video_id(self.url.text()) or (self.rb_p.isChecked() and pl)))
+
+    def lookup(self):
+        url = self.url.text().strip()
+        T = self.win.T
+        self.state["seq"] += 1
+        seq = self.state["seq"]
+        vid, plid = P.yt_video_id(url), P.youtube_playlist_id(url)
+        self.plbox.setVisible(bool(plid))
+        self.state["pl"] = None
+        self.pl_lb.clear()
+        self.pl_count.setText("")
+        if plid:
+            self.rb_v.setEnabled(bool(vid))
+            (self.rb_v if vid else self.rb_p).setChecked(True)
+            self.pl_title.setText(T("yt_pl_loading"))
+        self.refresh_button()
+        if not vid and not plid:
+            self.title.setText(T("yt_no_title") if url else "")
+            self.thumb.setPixmap(QPixmap())
+            self.thumb.setText("▶")
+            return
+        self.title.setText(T("yt_loading"))
+
+        def work():
+            res = {}
+            if vid:
+                res["title"] = P.clean_text(P.yt_oembed_title(url) or "")
+                try:
+                    res["img"] = urllib.request.urlopen(f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg", timeout=8).read()
+                except Exception:
+                    res["img"] = None
+            if plid:
+                try:
+                    _exe, ck, ex = yt_args()
+                    r = yt_run(["-J", "--flat-playlist", "--no-warnings"] + ck + ex +
+                               [f"https://www.youtube.com/playlist?list={plid}"], timeout=120)
+                    d = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+                    if d:
+                        ents = [e for e in (d.get("entries") or []) if isinstance(e, dict) and e.get("id")]
+                        res["pl"] = {"title": d.get("title") or "", "entries": [
+                            {"url": f"https://www.youtube.com/watch?v={e['id']}", "title": P.clean_text(e.get("title") or e["id"]),
+                             "dur": float(e.get("duration") or 0)} for e in ents]}
+                    else:
+                        res["pl_err"] = ((r.stderr or "").strip().splitlines() or ["?"])[-1]
+                except Exception as exc:
+                    res["pl_err"] = str(exc)
+            self.win.ui_call.emit(lambda: self.got(seq, res))
+        threading.Thread(target=work, daemon=True).start()
+
+    def got(self, seq, res):
+        if seq != self.state["seq"] or not self.isVisible():
+            return
+        T = self.win.T
+        if "title" in res:
+            self.title.setText(res["title"] or T("yt_no_title"))
+        if res.get("img"):
+            pm = QPixmap()
+            if pm.loadFromData(res["img"]):
+                self.thumb.setPixmap(pm.scaled(320, 180, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        if "pl" in res:
+            pl = self.state["pl"] = res["pl"]
+            self.pl_title.setText(T("yt_pl_title").format(title=pl["title"]) if "{title}" in T("yt_pl_title") else pl["title"])
+            for k, e in enumerate(pl["entries"][:500]):
+                self.pl_lb.addItem(f"{k + 1}. {e['title']}")
+            self.pl_count.setText(T("yt_pl_count").format(n=len(pl["entries"])) if pl["entries"] else T("yt_pl_empty"))
+        elif "pl_err" in res:
+            self.pl_title.setText(T("yt_pl_err").format(err=res["pl_err"][:120]) if "{err}" in T("yt_pl_err") else T("yt_pl_err"))
+        self.refresh_button()
+
+    def chosen(self):
+        if self.nb.currentIndex() == 1:
+            return {"fmt": P.yt_audio_format(P.YT_AUDIO_ABR[self.aq.currentIndex()]), "hw": False, "audio_only": True}
+        h = P.YT_VIDEO_HEIGHTS[self.vq.currentIndex()]
+        ci = self.vc.currentIndex()
+        fmt = P.yt_build_codec(h, P.YT_CODECS[ci][0]) if ci else P.yt_build_format(h, 0)
+        return {"fmt": fmt, "hw": self.hw.isChecked(), "audio_only": False}
+
+    def result_value(self):
+        if self.rb_p.isChecked() and self.state["pl"]:
+            return {"mode": "playlist", "entries": self.state["pl"]["entries"], "opts": self.chosen()}
+        return {"mode": "video", "url": self.url.text().strip(), "title": self.title.text(), "opts": self.chosen()}
+
+
+class WebItemDialog(QDialog):
+    """«Browser (web page)…» (the classic window): address, name, picture size / rate, where the sound comes from."""
+
+    def __init__(self, win, item=None):
+        super().__init__(win)
+        self.win, self.item = win, item
+        T = win.T
+        self.cur = P.cap_clean(item.get("cap")) if item is not None else P.cap_clean({"kind": "web"})
+        self.setWindowTitle(T("web_title"))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 14, 14, 14)
+        g = QGridLayout()
+        g.addWidget(QLabel(T("web_url")), 0, 0)
+        self.url = QLineEdit(self.cur.get("url") or "")
+        self.url.setMinimumWidth(460)
+        self.url.returnPressed.connect(self.ok)
+        g.addWidget(self.url, 0, 1, 1, 3)
+        g.addWidget(QLabel(T("web_name")), 1, 0)
+        self.name = QLineEdit(item.get("name") or "" if item is not None else "")
+        self.name.setFixedWidth(240)
+        g.addWidget(self.name, 1, 1)
+        g.addWidget(QLabel(T("web_size")), 2, 0)
+        self.size = QComboBox()
+        self.size.addItems(list(P.WEB_SIZES))
+        self.size.setCurrentText(self.cur["size"])
+        g.addWidget(self.size, 2, 1)
+        g.addWidget(QLabel(T("web_fps")), 2, 2, Qt.AlignRight)
+        self.fps = QComboBox()
+        self.fps.addItems([str(x) for x in P.WEB_FPS])
+        self.fps.setCurrentText(str(self.cur["fps"]))
+        g.addWidget(self.fps, 2, 3)
+        g.addWidget(QLabel(T("web_audio")), 3, 0)
+        self.page_lbl, self.none_lbl = T("web_a_page"), T("web_a_none")
+        self.aud = QComboBox()
+        try:
+            devs = list(P.rtmp_audio_devices(find_ffmpeg()))
+        except Exception:
+            devs = []
+        self.aud.addItems([self.page_lbl, self.none_lbl] + devs)
+        self.aud.setCurrentText(self.page_lbl if self.cur["amode"] == "page" else
+                                (self.none_lbl if self.cur["amode"] == "none" or not self.cur.get("device") else self.cur["device"]))
+        g.addWidget(self.aud, 3, 1, 1, 3)
+        v.addLayout(g)
+        hl = QLabel(T("web_hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(win.ibtn("check", "accent", self.ok, T("btn_apply_close") if item is not None else T("web_add")))
+        row.addWidget(win.ibtn("close", "", self.reject, P._ico_split(T("btn_close"))[1]))
+        v.addLayout(row)
+
+    def ok(self):
+        T = self.win.T
+        av = self.aud.currentText()
+        amode, dev = ("page", "") if av == self.page_lbl else (("none", "") if av == self.none_lbl else ("device", av))
+        cap = P.cap_clean({"kind": "web", "url": self.url.text(), "size": self.size.currentText(), "fps": self.fps.currentText(),
+                           "amode": amode, "device": dev, "pid": self.cur.get("pid")})
+        if cap is None or not cap["url"]:
+            QMessageBox.critical(self, T("web_title"), T("web_bad_url"))
+            return
+        self.cap, self.nm = cap, self.name.text().strip()[:80]
+        self.accept()
+
+
+class SlideshowDialog(QDialog):
+    """Slideshow options (the classic window): images / videos and audio lists, options (duration, transition, shuffle, loops,
+    resolution, fit to the music, auto-start) and «Convert and import as MP4»."""
+    _open = {}
+
+    @classmethod
+    def open_for(cls, win, it):
+        d = cls._open.get(it["id"])
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = cls._open[it["id"]] = cls(win, it)
+        d.show()
+
+    def __init__(self, win, it):
+        super().__init__(win)
+        self.win, self.it = win, it
+        T = win.T
+        cfg = P.ss_clean_cfg(it.get("ss"))
+        self.media, self.audio = list(cfg["media"]), list(cfg["audio"])
+        self.fx = dict(cfg.get("fx") or {})
+        self.durs = {}
+        self.setWindowTitle(T("ss_win_title").format(name=it.get("name") or "Slideshow"))
+        self.resize(880, 760)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 10, 10, 10)
+        from PySide6.QtWidgets import QListWidget, QGroupBox, QProgressBar
+        lists = QHBoxLayout()
+        self.lbs = {}
+        for key, sec in (("media", "ss_sec_media"), ("audio", "ss_sec_audio")):
+            col = QVBoxLayout()
+            lb = QLabel(T(sec))
+            lb.setStyleSheet("font-weight:bold; font-size:10pt;")
+            col.addWidget(lb)
+            lw = QListWidget()
+            lw.setSelectionMode(QAbstractItemView.ExtendedSelection)
+            lw.setDragDropMode(QAbstractItemView.InternalMove)
+            lw.model().rowsMoved.connect(lambda *_a, k=key: self.reordered(k))
+            col.addWidget(lw, 1)
+            self.lbs[key] = lw
+            bar = QHBoxLayout()
+            if key == "media":
+                bar.addWidget(win.ibtn("add_photo_alternate", "", self.add_media, T("ss_add_media")))
+                bar.addWidget(win.ibtn("folder_open", "", self.add_folder, T("ss_add_folder")))
+            else:
+                bar.addWidget(win.ibtn("library_music", "", self.add_audio, T("ss_add_audio")))
+            bar.addWidget(win.ibtn("delete", "", lambda _=False, k=key: self.remove(k), T("ss_remove")))
+            bar.addStretch(1)
+            for ic, d in (("arrow_upward", -1), ("arrow_downward", 1)):
+                b = win.ibtn(ic, "", lambda _=False, k=key, d=d: self.move(k, d))
+                b.setFixedWidth(34)
+                bar.addWidget(b)
+            col.addLayout(bar)
+            lists.addLayout(col, 1)
+        v.addLayout(lists, 1)
+        box = QGroupBox(T("ss_sec_opts"))
+        g = QGridLayout(box)
+        self.shuffle = QCheckBox(T("ss_shuffle"))
+        self.shuffle.setChecked(cfg["shuffle"])
+        g.addWidget(self.shuffle, 0, 0, 1, 2)
+        g.addWidget(QLabel(T("ss_res")), 0, 2)
+        self.res = QComboBox()
+        self.res.setEditable(True)
+        out_res = self._out_res()
+        self.res.addItems([out_res] + [r for r in P.SS_RESOLUTIONS if r != out_res])
+        self.res.setCurrentText(cfg["res"])
+        g.addWidget(self.res, 0, 3)
+
+        def field(row, col, key, val):
+            g.addWidget(QLabel(T(key)), row, col)
+            e = QLineEdit(f"{val:g}")
+            e.setFixedWidth(80)
+            e.textEdited.connect(lambda _t: self.summary_update())
+            g.addWidget(e, row, col + 1)
+            return e
+        self.e_img = field(1, 0, "ss_img_dur", cfg["img_dur"])
+        self.e_fit = field(1, 2, "ss_fit_total", cfg["fit_total"])
+        self.audio_min = QLabel("")
+        self.audio_min.setProperty("kind", "hint")
+        g.addWidget(self.audio_min, 1, 4)
+        self.e_tt = field(2, 0, "ss_trans_time", cfg["trans_time"])
+        self.fit_audio = QCheckBox(T("ss_fit_audio"))
+        self.fit_audio.setChecked(cfg["fit_audio"])
+        g.addWidget(self.fit_audio, 2, 2, 1, 2)
+        g.addWidget(QLabel(T("ss_trans_type")), 3, 0)
+        self.ttype = QComboBox()
+        self.ttype.addItems([T("ss_tr_" + k) for k in P.SS_TRANSITIONS])
+        self.ttype.setCurrentIndex(P.SS_TRANSITIONS.index(cfg["trans_type"]))
+        g.addWidget(self.ttype, 3, 1)
+        self.loop_audio = QCheckBox(T("ss_loop_audio"))
+        self.loop_audio.setChecked(cfg["loop_audio"])
+        g.addWidget(self.loop_audio, 3, 2, 1, 2)
+        self.loop = QCheckBox(T("ss_loop"))
+        self.loop.setChecked(cfg["loop"])
+        g.addWidget(self.loop, 4, 0, 1, 2)
+        self.auto = QCheckBox(T("ss_autostart"))
+        self.auto.setChecked(cfg["autostart"])
+        g.addWidget(self.auto, 4, 2, 1, 2)
+        g.setColumnStretch(5, 1)
+        for c in (self.shuffle, self.fit_audio, self.loop_audio, self.loop, self.auto):
+            c.toggled.connect(lambda _x: self.summary_update())
+        v.addWidget(box)
+        self.summary = QLabel("")
+        self.summary.setProperty("kind", "hint")
+        v.addWidget(self.summary)
+        self.conv_on = QCheckBox(T("ss_conv"))
+        self.conv_on.setChecked(cfg["conv_on"])
+        v.addWidget(self.conv_on)
+        cbox = QGroupBox(T("ss_conv"))
+        cg = QGridLayout(cbox)
+        self.cw = {}
+        for r_, c_, key, vals, cur in ((0, 0, "ss_conv_vbr", [T("ss_conv_auto"), "1000", "2500", "5000", "8000", "12000", "20000", "50000"],
+                                        str(cfg["conv_vbr"]) if cfg["conv_vbr"] else T("ss_conv_auto")),
+                                       (0, 2, "ss_conv_fps", ["24", "25", "29.97", "30", "50", "60"], f"{cfg['conv_fps']:g}"),
+                                       (1, 0, "ss_conv_abr", ["96", "128", "192", "256", "320"], str(cfg["conv_abr"])),
+                                       (1, 2, "ss_conv_asr", ["44100", "48000"], str(cfg["conv_asr"])),
+                                       (2, 0, "ss_conv_preset", list(P.SS_PRESETS), cfg["conv_preset"])):
+            cg.addWidget(QLabel(T(key)), r_, c_)
+            cb = QComboBox()
+            cb.setEditable(key != "ss_conv_preset")
+            cb.addItems(vals)
+            cb.setCurrentText(cur)
+            cg.addWidget(cb, r_, c_ + 1)
+            self.cw[key] = cb
+        self.cbtn = win.ibtn("movie", "", self.convert, T("ss_conv_go"))
+        cg.addWidget(self.cbtn, 2, 3, Qt.AlignRight)
+        self.cprog = QProgressBar()
+        self.cprog.setRange(0, 1000)
+        self.cprog.setTextVisible(False)
+        cg.addWidget(self.cprog, 3, 0, 1, 4)
+        self.ctext = QLabel("")
+        self.ctext.setProperty("kind", "hint")
+        cg.addWidget(self.ctext, 4, 0, 1, 4)
+        v.addWidget(cbox)
+        self.conv_on.toggled.connect(lambda on: cbox.setEnabled(on))
+        cbox.setEnabled(cfg["conv_on"])
+        self.conv_cancel = None
+        foot = QHBoxLayout()
+        self.status = QLabel("")
+        self.status.setProperty("kind", "hint")
+        foot.addWidget(self.status, 1)
+        foot.addWidget(win.ibtn("check", "accent", self.apply, T("ss_btn_apply")))
+        foot.addWidget(win.ibtn("done_all", "", lambda: self.apply() and self.close(), T("ss_apply_close")))
+        v.addLayout(foot)
+        self.fill()
+        self._durs_start()
+
+    def _out_res(self):
+        o = self.win.out_by_num(self.it.get("output"))
+        if o is not None:
+            W, H = o.out_size()
+            return f"{int(W)}x{int(H)}"
+        return "1280x720"
+
+    def _durs_start(self):
+        ff = find_ffmpeg()
+        probe = P.ffprobe_path(ff) if ff else None
+        todo = [p for p in set(self.media + self.audio) if p not in self.durs and not P.is_image(p)]
+        if not todo or not probe:
+            return
+
+        def work():
+            for p in todo:
+                try:
+                    self.durs[p] = P.probe_duration(probe, p, ff)
+                except Exception:
+                    self.durs[p] = 0.0
+            self.win.ui_call.emit(lambda: self.isVisible() and self.fill())
+        threading.Thread(target=work, daemon=True).start()
+
+    def fill(self):
+        for key, lst in (("media", self.media), ("audio", self.audio)):
+            lw = self.lbs[key]
+            rows = [x.row() for x in lw.selectedIndexes()]
+            lw.blockSignals(True)
+            lw.clear()
+            for p in lst:
+                d = self.durs.get(p)
+                kind = "🖼" if P.is_image(p) else ("🎵" if key == "audio" else "🎬")
+                lw.addItem(f"{kind}  {os.path.basename(p)}" + (f"   ({P.fmt_duration(d)})" if d else ""))
+            for r_ in rows:
+                if r_ < lw.count():
+                    lw.item(r_).setSelected(True)
+            lw.blockSignals(False)
+        self.summary_update()
+
+    def reordered(self, key):
+        lw = self.lbs[key]
+        lst = self.media if key == "media" else self.audio
+        names = [lw.item(k).text() for k in range(lw.count())]
+        old = list(lst)
+        new = []
+        for n in names:
+            p = next((x for x in old if os.path.basename(x) in n), None)
+            if p is not None:
+                old.remove(p)
+                new.append(p)
+        lst[:] = new + old
+        self.summary_update()
+
+    def num(self, e, d, lo, hi):
+        try:
+            return min(hi, max(lo, float(e.text().replace(",", "."))))
+        except ValueError:
+            return d
+
+    def current_cfg(self):
+        T = self.win.T
+        vbr = self.cw["ss_conv_vbr"].currentText()
+        cfg = {"media": list(self.media), "audio": list(self.audio), "shuffle": self.shuffle.isChecked(),
+               "img_dur": self.num(self.e_img, 5.0, 0.5, 3600), "trans_time": self.num(self.e_tt, 1.0, 0, 30),
+               "trans_type": P.SS_TRANSITIONS[self.ttype.currentIndex()], "fit_total": self.num(self.e_fit, 0.0, 0, 86400),
+               "fit_audio": self.fit_audio.isChecked(), "loop_audio": self.loop_audio.isChecked(), "res": self.res.currentText(),
+               "loop": self.loop.isChecked(), "autostart": self.auto.isChecked(), "conv_on": self.conv_on.isChecked(),
+               "conv_vbr": int(vbr) if vbr.isdigit() and vbr != T("ss_conv_auto") else 0,
+               "conv_fps": self.num(self.cw["ss_conv_fps"].lineEdit(), 25.0, 1, 120),
+               "conv_abr": int(self.num(self.cw["ss_conv_abr"].lineEdit(), 192, 32, 640)),
+               "conv_asr": int(self.num(self.cw["ss_conv_asr"].lineEdit(), 48000, 8000, 192000)),
+               "conv_preset": self.cw["ss_conv_preset"].currentText(), "fx": {p: f for p, f in self.fx.items() if p in self.media}}
+        return P.ss_clean_cfg(cfg)
+
+    def summary_update(self):
+        T = self.win.T
+        c = self.current_cfg()
+        atotal = sum(self.durs.get(p) or 0.0 for p in c["audio"])
+        plan = P.ss_plan(c, self.durs, atotal)
+        auto = (c["fit_audio"] and atotal > 0) or c["fit_total"] > 0
+        self.e_img.setEnabled(not auto)
+        self.audio_min.setText(T("ss_audio_min").format(m=f"{atotal / 60:.1f}") if c["audio"] else "")
+        txt = T("ss_summary").format(n=len(c["media"]), img=f"{plan['img_dur']:.2f}", total=P.fmt_duration(plan["total"]))
+        if c["audio"]:
+            txt += "   ·   " + T("ss_audio_total").format(total=P.fmt_duration(atotal))
+        self.summary.setText(txt)
+
+    def add(self, lst, paths):
+        for p in paths:
+            if p and p not in lst:
+                lst.append(p)
+        self.fill()
+        self._durs_start()
+
+    def add_media(self):
+        T = self.win.T
+        exts = " ".join("*" + e for e in sorted(P.IMAGE_EXT | P.VIDEO_EXT))
+        fs, _ = QFileDialog.getOpenFileNames(self, T("ss_add_media"), "", f"{T('ft_media') if 'ft_media' in P.STR['pt'] else 'Media'} ({exts});;{T('ft_all')} (*.*)")
+        self.add(self.media, fs)
+
+    def add_folder(self):
+        T = self.win.T
+        folder = QFileDialog.getExistingDirectory(self, T("ss_add_folder"))
+        if folder:
+            self.add(self.media, [os.path.join(folder, n) for n in sorted(os.listdir(folder), key=str.lower)
+                                  if os.path.splitext(n)[1].lower() in (P.IMAGE_EXT | P.VIDEO_EXT)])
+
+    def add_audio(self):
+        T = self.win.T
+        exts = " ".join("*" + e for e in sorted(P.AUDIO_EXT))
+        fs, _ = QFileDialog.getOpenFileNames(self, T("ss_add_audio"), "", f"{T('ft_audio_files')} ({exts});;{T('ft_all')} (*.*)")
+        self.add(self.audio, fs)
+
+    def remove(self, key):
+        lst, lw = (self.media if key == "media" else self.audio), self.lbs[key]
+        for r_ in sorted({x.row() for x in lw.selectedIndexes()}, reverse=True):
+            if r_ < len(lst):
+                del lst[r_]
+        self.fill()
+
+    def move(self, key, d):
+        lst, lw = (self.media if key == "media" else self.audio), self.lbs[key]
+        rows = sorted({x.row() for x in lw.selectedIndexes()})
+        if len(rows) != 1:
+            return
+        r_ = rows[0]
+        if 0 <= r_ + d < len(lst):
+            lst.insert(r_ + d, lst.pop(r_))
+            self.fill()
+            lw.clearSelection()
+            lw.item(r_ + d).setSelected(True)
+
+    def apply(self):
+        T = self.win.T
+        c = self.current_cfg()
+        if not c["media"]:
+            self.status.setText(T("ss_no_media"))
+            return False
+        self.win.ss_apply(self.it, c)
+        self.status.setText(T("ss_applied"))
+        return True
+
+    def convert(self):
+        T = self.win.T
+        if self.conv_cancel is not None:
+            self.conv_cancel.set()
+            return
+        c = self.current_cfg()
+        ff = find_ffmpeg()
+        if not c["media"]:
+            self.ctext.setText(T("ss_no_media"))
+            return
+        if not ff:
+            self.ctext.setText(T("ss_conv_noff"))
+            return
+        default = re.sub(r'[\\/:*?"<>|]+', "_", self.it.get("name") or "slideshow") + ".mp4"
+        dest, _ = QFileDialog.getSaveFileName(self, T("ss_conv"), os.path.join(os.path.dirname(c["media"][0]), default), "MP4 (*.mp4)")
+        if not dest:
+            return
+        if not dest.lower().endswith(".mp4"):
+            dest += ".mp4"
+        cancel = self.conv_cancel = threading.Event()
+        self.cbtn.setText(T("ss_conv_cancel"))
+        self.cprog.setValue(0)
+        self.ctext.setText(T("ss_conv_prep"))
+
+        def progress(frac, eta):
+            def ui():
+                if self.isVisible():
+                    self.cprog.setValue(int(frac * 1000))
+                    self.ctext.setText(f"{frac * 100:.0f} %" + ("  ·  " + T("ss_conv_eta").format(t=P.fmt_duration(eta)) if eta is not None else ""))
+            self.win.ui_call.emit(ui)
+
+        def finish(path, err):
+            self.conv_cancel = None
+            self.cbtn.setText(T("ss_conv_go"))
+            if err:
+                self.ctext.setText(T("ss_conv_err").format(err=err))
+                return
+            self.cprog.setValue(1000)
+            self.ctext.setText(T("ss_conv_done").format(name=os.path.basename(path)))
+            self.win.add_files([path])
+
+        def work():
+            try:
+                path, err = P.ss_convert(ff, c, dest, progress, cancel), ""
+            except Exception as exc:
+                path, err = "", str(exc)
+                P.diag_log(f"qt slideshow convert failed: {exc}")
+            self.win.ui_call.emit(lambda: finish(path, err))
+        threading.Thread(target=work, daemon=True, name="slideshow-convert").start()
+
+    def closeEvent(self, e):
+        if self.conv_cancel is not None:
+            self.conv_cancel.set()
+        SlideshowDialog._open.pop(self.it["id"], None)
+        super().closeEvent(e)
+
+
+class SpecialItems:
+    """YouTube items (yt-dlp resolves the stream addresses, mpv opens them), Browser items (a web page as a live input) and
+    slideshows (the SlideshowRunner's timeline shown on every player that shows the item, its music on a player of its own)."""
+
+    # ---- loading any item on a player
+    def load_media(self, eng, it, role="out", loop=False, keep=False, paused=False):
+        """A file / YouTube / slideshow item on a player (outputs: role 'out'; preview, monitor, PiP: 'pv')."""
+        if it.get("is_slideshow"):
+            eng.cur = eng.cur if role == "out" else eng.cur
+            self.ss_attach(eng, it)
+            return
+        if it.get("is_youtube"):
+            self.yt_load(eng, it, role, loop=loop, keep=keep, paused=paused)
+        else:
+            eng._yt_tok = None
+            eng.play(it.get("path") or "", loop=loop, keep=keep, paused=paused)
+
+    # ---- YouTube
+    def yt_load(self, eng, it, role, loop=False, keep=False, paused=False, start=None):
+        path = it.get("path") or ""
+        fmt = yt_fmt(it, role)
+        tok = object()
+        eng._yt_tok = tok
+        eng.start_synth(lambda n=self.item_name(it): waiting_picture("YouTube…", n), fps=1)
+        if not P.YT_DIRECT_PLAY:
+            eng.play(path, loop=loop, keep=keep, paused=paused)
+            return
+
+        def load(urls, ua):
+            if getattr(eng, "_yt_tok", None) is not tok:
+                return
+            if not urls:                                       # yt-dlp could not: mpv's own loader
+                eng.play(path, loop=loop, keep=keep, paused=paused)
+                return
+            opts = "ytdl=no" + (f",start={start:.3f}" if start else "")
+            if ua:
+                opts += f",user-agent=%{len(ua.encode('utf-8'))}%{ua}"
+            if len(urls) > 1:
+                opts += f",audio-file=%{len(urls[1].encode('utf-8'))}%{urls[1]}"
+            eng.play(urls[0], loop=loop, keep=keep, paused=paused, opts=opts)
+            QTimer.singleShot(9000, lambda: check(urls))
+
+        def check(urls):
+            """mpv still idle 9 s after the load: the addresses were refused -> mpv's own loader."""
+            if getattr(eng, "_yt_tok", None) is not tok:
+                return
+            try:
+                dead = bool(eng.m.idle_active)
+            except Exception:
+                return
+            if dead:
+                YT_CACHE.pop((path, fmt), None)
+                P.diag_log(f"qt YouTube {path[-11:]}: the address did not open -> mpv's own loader")
+                eng.play(path, loop=loop, keep=keep, paused=paused)
+
+        def work():
+            urls, ua = yt_resolve(path, fmt)
+            self.ui_call.emit(lambda: load(urls, ua))
+        threading.Thread(target=work, daemon=True, name="yt-resolve").start()
+
+    def add_youtube(self, initial=""):
+        d = YtDialog(self, initial)
+        if d.exec() != QDialog.Accepted:
+            return
+        res = d.result_value()
+        opts = res["opts"]
+        if res["mode"] == "playlist":
+            first = None
+            for e in res["entries"]:
+                it = self._yt_item(e["url"], e["title"], opts, e.get("dur") or 0.0)
+                first = first or it
+            self.status(self.T("st_youtube_ready").format(title=f"{len(res['entries'])} ×"))
+            return
+        url = res["url"]
+        title = res["title"] if res["title"] not in ("", self.T("yt_loading"), self.T("yt_no_title")) else \
+            "YouTube · " + (P.yt_video_id(url) or url[-30:])
+        it = self._yt_item(url, title, opts, 0.0)
+        iid = it["id"]
+        self.status(self.T("st_youtube_importing"))
+
+        def work():
+            info, err = None, ""
+            try:
+                _exe, ck, ex = yt_args()
+                r = yt_run(["-J", "--no-playlist", "--no-warnings"] + ck + ex + [url])
+                if r.returncode == 0 and (r.stdout or "").strip():
+                    info = json.loads(r.stdout)
+                else:
+                    err = ((r.stderr or "").strip().splitlines() or ["yt-dlp failed"])[-1]
+            except Exception as exc:
+                err = str(exc)
+
+            def fin():
+                it2 = self.item_by_id(iid)
+                if it2 is None:
+                    return
+                if info is None:
+                    self.status(self.T("st_youtube_err").format(err=err[:90]))
+                    return
+                it2["name"] = P.clean_text(info.get("title") or "") or it2.get("name")
+                it2["dur"] = float(info.get("duration") or 0)
+                it2["yt_live"] = P.yt_info_is_live(info)
+                it2["ytdl_formats"] = P.App._yt_formats(info)
+                self.mark_dirty()
+                self.refresh_rows()
+                self.status(self.T("st_youtube_ready").format(title=it2["name"][:50]))
+            self.ui_call.emit(fin)
+        threading.Thread(target=work, daemon=True, name="yt-extract").start()
+
+    def _yt_item(self, url, name, opts, dur):
+        it = self._new_item(url, name=str(name)[:200], is_youtube=True, ytdl_format=opts.get("fmt") or "best",
+                            yt_hw=bool(opts.get("hw")), yt_audio=bool(opts.get("audio_only")), dur=float(dur or 0))
+        return self._add_item(it)
+
+    # ---- Browser (web page) items
+    def add_web(self, item=None):
+        if not find_ffmpeg():
+            QMessageBox.critical(self, self.T("web_title"), self.T("rtmp_no_ffmpeg"))
+            return
+        if not P.yt_find_browser():
+            QMessageBox.critical(self, self.T("web_title"), self.T("web_no_browser"))
+            return
+        d = WebItemDialog(self, item)
+        if d.exec() != QDialog.Accepted:
+            return
+        if item is None:
+            it = self._add_cap(d.cap, d.nm or None)
+            if it is not None:
+                self.feeds.start(it)
+        else:
+            item["cap"] = d.cap
+            if d.nm:
+                item["name"] = d.nm
+            self.web_reload(item)
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def web_show(self, it):
+        ls = self.feeds.ls.get(it["id"]) or self.feeds.start(it)
+        if ls is not None and hasattr(ls, "show"):
+            ls.show()
+
+    def web_reload(self, it):
+        ls = self.feeds.ls.pop(it["id"], None)
+        if ls is not None:
+            try:
+                ls.stop()
+                ls.join(3.0)
+            except Exception:
+                pass
+        if any(o.eng.cur is it for o in self.outs) or self.pv_item is it:
+            self.feeds.start(it)
+            self._feed_changed(it["id"])
+
+    # ---- slideshows
+    def add_slideshow(self):
+        if not find_ffmpeg():
+            QMessageBox.critical(self, self.T("btn_slideshow"), self.T("rtmp_no_ffmpeg"))
+            return
+        used = {it.get("name") for it in self.items}
+        n = 1
+        while f"Slideshow {n}" in used:
+            n += 1
+        it = self._new_item("slideshow://pending", name=f"Slideshow {n}", is_slideshow=True)
+        o = self.out_by_num(it.get("output"))
+        W, H = o.out_size() if o is not None else (1280, 720)
+        it["ss"] = dict(P.ss_default_cfg(), res=f"{int(W)}x{int(H)}")
+        self._add_item(it)
+        SlideshowDialog.open_for(self, it)
+
+    def ss_apply(self, it, cfg):
+        it["ss"] = cfg
+        ls = self.feeds.ls.pop(it["id"], None)
+        if ls is not None:
+            try:
+                ls.stop()
+            except Exception:
+                pass
+        self._ss_audio_stop(it["id"])
+        for eng, it_ in self._ss_pairs():
+            if it_ is it:
+                self.ss_attach(eng, it)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _ss_pairs(self):
+        pairs = [(o.eng, o.eng.cur) for o in self.outs if o.src is None and o.eng.cur is not None]
+        for o in self.outs:
+            pairs += [(o.eng.pips[n]["eng"], it_) for n, it_ in o.eng.pip_items().items()]
+        if self.pv_item is not None and self.stack.currentIndex() == 2:
+            pairs.append((self.pv_eng, self.pv_item))
+        if getattr(self, "ip_item", None) is not None:
+            pairs.append((self.ip_eng, self.ip_item))
+        return [(e, i) for e, i in pairs if i is not None and i.get("is_slideshow")]
+
+    def ss_attach(self, eng, it):
+        """A slideshow on a player: its runner starts (or is shared), the driver puts the due slide on it."""
+        eng._ss_shown = None
+        eng._yt_tok = None
+        run = self.feeds.ls.get(it["id"]) or self.feeds.start(it)
+        if run is None:
+            eng.start_synth(lambda n=self.item_name(it): waiting_picture(self.t("feed_none"), n), fps=1)
+            return
+        if run.state == "live":
+            if P.ss_clean_cfg(it.get("ss")).get("autostart", True) or run._want_go:
+                if eng is not self.pv_eng and eng is not getattr(self, "ip_eng", None):
+                    run.go()
+            self._ss_show_first(eng, it, run)
+        else:
+            eng.start_synth(lambda n=self.item_name(it): waiting_picture(self.t("feed_wait"), n), fps=1)
+
+    def _ss_show_first(self, eng, it, run):
+        if not run._want_go:                                   # waiting for a manual start: its first picture
+            first = ((it.get("ss") or {}).get("media") or [None])[0]
+            if first and P.is_image(first) and os.path.isfile(first):
+                self._ss_play(eng, {"path": first, "kind": "image", "solo": True, "start": 0.0}, it)
+
+    def ss_start_now(self, it):
+        run = self.feeds.ls.get(it["id"]) or self.feeds.start(it)
+        if run is not None:
+            run.go()
+            for eng, it_ in self._ss_pairs():
+                if it_ is it:
+                    eng._ss_shown = None
+
+    def _ss_play(self, eng, view, it):
+        eng._end_synth()
+        eng._end_cd()
+        eng._ss_on = True
+        cfg = it.get("ss") or {}
+        fx = (cfg.get("fx") or {}).get(view["path"])
+        try:
+            w, h = (int(v) for v in (cfg.get("res") or "1280x720").split("x"))
+        except ValueError:
+            w, h = 1280, 720
+        f = P.ssfx_filters(fx, w, h) if fx else []
+        key = tuple(f)
+        m = eng.m
+        try:
+            if getattr(eng, "_ss_fx", None) != key:
+                eng._ss_fx = key
+                m.command("vf", "remove", "@ssfx")
+                if f:
+                    m.command("vf", "pre", f"@ssfx:lavfi=[{','.join(f)}]")
+        except Exception:
+            pass
+        try:
+            m.aid = "no"
+            m.pause = False
+            m.loop_file = "inf" if (view.get("solo") and view.get("kind") == "video") else "no"
+            m.image_display_duration = "inf"
+            m.start = f"{view['start']:.2f}" if view.get("start", 0) > 0 else "none"
+            m.end = "none"
+            eng.user_stop = True                          # (a slide / transition clip ending is not the item ending)
+            m.play(view["path"])
+        except Exception as exc:
+            P.diag_log(f"qt slideshow show: {exc}")
+
+    def _ss_overlay(self, eng, text):
+        try:
+            if text:
+                eng.m.command("osd-overlay", 2, "ass-events", text, 1280, 720)
+            else:
+                eng.m.command("osd-overlay", 2, "none", "")
+        except Exception:
+            pass
+
+    def ss_tick(self):
+        now = time.monotonic()
+        pairs = self._ss_pairs()
+        want_audio = set()
+        for eng, it in pairs:
+            run = self.feeds.ls.get(it["id"])
+            if run is None or run.state != "live" or not isinstance(run, P.SlideshowRunner):
+                continue
+            if eng is not self.pv_eng and eng is not getattr(self, "ip_eng", None) and run._want_go:
+                want_audio.add(it["id"])
+            if not run._want_go:
+                if getattr(eng, "_ss_shown", None) is None:
+                    eng._ss_shown = ("idle",)
+                    self._ss_show_first(eng, it, run)
+                continue
+            view = run.advance(now)
+            if view is None:
+                continue
+            kind = (it.get("ss") or {}).get("trans_type", "fade")
+            text = P.App._ss_overlay_text(kind, view["ovl"])
+            osig = (kind, text and (view["ovl"][0], int(view["ovl"][1] * 40)))
+            ent = getattr(eng, "_ss_shown", None)
+            if ent is None or ent[0] != view["token"]:
+                self._ss_play(eng, view, it)
+                ent = (view["token"], None)
+            if ent[1] != osig:
+                self._ss_overlay(eng, text)
+                ent = (ent[0], osig)
+            eng._ss_shown = ent
+        for iid in list(self._ss_aud_players()):
+            if iid not in want_audio:
+                self._ss_audio_stop(iid)
+        for iid in want_audio:
+            it = self.item_by_id(iid)
+            if it is not None:
+                self._ss_audio(it)
+
+    def _ss_aud_players(self):
+        return self.__dict__.setdefault("_ss_aud", {})
+
+    def _ss_audio_stop(self, iid):
+        pl = self._ss_aud_players().pop(iid, None)
+        if pl is not None:
+            try:
+                pl.terminate()
+            except Exception:
+                pass
+
+    def _ss_audio(self, it):
+        """The slideshow's music: one player per slideshow, through the output's device and volume."""
+        auds = self._ss_aud_players()
+        cur = auds.get(it["id"])
+        outs = [o for o in self.outs if o.src is None and o.eng.cur is it]
+        try:
+            if cur is None:
+                files = [p for p in (it.get("ss") or {}).get("audio", []) if os.path.isfile(p)]
+                if not files:
+                    return
+                cur = P.new_mpv(vo="null", vid="no", loop_playlist="inf" if it["ss"].get("loop_audio", True) else "no")
+                auds[it["id"]] = cur
+                if outs and getattr(outs[0], "audio_dev", None):
+                    try:
+                        cur.audio_device = outs[0].audio_dev
+                    except Exception:
+                        pass
+                cur.play(files[0])
+                for f in files[1:]:
+                    cur.command("loadfile", f, "append")
+            vol = max([o.vol.value() for o in outs] or [100])
+            if getattr(cur, "_mmp_vol", None) != vol:
+                cur.volume = vol
+                cur._mmp_vol = vol
+            mu = bool(self.acts["mute_all"].isChecked() or it.get("mute") or all(o.mute.isChecked() for o in outs) and outs)
+            if getattr(cur, "_mmp_mu", None) != mu:
+                cur.mute = mu
+                cur._mmp_mu = mu
+        except Exception as exc:
+            P.diag_log(f"qt slideshow audio: {exc}")
+            auds.pop(it["id"], None)
+
+
 class NetMixin:
     """Network (the classic interface's servers, same ports and formats): the web server (the app in a browser: outputs, list, the
     output's picture as MJPEG, the full DMX window) and Main / Backup synchronisation."""
@@ -9584,7 +10617,7 @@ class WebDialog(QDialog):
         super().closeEvent(e)
 
 
-class MainWindow(QMainWindow, TriggerEngine, NetMixin):
+class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems):
     api_kick = Signal()
     ui_call = Signal(object)
 
@@ -9627,6 +10660,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
         self._net_tm.timeout.connect(lambda: (self._web_tick(), self._sync_prog_tick()))
         self._net_tm.start(400)
         QTimer.singleShot(500, self.web_start)
+        self._ss_tm = QTimer(self)
+        self._ss_tm.timeout.connect(self._ss_safe)
+        self._ss_tm.start(40)
         QTimer.singleShot(1500, self.sync_autostart)
         self.feeds.changed.connect(self._feed_changed)
         self.pv_item = None
@@ -10721,12 +11757,16 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
         if not (0 <= r < len(self.items)):
             return
         it = self.items[r]
+        self.ip_item = None
         if it.get("is_countdown"):
             self.load_countdown(self.ip_eng, it, 3)
+        elif it.get("is_slideshow"):
+            self.ip_item = it
+            self.ss_attach(self.ip_eng, it)
         elif is_live_item(it):
             self.ip_eng.stop()
         else:
-            self.ip_eng.play(it.get("path") or "", loop=False)
+            self.load_media(self.ip_eng, it, "pv", loop=False)
             try:
                 self.ip_eng.m.pause = not play
             except Exception:
@@ -11023,9 +12063,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
         m.addAction(mat_icon("folder_open", P.ICON_COLOR.get("folder_open", th["FG"]), 16),
                     P._ico_split(self.T("btn_add_folder"))[1].lstrip("＋ ").strip(), self.ask_import_folder)
         m.addSeparator()
-        A("btn_youtube", self.todo)
+        A("btn_youtube", lambda: self.add_youtube())
         A("btn_spotify", self.todo)
-        A("btn_web", self.todo)
+        A("btn_web", lambda: self.add_web())
         A("btn_stream", self.add_stream)
         A("btn_isf", self._isf_menu)
         A("btn_stems", self.todo)
@@ -11042,7 +12082,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
         A("btn_rtmp", self.todo, cap)
         A("btn_ndi", self.add_ndi, cap)
         m.addSeparator()
-        A("btn_slideshow", self.todo)
+        A("btn_slideshow", self.add_slideshow)
         A("btn_countdown", self.add_countdown)
         A("btn_teleprompter", self.todo)
         m.addSeparator()
@@ -11706,9 +12746,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
             it = next((x for x in self.items if x.get("group") == it["id"]), None)
             if it is None:
                 return
-        if it.get("is_slideshow") or it.get("is_youtube"):
-            self.status(self.t("classic_only"))
-            return
         o = out if out is not None else self.out_by_num(it.get("output"))
         if o is None:
             self.status(self.t("st_no_out"))
@@ -11745,6 +12782,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
             url, opts = P.cap_direct_load(it["cap"])
             eng.cur = it
             eng.play(url, opts=opts)
+        elif it.get("is_slideshow"):
+            eng.cur = it
+            self.ss_attach(eng, it)
         elif is_live_item(it):
             eng.cur = it
             self._live_on(eng, it, 0)
@@ -11758,7 +12798,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
             except Exception:
                 pass
             loop = (int(it.get("rep_n")) - 1 if int(it.get("rep_n") or 0) > 1 else False) if P.loop_finite(it) else bool(it.get("repeat"))
-            eng.play(it.get("path") or "", loop=loop, keep=bool(it.get("fl")), paused=bool(it.get("f1")))
+            self.load_media(eng, it, "out", loop=loop, keep=bool(it.get("fl")), paused=bool(it.get("f1")))
         eng.aspect = it.get("aspect") or "fit"
         try:
             eng.m.mute = bool(it.get("mute") or o.mute.isChecked())
@@ -11826,6 +12866,16 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
         for eng, it, slot in pairs:
             if it is None or it.get("id") != iid or ls is None:
                 continue
+            if it.get("is_slideshow"):
+                if ls.state == "live":
+                    eng._ss_shown = None
+                    if P.ss_clean_cfg(it.get("ss")).get("autostart", True) and eng is not self.pv_eng:
+                        ls.go()
+                    self._ss_show_first(eng, it, ls)
+                elif ls.state == "error":
+                    eng.start_synth(lambda m=self.t("feed_error") + (f" — {ls.error}" if ls.error else ""), n=self.item_name(it):
+                                    waiting_picture(m, n), fps=1)
+                continue
             if ls.state == "live":
                 if eng.synth is not None or eng.live_gen != getattr(ls, "gen", 0):
                     self.feeds.load(eng, it, slot)
@@ -11851,10 +12901,12 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
         elif it.get("is_capture") and P.cap_is_direct(it):
             url, opts = P.cap_direct_load(it["cap"])
             pe.play(url, opts=opts)
+        elif it.get("is_slideshow"):
+            self.ss_attach(pe, it)
         elif is_live_item(it):
             self._live_on(pe, it, 1)
         else:
-            pe.play(it.get("path") or "", loop=True)
+            self.load_media(pe, it, "pv", loop=True)
         pe.set_volume(o.vol.value())
         try:
             pe.m.mute = bool(o.mute.isChecked() or it.get("mute") or c.get("mute"))
@@ -11896,6 +12948,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
             keep |= {it.get("id") for it in o.eng.pip_items().values()}
         if self.stack.currentIndex() == 2 and self.pv_item is not None:
             keep.add(self.pv_item.get("id"))
+        if getattr(self, "ip_item", None) is not None:
+            keep.add(self.ip_item.get("id"))
+        keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") == "web"}   # (a web page keeps running)
         self.feeds.gc(keep)
 
     def stop_output(self, card):
@@ -12030,6 +13085,17 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
                 o.vst_tick()
             except Exception as exc:
                 P.diag_log(f"qt audio tick {o.name.text()}: {exc}")
+
+    def _ss_safe(self):
+        try:
+            self.ss_tick()
+        except Exception:
+            import traceback
+            msg = traceback.format_exc()
+            seen = self.__dict__.setdefault("_tick_errs", set())
+            if msg not in seen and len(seen) < 20:
+                seen.add(msg)
+                P.diag_log("ERROR in the slideshow driver (qt):\n" + msg)
 
     def _trg_safe(self):
         try:
@@ -12230,10 +13296,12 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
             self.load_countdown(self.pv_eng, it, 2)
         elif it.get("is_capture") and P.cap_is_direct(it):
             self.pv_eng.start_synth(lambda n=self.item_name(it): waiting_picture(self.t("pv_device"), n), fps=1)
+        elif it.get("is_slideshow"):
+            self.ss_attach(self.pv_eng, it)
         elif is_live_item(it):
             self._live_on(self.pv_eng, it, 2)
         else:
-            self.pv_eng.play(it.get("path") or "", loop=True)
+            self.load_media(self.pv_eng, it, "pv", loop=True)
         QTimer.singleShot(1500, self._feeds_gc)
 
     def take(self):
@@ -12267,6 +13335,15 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin):
         if it.get("is_countdown"):
             m.addSeparator()
             m.addAction(self.T("ctx_cd_panel"), lambda: self.open_cd_panel(it))
+        if it.get("is_slideshow"):
+            m.addSeparator()
+            m.addAction(self.T("ctx_options"), lambda: SlideshowDialog.open_for(self, it))
+            m.addAction(self.T("ctx_ss_start"), lambda: self.ss_start_now(it))
+        if (it.get("cap") or {}).get("kind") == "web":
+            m.addSeparator()
+            m.addAction(self.T("ctx_web_show"), lambda: self.web_show(it))
+            m.addAction(self.T("ctx_web_reload"), lambda: self.web_reload(it))
+            m.addAction(self.T("ctx_options"), lambda: self.add_web(it))
         m.addSeparator()
         m.addAction("✕  " + self.t("delete"), self.delete_selected)
         m.exec(w.viewport().mapToGlobal(pos))

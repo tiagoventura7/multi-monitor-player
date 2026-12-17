@@ -33,7 +33,7 @@ except ImportError:                                           # (NDI output, rec
     np = None
 
 from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF, QMimeData
-from PySide6.QtGui import (QFontMetricsF, QVector4D, QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
+from PySide6.QtGui import (QCursor, QFontMetricsF, QVector4D, QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
                            QPixmap, QShortcut, QImage, QPen, QFont)
 from PySide6.QtWidgets import (QRadioButton, QGroupBox, QTreeWidget, QTreeWidgetItem, QPlainTextEdit, QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QSpinBox, QListWidget,
@@ -3608,6 +3608,101 @@ class EqGraph(QWidget):
         p.end()
 
 
+class VstHostWindow(QWidget):
+    """(Windows) A normal window of the app that takes the plug-in's editor window (from the editor process) inside it; closing it
+    asks the editor process to close the plug-in window (its settings are kept). Not taken in after 20 s: it keeps its own."""
+
+    def __init__(self, win, proc, name):
+        super().__init__(None, Qt.Window)
+        import ctypes
+        import ctypes.wintypes as wt
+        self.ct, self.wt = ctypes, wt
+        self.u32 = u32 = ctypes.windll.user32
+        u32.SetParent.argtypes = [wt.HWND, wt.HWND]
+        u32.SetParent.restype = wt.HWND
+        u32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+        u32.SetWindowLongW.argtypes = [wt.HWND, ctypes.c_int, ctypes.c_long]
+        u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+        self.Enum = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        self.win, self.proc, self.name = win, proc, name
+        self.hw, self.size, self.t0, self.closing = None, (0, 0), time.monotonic(), False
+        self.setWindowTitle(f"VST — {name}")
+        self.setStyleSheet("background:black;")
+        self.resize(320, 200)
+        self._tm = QTimer(self)
+        self._tm.timeout.connect(self.tick)
+        self._tm.start(150)
+
+    def find(self):
+        ct, wt, u32 = self.ct, self.wt, self.u32
+        found = []
+
+        def cb(h, _l):
+            p_ = wt.DWORD()
+            u32.GetWindowThreadProcessId(h, ct.byref(p_))
+            if p_.value == self.proc.pid and u32.IsWindowVisible(h):
+                r = wt.RECT()
+                u32.GetWindowRect(h, ct.byref(r))
+                if r.right - r.left > 60 and r.bottom - r.top > 40:
+                    found.append((h, r.right - r.left, r.bottom - r.top))
+            return True
+        u32.EnumWindows(self.Enum(cb), 0)
+        return max(found, key=lambda f: f[1] * f[2]) if found else None
+
+    def client_size(self, h):
+        r = self.wt.RECT()
+        self.u32.GetClientRect(h, self.ct.byref(r))
+        return r.right - r.left, r.bottom - r.top
+
+    def tick(self):
+        u32 = self.u32
+        if self.proc.poll() is not None:
+            self._tm.stop()
+            self.close()
+            return
+        try:
+            if self.hw is None:
+                f = self.find()
+                if f is None:
+                    if time.monotonic() - self.t0 > 20:
+                        self._tm.stop()
+                    return
+                hw = f[0]
+                cw, ch = self.client_size(hw)
+                style = u32.GetWindowLongW(hw, -16) & 0xFFFFFFFF
+                style = (style & ~0x80000000 & ~0x00C00000 & ~0x00040000) | 0x40000000 | 0x10000000
+                g = self.win.geometry()
+                self.setGeometry(g.x() + 80, g.y() + 80, cw, ch)
+                self.show()
+                u32.SetWindowLongW(hw, -16, self.ct.c_long(style & 0x7FFFFFFF).value)
+                u32.SetParent(hw, int(self.winId()))
+                u32.SetWindowPos(hw, None, 0, 0, cw, ch, 0x0004 | 0x0020 | 0x0040)
+                self.hw, self.size = hw, (cw, ch)
+                self.raise_()
+                self.activateWindow()
+            elif u32.IsWindow(self.hw):
+                cw, ch = self.client_size(self.hw)
+                if (cw, ch) != self.size and cw > 20 and ch > 20:
+                    self.size = (cw, ch)
+                    self.resize(cw, ch)
+        except Exception as exc:
+            P.diag_log(f"qt VST editor window: {exc}")
+            self._tm.stop()
+
+    def closeEvent(self, e):
+        if not self.closing:
+            self.closing = True
+            try:
+                if self.proc.poll() is None:
+                    self.proc.stdin.write("close\n")
+                    self.proc.stdin.flush()
+                    self.proc.stdin.close()
+            except Exception:
+                pass
+            QTimer.singleShot(4000, lambda: self.proc.kill() if self.proc.poll() is None else None)
+        e.accept()
+
+
 class AudioDialog(QDialog):
     """«Audio Options» (the classic window): Hardware - the chosen output's device, source / device channels, rate, bits, the routing
     grid and the LTC timecode's grid; Effects - every item's volume and AGC, general AGC, the 12-band EQ (general or of one item)
@@ -4531,6 +4626,8 @@ class AudioDialog(QDialog):
         except OSError as exc:
             self.win.status(T("vst_edit_fail").format(err=str(exc)[:90]))
             return
+        if P.IS_WIN:                                    # the plug-in's window inside a normal window of the app
+            self._vst_host = VstHostWindow(self.win, proc, e["name"])
         res = {}
 
         def work():
@@ -6636,6 +6733,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
         sel.setSpacing(0)
         sel.addStretch(1)
         self.arrow = win.ibtn("keyboard_arrow_down", "icon", self.toggle_collapse)
+        self.arrow.setToolTip(T("tip_collapse"))
         sel.addWidget(self.arrow)
         sel.addSpacing(4)
         self.swatch = QPushButton()
@@ -6747,6 +6845,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
             self.combos[key] = cb
         fl.addWidget(win.lbl("adelay_label", "hint"))
         self.adelay = QSpinBox()
+        self.adelay.setToolTip(T("adelay_tip"))
         self.adelay.setRange(-2000, 2000)
         self.adelay.setSingleStep(10)
         self.adelay.setFixedWidth(104)
@@ -6778,6 +6877,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
         xl.setSpacing(4)
         xl.addWidget(win.lbl("xfade_word", "hint"))
         self.xtype = QComboBox()
+        self.xtype.setToolTip(T("xfade_label"))
         self.xtype.addItems([T("xt_" + c) for c in P.XT_TYPES])
         self.xtype.setFixedWidth(110)
         xl.addWidget(self.xtype)
@@ -6842,6 +6942,20 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
                                                       "tc": lambda: TimecodeDialog.open_for(self)}.get(rk, win.todo)))
             h.addStretch(1)
             cl.addLayout(h)
+            tips = {"ndi": ("ndi_q_tip", "ndi_opts_tip", None), "vmic": ("vmic_tip", None, "vmic_rename_tip"),
+                    "vcam": (None, None, "vcam_rename_tip"), "tc": ("tc_tip", None, "tc_edit_tip"), "stats": ("stats_tip", None, None),
+                    "mouse": ("show_mouse_tip", None, None), "rec": ("rec_chk_tip", None, None)}.get(rk)
+            if tips:                                    # (the classic interface's hover texts)
+                if tips[0] and kind == "chk":
+                    self.chks[-1].setToolTip(T(tips[0]))
+                if tips[1]:
+                    b.setToolTip(T(tips[1]))
+                if tips[2] and edit:
+                    h.itemAt(h.count() - 2).widget().setToolTip(T(tips[2]))
+            if rk == "ndi":                             # right click on the NDI box: its quality (1 · 1/2 · 1/4)
+                c_ = self.chks[-1]
+                c_.setContextMenuPolicy(Qt.CustomContextMenu)
+                c_.customContextMenuRequested.connect(lambda pos, c_=c_: self._ndi_q_menu(c_.mapToGlobal(pos)))
         cl.addStretch(1)
         row.addWidget(self.chk, 0, Qt.AlignTop)
         row.addStretch(1)
@@ -6874,6 +6988,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
         for key, ic, fn in (("prev", "skip_previous", lambda: win.step(self, -1)), ("play", "play_arrow", self._play_pause),
                             ("stop", "stop", self._stop), ("next", "skip_next", lambda: win.step(self, 1))):
             b = win.ibtn(ic, "small", fn)
+            b.setToolTip(T("tip_" + key))
             br.addWidget(b)
             self.btns[key] = b
         br.addSpacing(5)
@@ -6882,7 +6997,9 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
             b.setToolTip(T(tip))
             br.addWidget(b)
         br.addSpacing(8)
-        br.addWidget(win.ibtn("fullscreen", "small", self.toggle_fullscreen))
+        b_big = win.ibtn("fullscreen", "small", self._big_monitor)      # (the classic «Bigger window» of the output's picture)
+        b_big.setToolTip(T("tip_big_mon"))
+        br.addWidget(b_big)
         br.addStretch(1)
         lay.addLayout(br)
         self.ctl_widgets = [self.seek, self.time, self.rem, self.tot] + list(self.btns.values())
@@ -7118,12 +7235,42 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
             sw.show()
 
     def _big_monitor(self):
-        w = QWidget(None, Qt.Window)
-        w.setWindowTitle(self.name.text())
+        """The output's picture in a bigger window of its own (the classic «Bigger window»), optionally always on top."""
+        w = getattr(self, "_big", None)
+        if w is not None and w.isVisible():
+            w.raise_()
+            w.activateWindow()
+            return
+        T = self.win.T
+        top = bool(load_cfg().get("big_ontop", False))
+        w = QWidget(None, Qt.Window | (Qt.WindowStaysOnTopHint if top else Qt.Widget))
+        w.setWindowTitle(f"{self.name.text()} — {T('big_title')}")
+        w.setMinimumSize(320, 180)
+        w.setStyleSheet("background:black;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         v = VideoView(self.eng, "")
-        lay.addWidget(v)
+        lay.addWidget(v, 1)
+        bar = QHBoxLayout()
+        bar.setContentsMargins(8, 2, 8, 2)
+        bar.addStretch(1)
+        cb = QCheckBox(T("big_ontop"))
+        cb.setStyleSheet("color:#c8d6e8; background:#10161f;")
+        cb.setChecked(top)
+
+        def ontop(on):
+            save_cfg({"big_ontop": bool(on)})
+            g = w.geometry()
+            w.setWindowFlag(Qt.WindowStaysOnTopHint, bool(on))
+            w.setGeometry(g)
+            w.show()
+        cb.toggled.connect(ontop)
+        bar.addWidget(cb)
+        bw = QWidget()
+        bw.setStyleSheet("background:#10161f;")
+        bw.setLayout(bar)
+        lay.addWidget(bw)
         w.resize(960, 540)
         w.closeEvent = lambda e: (self.eng.views.remove(v) if v in self.eng.views else None, e.accept())
         w.show()
@@ -7170,6 +7317,13 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
 
     def _screen_menu(self):
         return self.win.out_screen_menu(self)
+
+    def _ndi_q_menu(self, gpos):
+        m = QMenu(self)
+        for qv in ("1", "1/2", "1/4"):
+            m.addAction(("✓  " if getattr(self, "ndi_quality", "1") == qv else "     ") + f"{self.win.T('quality_label')} {qv}",
+                        lambda v=qv: (setattr(self, "ndi_quality", v), setattr(self.tap, "dirty", True), self.win.mark_dirty()))
+        m.exec(gpos)
 
     def _pick_screen(self, i):
         self.screen_idx = i
@@ -7670,8 +7824,10 @@ class LayerGrid(QWidget):
         key = f"{r},{c}"
         if key in st["cells"]:
             m = QMenu(self)
-            m.addAction("▶  " + self.win.t("play"), lambda: self.win.ly_play(self.o, LY_ROWS[r], st["cells"][key]))
-            m.addAction("✕  " + self.win.t("delete"), lambda: (st["cells"].pop(key, None), self.win.mark_dirty(), self.canvas.update()))
+            m.addAction("▶  " + self.win.T("sc_in_pla"), lambda: self.win.ly_play(self.o, LY_ROWS[r], st["cells"][key]))
+            m.addAction("■  " + self.win.T("sc_in_sto"), lambda: self.win.ly_stop(self.o, LY_ROWS[r]))
+            m.addSeparator()
+            m.addAction(self.win.T("ly_clear_cell"), lambda: (st["cells"].pop(key, None), self.win.mark_dirty(), self.canvas.update()))
             m.exec(e.globalPos())
 
     def dragEnterEvent(self, e):
@@ -9239,6 +9395,7 @@ class SlideshowDialog(QDialog):
             if key == "media":
                 bar.addWidget(win.ibtn("add_photo_alternate", "", self.add_media, T("ss_add_media")))
                 bar.addWidget(win.ibtn("folder_open", "", self.add_folder, T("ss_add_folder")))
+                bar.addWidget(win.ibtn("tune", "", lambda: self.ind_editor(), T("ss_ind_editor")))
             else:
                 bar.addWidget(win.ibtn("library_music", "", self.add_audio, T("ss_add_audio")))
             bar.addWidget(win.ibtn("delete", "", lambda _=False, k=key: self.remove(k), T("ss_remove")))
@@ -9403,9 +9560,24 @@ class SlideshowDialog(QDialog):
         a = m.addAction(T("ssfx_reset"), lambda: self.fx_set(paths, rot=None, asp=None, fh=None, fv=None, size=None))
         a.setEnabled(any(fxs))
         m.addSeparator()
+        m.addAction(T("ss_ind_editor") + "…", lambda k=idx[0]: self.ind_editor(k))
         m.addAction(T("ss_sel_all"), lw.selectAll)
         m.addAction(T("ss_remove_sel").format(n=len(idx)), lambda: self.remove("media"))
         m.exec(gpos)
+
+    def ind_editor(self, k=None):
+        if not self.media:
+            return
+        if k is None:
+            sel = sorted({i.row() for i in self.lbs["media"].selectedIndexes()})
+            k = sel[0] if sel else 0
+        ed = getattr(self, "_ind", None)
+        if ed is not None and ed.isVisible():
+            ed.go(k)
+            ed.raise_()
+            return
+        self._ind = SsIndEditor(self, k)
+        self._ind.show()
 
     def _out_res(self):
         o = self.win.out_by_num(self.it.get("output"))
@@ -9605,6 +9777,177 @@ class SlideshowDialog(QDialog):
             self.conv_cancel.set()
         SlideshowDialog._open.pop(self.it["id"], None)
         super().closeEvent(e)
+
+
+class SsIndEditor(QDialog):
+    """The slideshow's «Individual editor» (the classic window): one file at a time (◀ ▶ / arrow keys), its picture with the
+    effects as it will show in the slideshow's frame; rotation, size, aspect, mirrors; reset."""
+    SW = 640
+
+    def __init__(self, dlg, k=0):
+        super().__init__(dlg)
+        self.dlg, self.win = dlg, dlg.win
+        T = self.win.T
+        self.setWindowTitle(T("ss_ind_editor"))
+        self.k, self.lock, self.src = k, False, {}
+        lay = QVBoxLayout(self)
+        nav = QHBoxLayout()
+        self.prev_b = self.win.ibtn(None, "small", lambda: self.go(self.k - 1), "◀")
+        self.next_b = self.win.ibtn(None, "small", lambda: self.go(self.k + 1), "▶")
+        self.name_l = QLabel("")
+        self.name_l.setAlignment(Qt.AlignCenter)
+        nav.addWidget(self.prev_b)
+        nav.addWidget(self.name_l, 1)
+        nav.addWidget(self.next_b)
+        lay.addLayout(nav)
+        self.scr = QLabel()
+        self.scr.setAlignment(Qt.AlignCenter)
+        self.scr.setMinimumSize(self.SW + 24, 384)
+        self.scr.setStyleSheet(f"background:{P.THEMES[self.win.theme]['PANEL']};")
+        lay.addWidget(self.scr)
+        g = QGridLayout()
+        self.rot = QSlider(Qt.Horizontal)
+        self.rot.setRange(-200, 200)                    # (half steps: -100 … 100 %)
+        self.size = QSlider(Qt.Horizontal)
+        self.size.setRange(5, 400)
+        self.rot_l, self.size_l = QLabel(""), QLabel("")
+        self.rot_l.setFixedWidth(130)
+        g.addWidget(QLabel(T("ssfx_rot")), 0, 0)
+        g.addWidget(self.rot, 0, 1)
+        g.addWidget(self.rot_l, 0, 2)
+        g.addWidget(QLabel(T("ssfx_size")), 1, 0)
+        g.addWidget(self.size, 1, 1)
+        g.addWidget(self.size_l, 1, 2)
+        g.addWidget(QLabel(T("ctx_aspect")), 2, 0)
+        self.asp = QComboBox()
+        self.asp_keys = list(P.SSFX_ASPECTS)
+        self.asp.addItems([T("ssfx_asp_center" if a == "center" else "asp_" + a) for a in self.asp_keys])
+        g.addWidget(self.asp, 2, 1)
+        fl = QHBoxLayout()
+        self.fh, self.fv = QCheckBox(T("co_flip_h")), QCheckBox(T("co_flip_v"))
+        fl.addWidget(self.fh)
+        fl.addWidget(self.fv)
+        fl.addStretch(1)
+        g.addLayout(fl, 3, 1)
+        g.setColumnStretch(1, 1)
+        lay.addLayout(g)
+        bot = QHBoxLayout()
+        bot.addWidget(self.win.kbtn("ssfx_reset", self.reset, ""))
+        bot.addStretch(1)
+        bot.addWidget(self.win.kbtn("btn_close", self.close, ""))
+        lay.addLayout(bot)
+        self._push = QTimer(self)
+        self._push.setSingleShot(True)
+        self._push.timeout.connect(self.push)
+        for w_ in (self.rot, self.size):
+            w_.valueChanged.connect(lambda _v: self.changed())
+        self.asp.activated.connect(lambda _k: self.changed(now=True))
+        for c in (self.fh, self.fv):
+            c.toggled.connect(lambda _v: self.changed(now=True))
+        self.load()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Left and self.k > 0:
+            self.go(self.k - 1)
+        elif e.key() == Qt.Key_Right and self.k < len(self.dlg.media) - 1:
+            self.go(self.k + 1)
+        else:
+            super().keyPressEvent(e)
+
+    def res(self):
+        try:
+            rw, rh = (int(v) for v in self.dlg.res.currentText().lower().split("x"))
+            return max(16, rw), max(16, rh)
+        except ValueError:
+            return 1280, 720
+
+    def cur_fx(self):
+        return {"rot": self.rot.value() / 2.0, "size": self.size.value(), "fh": True if self.fh.isChecked() else None,
+                "fv": True if self.fv.isChecked() else None, "asp": self.asp_keys[self.asp.currentIndex()]}
+
+    def draw(self):
+        media = self.dlg.media
+        if self.k >= len(media):
+            return
+        p_ = media[self.k]
+        fx = self.cur_fx()
+        self.rot_l.setText(f"{fx['rot']:g} %  ({fx['rot'] * 3.6:g}°)")
+        self.size_l.setText(f"{fx['size']:g} %")
+        rw, rh = self.res()
+        sw_, sh_ = (self.SW, max(2, int(self.SW * rh / rw))) if rw >= rh else (max(2, int(360 * rw / rh)), 360)
+        src = self.src.get(p_)
+        if not src:
+            self.scr.setText(self.win.T("wf_reading"))
+            return
+        try:
+            from PIL import Image
+            im = P.ssfx_pil(Image.open(src).convert("RGB"), fx, sw_, sh_, ref_w=rw, orig=P.ss_orig_size(p_))
+            data = im.tobytes("raw", "RGB")
+            qi = QImage(data, im.width, im.height, im.width * 3, QImage.Format_RGB888).copy()
+            pm = QPixmap(sw_ + 4, sh_ + 4)
+            pm.fill(QColor(P.THEMES[self.win.theme]["MUTED"]))
+            pa = QPainter(pm)
+            pa.drawImage(2, 2, qi)
+            pa.end()
+            self.scr.setPixmap(pm)
+        except Exception as exc:
+            self.scr.setText(str(exc)[:80])
+
+    def changed(self, now=False):
+        if self.lock:
+            return
+        self.draw()
+        self._push.start(1 if now else 180)
+
+    def push(self):
+        if self.k < len(self.dlg.media):
+            fx = self.cur_fx()
+            self.dlg.fx_set([self.dlg.media[self.k]], rot=fx["rot"], size=fx["size"], fh=fx["fh"], fv=fx["fv"], asp=fx["asp"])
+
+    def reset(self):
+        if self.k < len(self.dlg.media):
+            self.dlg.fx_set([self.dlg.media[self.k]], rot=None, asp=None, fh=None, fv=None, size=None)
+            self.load()
+
+    def go(self, k):
+        self.k = k
+        self.load()
+
+    def load(self):
+        media = self.dlg.media
+        if not media:
+            self.close()
+            return
+        self.k = max(0, min(len(media) - 1, self.k))
+        p_ = media[self.k]
+        f_ = P.ssfx_clean(self.dlg.fx.get(p_)) or {}
+        self.lock = True
+        self.rot.setValue(int(round(float(f_.get("rot", 0.0)) * 2)))
+        self.size.setValue(int(round(float(f_.get("size", 100.0)))))
+        self.fh.setChecked(bool(f_.get("fh")))
+        self.fv.setChecked(bool(f_.get("fv")))
+        self.asp.setCurrentIndex(self.asp_keys.index(f_.get("asp", "fit")) if f_.get("asp", "fit") in self.asp_keys else 0)
+        self.lock = False
+        self.name_l.setText(f"{self.k + 1} / {len(media)}   ·   {os.path.basename(p_)}")
+        self.prev_b.setEnabled(self.k > 0)
+        self.next_b.setEnabled(self.k < len(media) - 1)
+        lw = self.dlg.lbs["media"]
+        lw.clearSelection()
+        if self.k < lw.count():
+            lw.item(self.k).setSelected(True)
+            lw.scrollToItem(lw.item(self.k))
+        ff = find_ffmpeg()
+        if p_ not in self.src and ff and os.path.isfile(p_):
+            cdir = os.path.join(P.app_data_dir(), "player_cache", "ss_thumbs")
+
+            def work(p_=p_):
+                os.makedirs(cdir, exist_ok=True)
+                big = P.ss_thumb(ff, p_, cdir, size=(640, 360), pad=False)
+                if big:
+                    self.src[p_] = big
+                    self.win.ui_call.emit(lambda: self.draw() if self.isVisible() else None)
+            threading.Thread(target=work, daemon=True).start()
+        self.draw()
 
 
 class SpecialItems:
@@ -10765,6 +11108,15 @@ class CoCanvas(QWidget):
                     else:
                         self.drag = {"mode": "size", "t": t, "k": k, "p": pos, "o": (t["x"], t["y"], t["w"], t["h"])}
                     return
+        cur_ = self.dlg.sel
+        if cur_ is not None and cur_[0] == "s":            # a corner of the selected screen: its size on the canvas
+            s_ = next((x for x in self.dlg.win.co.scr if id(x) == cur_[1]), None)
+            if s_ is not None and not (s_.get("lock", True) and s_["on"]):
+                r_ = self.scr_rect(s_)
+                for k, pt in enumerate((r_.topLeft(), r_.topRight(), r_.bottomLeft(), r_.bottomRight())):
+                    if abs(pos.x() - pt.x()) <= 8 and abs(pos.y() - pt.y()) <= 8:
+                        self.drag = {"mode": "ssize", "s": s_, "k": k, "p": pos, "o": (s_["px"], s_["py"]) + tuple(P.co_scr_k(s_))}
+                        return
         hs = self.hits(pos)
         if not hs:
             self.dlg.select(None)
@@ -10796,10 +11148,28 @@ class CoCanvas(QWidget):
             self.update()
             return
         dx, dy = (pos.x() - d["p"].x()) / sc if "p" in d else 0, (pos.y() - d["p"].y()) / sc if "p" in d else 0
+        snap = self.dlg.snap.isChecked()
+        thr = 8.0 / max(0.01, sc)                       # (magnet: 8 screen pixels, in canvas pixels)
         if d["mode"] == "move":
             t = d["t"]
             t["x"] = d["o"][0] + dx / co.cw
             t["y"] = d["o"][1] + dy / co.ch
+            if snap:
+                xs = [0.0, float(co.cw)] + [v for o_ in co.tiles if o_ is not t for v in (o_["x"] * co.cw, (o_["x"] + o_["w"]) * co.cw)]
+                ys = [0.0, float(co.ch)] + [v for o_ in co.tiles if o_ is not t for v in (o_["y"] * co.ch, (o_["y"] + o_["h"]) * co.ch)]
+                for s_ in co.scr:
+                    if s_["on"]:
+                        bx, by, bw, bh = P.co_scr_box(s_)
+                        xs += [bx, bx + bw]
+                        ys += [by, by + bh]
+                x0, w0 = t["x"] * co.cw, t["w"] * co.cw
+                y0, h0 = t["y"] * co.ch, t["h"] * co.ch
+                bx_ = min(((v - x0, abs(v - x0)) for v in xs) + [((v - x0 - w0), abs(v - x0 - w0)) for v in xs], key=lambda q: q[1])
+                by_ = min(((v - y0, abs(v - y0)) for v in ys) + [((v - y0 - h0), abs(v - y0 - h0)) for v in ys], key=lambda q: q[1])
+                if bx_[1] <= thr:
+                    t["x"] += bx_[0] / co.cw
+                if by_[1] <= thr:
+                    t["y"] += by_[0] / co.ch
         elif d["mode"] == "size":
             t, k = d["t"], d["k"]
             x, y, w, h = d["o"]
@@ -10812,8 +11182,30 @@ class CoCanvas(QWidget):
                 y, h = y + fy_, h - fy_
             else:
                 h = h + fy_
+            if self.dlg.lock.isChecked() and d["o"][2] > 0:      # «Lock aspect ratio»: the height follows the width
+                nh = w * d["o"][3] / d["o"][2]
+                if k in (0, 1):
+                    y = y + h - nh
+                h = nh
             if w > 0.01 and h > 0.01:
                 t["x"], t["y"], t["w"], t["h"] = x, y, w, h
+        elif d["mode"] == "ssize":
+            s_, k = d["s"], d["k"]
+            px0, py0, kx0, ky0 = d["o"]
+            gw, gh = s_["geo"][2], s_["geo"][3]
+            if s_.get("rot") in (90, 270):
+                gw, gh = gh, gw
+            w0, h0 = gw * kx0, gh * ky0
+            w1 = w0 + (dx if k in (1, 3) else -dx)
+            h1 = h0 + (dy if k in (2, 3) else -dy)
+            if self.dlg.lock.isChecked():
+                h1 = w1 * h0 / max(1.0, w0)
+            if w1 > 40 and h1 > 40:
+                nkx, nky = w1 / gw, h1 / gh
+                if s_.get("rot") in (90, 270):
+                    nkx, nky = nky, nkx
+                co.relayout(lambda: s_.update(k=[round(nkx, 5), round(nky, 5)],
+                                              px=round(px0 + (w0 - w1 if k in (0, 2) else 0)), py=round(py0 + (h0 - h1 if k in (0, 1) else 0))))
         elif d["mode"] == "pin":
             t, k = d["t"], d["k"]
             r = self.tile_rect(t)
@@ -10825,7 +11217,16 @@ class CoCanvas(QWidget):
             s = d["s"]
             if s.get("lock", True) and s["on"]:
                 return
-            co.relayout(lambda: s.update(px=round(d["o"][0] + dx), py=round(d["o"][1] + dy)))
+            nx, ny = d["o"][0] + dx, d["o"][1] + dy
+            if snap:                                      # (the magnet: edges of the other screens)
+                _x, _y, bw, bh = P.co_scr_box(s)
+                xs = [v for o_ in co.scr if o_ is not s for v in (P.co_scr_box(o_)[0], P.co_scr_box(o_)[0] + P.co_scr_box(o_)[2])] + [0.0]
+                ys = [v for o_ in co.scr if o_ is not s for v in (P.co_scr_box(o_)[1], P.co_scr_box(o_)[1] + P.co_scr_box(o_)[3])] + [0.0]
+                cx = min([(v - nx, abs(v - nx)) for v in xs] + [(v - nx - bw, abs(v - nx - bw)) for v in xs], key=lambda q: q[1])
+                cy = min([(v - ny, abs(v - ny)) for v in ys] + [(v - ny - bh, abs(v - ny - bh)) for v in ys], key=lambda q: q[1])
+                nx += cx[0] if cx[1] <= thr * 3 else 0
+                ny += cy[0] if cy[1] <= thr * 3 else 0
+            co.relayout(lambda: s.update(px=round(nx), py=round(ny)))
         self.dlg.changed()
 
     def mouseReleaseEvent(self, e):
@@ -10893,7 +11294,13 @@ class CompositeDialog(QDialog):
         top.addWidget(self.on_btn)
         top.addSpacing(8)
         top.addWidget(win.ibtn("delete_sweep", "", self.clear, T("mv_clear")))
+        top.addWidget(win.ibtn("add_to_queue", "", self.make_out, T("co_make_out")))
         top.addWidget(win.kbtn("identify", win.identify, "accent"))
+        self.snap = QCheckBox(T("co_snap"))
+        self.snap.setToolTip(T("co_snap_tip"))
+        self.snap.setChecked(bool(load_cfg().get("co_snap", True)))
+        self.snap.toggled.connect(lambda on: save_cfg({"co_snap": bool(on)}))
+        top.addWidget(self.snap)
         self.size_lbl = QLabel("")
         self.size_lbl.setProperty("kind", "hint")
         top.addWidget(self.size_lbl)
@@ -11065,6 +11472,24 @@ class CompositeDialog(QDialog):
                 self.select(("t", t["uid"]))
         self.changed(rebuild=True)
 
+    def make_out(self):
+        """«Canvas output»: an output of its own (no screen) at the whole canvas' resolution; whatever it plays fills the canvas
+        (first time: one slice covering the canvas). Its resolution follows the canvas while nobody changed it."""
+        co, win = self.win.co, self.win
+        res = f"{co.cw}x{co.ch}"
+        o = win.out_by_num(co.out_num) if co.out_num else None
+        if o is None:
+            o = win.add_output({"name": win.T("co_out_name"), "resolution": res})
+            co.out_num = o.num
+            if not co.tiles:
+                t = co.add_tile("out", o.num)
+                t["x"], t["y"], t["w"], t["h"] = 0.0, 0.0, 1.0, 1.0
+        elif o.combos["res_label"].currentText().strip() == (co.out_res_auto or res):
+            o.combos["res_label"].setCurrentText(res)
+        co.out_res_auto = res
+        self.fill_lists()
+        self.changed(rebuild=True)
+
     def remove_tile(self, t):
         co = self.win.co
         co.tiles = [x for x in co.tiles if x is not t]
@@ -11142,8 +11567,15 @@ class CompositeDialog(QDialog):
         for c in (self.fh, self.fv, self.kar):
             c.toggled.connect(lambda _x: self.props_apply())
             v.addWidget(c)
+        self.lock = QCheckBox(T("co_lock_ar"))
+        self.lock.setToolTip(T("co_lock_ar_tip"))
+        self.lock.setChecked(bool(load_cfg().get("co_lock_ar", False)))
+        self.lock.toggled.connect(lambda on: save_cfg({"co_lock_ar": bool(on)}))
+        v.addWidget(self.lock)
         row = QHBoxLayout()
-        row.addWidget(self.win.ibtn("restart_alt", "", self.reset_size, T("co_reset_size")))
+        b_rs = self.win.ibtn("restart_alt", "", self.reset_size, T("co_reset_size"))
+        b_rs.setToolTip(T("co_reset_size_tip"))
+        row.addWidget(b_rs)
         row.addWidget(self.win.ibtn("crop_free", "", lambda: self.sel_tile() is not None and (self.sel_tile().__setitem__("pin", None),
                                                                                              self.changed()), T("co_pin_reset")))
         v.addLayout(row)
@@ -16099,7 +16531,8 @@ class UndoMixin:
             return isinstance(fw, (QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox)) or (
                 isinstance(fw, QComboBox) and fw.isEditable())
         for combo, fn in ((("Ctrl+Z",), self.undo), (("Ctrl+Shift+Z", "Ctrl+Y"), self.redo),
-                          (("Ctrl+T",) if self.lang == "pt" else ("Ctrl+A",), lambda: self.table.selectAll())):
+                          (("Ctrl+T",) if self.lang == "pt" else ("Ctrl+A",), lambda: self.table.selectAll()),
+                          (("Ctrl+Shift+G",), self.run_gdi_probe)):
             for c in combo:
                 sc = QShortcut(QKeySequence(c), self)
                 sc.setContext(Qt.WindowShortcut)
@@ -16128,6 +16561,43 @@ class UndoMixin:
         wrap("save_show", lambda _r, *a, **k: self.t("ur_pl_save", p=os.path.basename(str(self.show_path or ""))))
         for o in self.outs:
             self.ur_hook_card(o)
+
+    def run_gdi_probe(self):
+        """Ctrl+Shift+G (Windows): runs a few interface operations 200 times each and reports how many GDI objects each one
+        leaves behind (0 = clean) - the classic diagnostic, on this interface's widgets."""
+        if sys.platform != "win32":
+            return
+        w = QDialog(self)
+        w.setWindowTitle("GDI probe")
+        lay = QVBoxLayout(w)
+        tl = Timeline()
+        tl.set(1.0, 100.0)
+        lab = QLabel("x")
+        lay.addWidget(tl)
+        lay.addWidget(lab)
+        w.resize(360, 200)
+        w.show()
+        QApplication.processEvents()
+        res = []
+
+        def run(name, fn, n=200):
+            for _ in range(5):
+                fn(0)
+            QApplication.processEvents()
+            before = P.gdi_count()
+            for i in range(n):
+                fn(i)
+                if i % 10 == 0:
+                    QApplication.processEvents()
+            QApplication.processEvents()
+            res.append((name, P.gdi_count() - before))
+        run("native_monitors()", lambda i: P.native_monitors(), 100)
+        run("QLabel text", lambda i: lab.setText(f"00:{i % 60:02d} / 01:00"))
+        run("QLabel style", lambda i: lab.setStyleSheet("color:red;" if i % 2 else "color:white;"))
+        run("Timeline redraw", lambda i: (tl.set(float(i % 100), 100.0), tl.repaint()))
+        w.close()
+        P.diag_log("qt GDI probe (objects left behind per 200 runs): " + " | ".join(f"{n}: {d:+d}" for n, d in res))
+        QMessageBox.information(self, "GDI probe", "\n".join(f"{n}: {d:+d}" for n, d in res) + "\n\n(0 = clean)")
 
     def ur_hook_card(self, o):
         if getattr(o, "_ur_hooked", False):
@@ -17417,6 +17887,51 @@ class YtCookiesDialog(QDialog):
 
 
 class SpotifyDropMixin:
+    def yt_queue_suggested(self, it):
+        """«Next: YouTube suggestion»: while the video plays, the video YouTube suggests after it is added right after it (same
+        quality options, also «Next: YouTube suggestion» - the chain goes on like YouTube's autoplay)."""
+        if (it.get("_yt_next_id") and self.item_by_id(it["_yt_next_id"]) is not None) or it.get("_yt_sugg_busy"):
+            return
+        it["_yt_sugg_busy"] = True
+        url = it["path"]
+        seen = {P.yt_video_id(x.get("path") or "") for x in self.items if x.get("is_youtube")}
+
+        def work():
+            try:
+                ids = P.yt_suggested_ids(url)
+            except Exception:
+                ids = []
+            pick = next((v for v in ids if v not in seen), None) or (ids[0] if ids else None)
+
+            def put():
+                it["_yt_sugg_busy"] = False
+                k = next((j for j, x in enumerate(self.items) if x is it), None)
+                if k is None:
+                    return
+                if not pick:
+                    self.status(self.T("st_yt_sugg_none"))
+                    return
+                nurl = f"https://www.youtube.com/watch?v={pick}"
+                it2 = self._new_item(nurl, name="YouTube · " + pick, is_youtube=True)
+                for key_ in ("ytdl_format", "yt_hw", "yt_audio", "output"):
+                    if key_ in it:
+                        it2[key_] = it[key_]
+                it2["next"] = "ytnext"
+                self.items.insert(k + 1, it2)
+                it["_yt_next_id"] = it2["id"]
+                self.mark_dirty()
+                self.refresh_rows()
+                self.status(self.t("st_yt_sugg", name=self.item_name(it)[:40]))
+                self._yt_formats_fetch([it2])
+
+                def title():
+                    t = P.clean_text(P.yt_oembed_title(nurl) or "")
+                    if t:
+                        self.ui_call.emit(lambda: (it2.__setitem__("name", t), self.refresh_rows()))
+                threading.Thread(target=title, daemon=True).start()
+            self.ui_call.emit(put)
+        threading.Thread(target=work, daemon=True).start()
+
     def yt_cookie_summary(self):
         c = P.YT_COOKIES
         if c["mode"] == "browser":
@@ -19155,6 +19670,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         tl.addWidget(self.theme_btn)
         self.lang_btn = QPushButton()
         self.lang_btn.clicked.connect(self._lang_menu)
+        self.lang_btn.setToolTip(self.T("tip_lang"))
         tl.addWidget(self.lang_btn)
         self.web_lbl = QLabel("○ Web")
         self.web_lbl.setCursor(Qt.PointingHandCursor)
@@ -19187,6 +19703,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.group_btn = self.kbtn("btn_group", self.add_group)
         self.up_btn = self.ibtn("arrow_upward", "", lambda: self.move_selected(-1), "   ")
         self.down_btn = self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   ")
+        self.up_btn.setToolTip(self.T("btn_up"))
+        self.down_btn.setToolTip(self.T("btn_down"))
         for w in [self.import_btn, self.group_btn, self.view_btn,
                   self.kbtn("btn_audio_routing", lambda: AudioDialog.open_for(self)), self.kbtn("btn_pip", self.pip_settings), self.kbtn("btn_triggers", self.open_triggers),
                   self.kbtn("btn_vcall_opts", self.open_vcall_room), self.up_btn, self.down_btn, self.kbtn("btn_about", self._about)] \
@@ -19199,6 +19717,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                   self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             b2.addWidget(w)
         self.pp_decks = QCheckBox(self.T("opt_engine"))
+        self.pp_decks.setToolTip(self.T("tip_engine"))
         self.pp_decks.setChecked(True)
         b2.addWidget(self.pp_decks)
         ml.addWidget(self.pp_bar2)
@@ -19245,6 +19764,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         pr = QHBoxLayout()
         pr.setSpacing(8)
         self.ip_eng = OutputEngine(muted=True)
+        QTimer.singleShot(500, self.ip_audio_apply)      # (the pre-listen device chosen before)
         self.ip_view = VideoView(self.ip_eng, self.T("ip_placeholder"))
         self.ip_view.setFixedSize(200, 112)
         pr.addWidget(self.ip_view, 0, Qt.AlignTop)
@@ -19271,12 +19791,15 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         trw = QWidget()
         tr = FlowLayout(trw, 2, 2)
         self.ip_play_btn = self.ibtn("play_arrow", "small", self._ip_toggle)
-        for w in (self.ibtn("keyboard_tab_rtl", "small", lambda: self.ip_eng.seek(float(self._ip_it().get("in") or 0))),
-                  self.ibtn("chevron_left", "small", lambda: self._ip_cmd("frame-back-step")), self.ip_play_btn,
-                  self.ibtn("stop", "small", self._ip_stop), self.ibtn("chevron_right", "small", lambda: self._ip_cmd("frame-step")),
-                  self.ibtn("keyboard_tab", "small", lambda: self.ip_eng.seek(float(self._ip_it().get("out") or self.ip_eng._pos[1]))),
-                  self.kbtn("btn_mark_in", self.mark_in, "small"), self.kbtn("btn_mark_out", self.mark_out, "small"),
-                  self.kbtn("btn_marks_clear", self.clear_marks, "small"), self.kbtn("ipa_btn", self._ip_audio, "small")):
+        tips = ("tip_to_in", "tip_frame_back", "tip_play", "tip_stop", "tip_frame_fwd", "tip_to_out", None, None, None, "ipa_tip")
+        for w, tip in zip((self.ibtn("keyboard_tab_rtl", "small", lambda: self.ip_eng.seek(float(self._ip_it().get("in") or 0))),
+                           self.ibtn("chevron_left", "small", lambda: self._ip_cmd("frame-back-step")), self.ip_play_btn,
+                           self.ibtn("stop", "small", self._ip_stop), self.ibtn("chevron_right", "small", lambda: self._ip_cmd("frame-step")),
+                           self.ibtn("keyboard_tab", "small", lambda: self.ip_eng.seek(float(self._ip_it().get("out") or self.ip_eng._pos[1]))),
+                           self.kbtn("btn_mark_in", self.mark_in, "small"), self.kbtn("btn_mark_out", self.mark_out, "small"),
+                           self.kbtn("btn_marks_clear", self.clear_marks, "small"), self.kbtn("ipa_btn", self._ip_audio, "small")), tips):
+            if tip:
+                w.setToolTip(self.T(tip))
             tr.addWidget(w)
         lw.addWidget(trw)
         self.ip_eng.timepos.connect(self._ip_time_upd)
@@ -19298,6 +19821,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                   self.kbtn("btn_multiview", self.multiview, "accent"), self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             hb.addWidget(w)
         self.decks = QCheckBox(self.T("opt_engine"))
+        self.decks.setToolTip(self.T("tip_engine"))
         self.decks.setChecked(True)
         hb.addWidget(self.decks)
         ol.addWidget(hw)
@@ -19385,11 +19909,15 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         pv.addWidget(self.pv_tl)
         pb = QHBoxLayout()
         pb.addStretch(1)
-        for ic, fn in (("chevron_left", lambda: self._pv_step(-1)), ("play_arrow", lambda: self.pv_eng.toggle_pause()),
-                       ("stop", lambda: self.pv_eng.stop()), ("chevron_right", lambda: self._pv_step(1))):
-            pb.addWidget(self.ibtn(ic, "small", fn))
+        for ic, fn, tip in (("chevron_left", lambda: self._pv_step(-1), "tip_frame_back"),
+                            ("play_arrow", lambda: self.pv_eng.toggle_pause(), "tip_play"),
+                            ("stop", lambda: self.pv_eng.stop(), "tip_stop"), ("chevron_right", lambda: self._pv_step(1), "tip_frame_fwd")):
+            b_ = self.ibtn(ic, "small", fn)
+            b_.setToolTip(self.T(tip))
+            pb.addWidget(b_)
         pb.addStretch(1)
         self.take_btn = QPushButton("CUT ▶")
+        self.take_btn.setToolTip(self.T("pp_cut_tip"))
         self.take_btn.setProperty("kind", "cut")
         self.take_btn.clicked.connect(self.take)
         pb.addWidget(self.take_btn)
@@ -19409,6 +19937,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         r0 = QHBoxLayout()
         r0.addWidget(self.lbl("pp_program_is", "hint"))
         self.pg_pick = QComboBox()
+        self.pg_pick.setToolTip(self.T("pp_pick_tip"))
         self.pg_pick.currentIndexChanged.connect(self._pg_changed)
         r0.addWidget(self.pg_pick, 1)
         cl.addLayout(r0)
@@ -19425,7 +19954,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.pg_screen.clicked.connect(lambda: self._pg_card() and self._pg_card()._screen_menu())
         cl.addWidget(self.pg_screen)
         r2 = QHBoxLayout()
-        r2.addWidget(self.ibtn("transform", "icon", lambda: self._pg_card() and TransformDialog.open_for(self._pg_card()), "Transform"))
+        b_tr = self.ibtn("transform", "icon", lambda: self._pg_card() and TransformDialog.open_for(self._pg_card()), "Transform")
+        b_tr.setToolTip(self.T("tip_transform"))
+        r2.addWidget(b_tr)
         r2.addWidget(self.ibtn("palette", "icon", lambda: self._pg_card() and DmxDialog.open_for(self._pg_card()), "DMX"))
         self.pg_tp = self.ibtn("view_quilt", "icon", lambda: self._pg_card() and self._pg_tp_menu(), "Test")
         r2.addWidget(self.pg_tp)
@@ -19483,12 +20014,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         pg.addLayout(tt)
         gb = QHBoxLayout()
         gb.addStretch(1)
-        for ic, fn in (("skip_previous", lambda: self._pg_card() and self.step(self._pg_card(), -1)),
-                       ("play_arrow", lambda: self._pg_card() and self._pg_card()._play_pause()),
-                       ("stop", lambda: self._pg_card() and self._pg_card()._stop()),
-                       ("skip_next", lambda: self._pg_card() and self.step(self._pg_card(), 1)),
-                       ("fullscreen", lambda: self._pg_card() and self._pg_card().toggle_fullscreen())):
-            gb.addWidget(self.ibtn(ic, "small", fn))
+        for ic, fn, tip in (("skip_previous", lambda: self._pg_card() and self.step(self._pg_card(), -1), "tip_prev"),
+                            ("play_arrow", lambda: self._pg_card() and self._pg_card()._play_pause(), "tip_play"),
+                            ("stop", lambda: self._pg_card() and self._pg_card()._stop(), "tip_stop"),
+                            ("skip_next", lambda: self._pg_card() and self.step(self._pg_card(), 1), "pp_next_tip"),
+                            ("fullscreen", lambda: self._pg_card() and self._pg_card()._big_monitor(), "tip_big_mon")):
+            b_ = self.ibtn(ic, "small", fn)
+            b_.setToolTip(self.T(tip))
+            gb.addWidget(b_)
         gb.addStretch(1)
         pg.addLayout(gb)
         pg.addStretch(1)
@@ -19620,14 +20153,34 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             bl = QVBoxLayout(box)
             bl.setContentsMargins(0, 0, 0, 4)
             bl.setSpacing(0)
+            hr = QHBoxLayout()
+            hr.setSpacing(0)
             h = QLabel(f"{o.name.text()}")
             h.setStyleSheet(f"background:{o.color}; color:white; font-weight:bold; padding:1px 6px;")
-            bl.addWidget(h)
+            h.setToolTip(self.T("pp_small_name_tip"))
+            h.setCursor(Qt.PointingHandCursor)
+            h.mousePressEvent = lambda _e, o_=o: self._pp_rename_small(o_)
+            hr.addWidget(h, 1)
+            xb = QPushButton("✕")
+            xb.setFixedSize(20, 20)
+            xb.setStyleSheet(f"background:{o.color}; color:white; border:none; font-weight:bold;")
+            xb.setToolTip(self.T("tip_remove_out"))
+            xb.clicked.connect(lambda _c=False, o_=o: self.remove_output(o_))
+            hr.addWidget(xb)
+            bl.addLayout(hr)
             v = VideoView(o.eng, "")
             v.setFixedSize(160, 90)
+            v.setToolTip(self.T("pp_small_tip"))
             bl.addWidget(v)
             box.mouseDoubleClickEvent = lambda _e, n=o.num: self.pg_pick.setCurrentIndex(self.pg_pick.findData(n))
             self.pg_others.addWidget(box)
+
+    def _pp_rename_small(self, o):
+        name, ok = QInputDialog.getText(self, self.T("ps_out_name_q"), self.T("ps_out_name_q"), text=o.name.text())
+        if ok and name.strip():
+            o.name.setText(name.strip()[:40])
+            o._renamed()
+            self._pp_others()
 
     def _pp_fill(self):
         cur = self.pg_pick.currentData()
@@ -20092,11 +20645,51 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.ip_eng.seek(float(self._ip_it().get("in") or 0))
 
     def _ip_audio(self):
-        self.ip_eng.m.mute = not bool(self.ip_eng.m.mute)
-        self.status(self.T("ipa_btn") + (" ✓" if not self.ip_eng.m.mute else ""))
+        """«Pre-listen»: the preview's sound on a device of its own (or off) - the classic menu of the system's audio devices."""
+        cur = load_cfg().get("ip_audio_dev") or None
+        m = QMenu(self)
+        m.addAction(("✓  " if cur is None else "     ") + self.T("ipa_off"), lambda: self.ip_audio_set(None))
+        m.addSeparator()
+        devs = []
+        try:
+            devs = [(d.get("name", ""), d.get("description", "") or d.get("name", ""))
+                    for d in (self.ip_eng.m.audio_device_list or []) if isinstance(d, dict) and d.get("name")]
+        except Exception:
+            devs = []
+        if not devs:
+            m.addAction(self.T("ipa_none")).setEnabled(False)
+        for name, desc in devs[:40]:
+            m.addAction(("✓  " if cur == name else "     ") + (desc if len(desc) <= 60 else desc[:59] + "…"),
+                        lambda n=name: self.ip_audio_set(n))
+        b = self.sender() if isinstance(self.sender(), QPushButton) else None
+        m.exec(b.mapToGlobal(b.rect().bottomLeft()) if b is not None else QCursor.pos())
+
+    def ip_audio_set(self, dev):
+        save_cfg({"ip_audio_dev": dev or ""})
+        self.ip_audio_apply()
+        self.status(self.T("st_ipa_on" if dev else "st_ipa_off"))
+
+    def ip_audio_apply(self):
+        dev = load_cfg().get("ip_audio_dev") or None
+        m = self.ip_eng.m
+        try:
+            if dev:
+                m["ao"] = ""
+                m.audio_device = dev
+                m.aid = "auto"
+                m.mute = False
+                m.volume = 100
+            else:
+                m.mute = True
+        except Exception as exc:
+            P.diag_log(f"qt pre-listen: {exc}")
 
     def _ip_time_upd(self, pos, dur):
         self.ip_tl.set(pos, dur)
+        it = self.__dict__.get("ip_item")
+        if it is not None and dur > 0 and getattr(self, "_ip_info_dur", None) != (id(it), round(dur, 1)):
+            self._ip_info_dur = (id(it), round(dur, 1))
+            QTimer.singleShot(200, lambda: self._ip_info(it) if self.__dict__.get("ip_item") is it else None)
 
         def f3(s):
             m, s = divmod(max(0.0, s), 60)
@@ -20124,37 +20717,121 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._ip_info(it)
 
     def _ip_info(self, it):
-        name = self.item_name(it)
-        lines = [name]
-        if not (it.get("is_countdown") or is_live_item(it)):
-            lines.append(it.get("path") or "")
+        """The selected item's details under its preview (the classic panel): picture / sound / container / duration, or the
+        YouTube video's; and its [ In → Out ] part."""
+        self.trecho_update(it)
+        eng = self.ip_eng
+        dur = float(eng._pos[1] or 0)
+
+        def g(name, default=None):
+            try:
+                v = getattr(eng.m, name)
+            except Exception:
+                return default
+            return default if v is None else v
+        lines = [self.item_name(it)]
         if it.get("is_countdown"):
             cd = it.get("cd") or {}
             lines.append("Countdown · " + P.cd_fmt(float(cd.get("total") or 0), float(cd.get("total") or 0)))
+            self.info_lbl.setText("\n".join(lines))
+            return
+        if is_live_item(it):
+            self.info_lbl.setText("\n".join(lines))
+            return
+        if it.get("is_youtube"):
+            info = it.get("ytdl_info") or {}
+            d_ = info.get("duration") or it.get("dur")
+            if d_:
+                lines.append(f"{self.T('inf_duration')}: {P.fmt_ms(float(d_))}")
+            w, h = info.get("width"), info.get("height")
+            if w and h:
+                lines.append(f"{self.T('inf_video')}: {w}×{h} (original)")
+            up = info.get("uploader") or info.get("channel")
+            if up:
+                lines.append(f"Canal: {up}")
+            mh = re.search(r"height<=(\d+)", it.get("ytdl_format", "best") or "")
+            lines.append(f"Qualidade: {mh.group(1) + 'p' if mh else 'best'}")
+            lines.append("YouTube stream")
+            self.info_lbl.setText("\n".join(lines))
+            return
+        vp, ap = g("video_params", {}), g("audio_params", {})
+        vp = vp if isinstance(vp, dict) else {}
+        ap = ap if isinstance(ap, dict) else {}
+        w, h = vp.get("w"), vp.get("h")
+        fps, vcodec, acodec = g("container_fps"), g("video_format"), g("audio_codec_name")
+        sr, ch = ap.get("samplerate"), ap.get("channel-count") or ap.get("channels")
+        path = it.get("path") or ""
+        try:
+            size = P.fmt_size(os.path.getsize(path)) if not path.startswith("http") else "stream"
+        except OSError:
+            size = "?"
+        if w:
+            kind = self.T("inf_video") if dur > 0 else self.T("inf_image")
+            parts = [vcodec, f"{w}×{h}", f"{fps:g} fps" if fps and dur > 0 else None]
+            lines.append(f"{kind}: " + " · ".join(str(x) for x in parts if x))
+        else:
+            lines.append(self.T("inf_no_video"))
+        if acodec:
+            parts = [acodec, f"{sr / 1000:g} kHz" if sr else None, self.t("inf_channels", n=ch) if ch else None]
+            lines.append(f"{self.T('inf_audio')}: " + " · ".join(str(x) for x in parts if x))
+        else:
+            lines.append(self.T("inf_no_audio"))
+        lines.append(f"{self.T('inf_container')}: {g('file_format', '?')} · {size}")
+        if dur > 0:
+            lines.append(f"{self.T('inf_duration')}: {P.fmt_ms(dur)}")
         self.info_lbl.setText("\n".join(lines))
-        tin, tout = it.get("in") or 0.0, it.get("out")
-        self.trecho_lbl.setText(f"[ {fmt_t(tin)} → {fmt_t(tout)} ]" if (tin or tout) else "")
+
+    def trecho_update(self, it):
+        if not it:
+            self.trecho_lbl.setText("")
+            return
+        tin, tout = float(it.get("in") or 0.0), it.get("out")
+        dur = float(self.ip_eng._pos[1] or 0)
+        if tin <= 0 and not tout:
+            self.trecho_lbl.setText(self.T("tr_whole"))
+            return
+        end = tout if tout else dur
+        extra = self.t("tr_len", d=P.fmt_ms(end - tin)) if end else ""
+        self.trecho_lbl.setText(self.t("tr_range", a=P.fmt_ms(tin), b=P.fmt_ms(tout) if tout else self.T("tr_end"), extra=extra))
 
     def mark_in(self):
         it = self._ip_it()
-        if it:
-            it["in"] = round(self.ip_eng._pos[0], 3)
-            self.mark_dirty()
-            self._ip_info(it)
+        if not it:
+            return
+        t = float(self.ip_eng._pos[0] or 0)
+        dur = float(self.ip_eng._pos[1] or 0)
+        if t >= (it.get("out") or dur) - P.MIN_GAP:
+            self.status(self.T("st_in_before_out"))
+            return
+        it["in"] = t if t > 0.02 else 0.0
+        self.status(self.t("st_in_set", t=P.fmt_ms(it["in"])))
+        self.mark_dirty()
+        self.refresh_rows()
+        self._ip_info(it)
 
     def mark_out(self):
         it = self._ip_it()
-        if it:
-            it["out"] = round(self.ip_eng._pos[0], 3)
-            self.mark_dirty()
-            self._ip_info(it)
+        if not it:
+            return
+        t = float(self.ip_eng._pos[0] or 0)
+        dur = float(self.ip_eng._pos[1] or 0)
+        if t <= float(it.get("in") or 0) + P.MIN_GAP:
+            self.status(self.T("st_out_after_in"))
+            return
+        it["out"] = None if t >= dur - 0.02 else round(t, 3)
+        self.status(self.t("st_out_set", t=P.fmt_ms(it["out"]) if it["out"] else self.T("st_end_of_file")))
+        self.mark_dirty()
+        self.refresh_rows()
+        self._ip_info(it)
 
     def clear_marks(self):
         it = self._ip_it()
         if it:
             it["in"], it["out"] = 0.0, None
             self.mark_dirty()
+            self.refresh_rows()
             self._ip_info(it)
+            self.status(self.T("st_marks_cleared"))
 
     def toggle_shuffle(self):
         """Shuffle, per output (the classic window): each output on / off, with all its items or only its selected items."""
@@ -20197,7 +20874,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.kb_locked = not self.kb_locked
         # (the shortcuts check kb_locked; «Lock / unlock keyboard» itself still works)
         th = P.THEMES[self.theme]
-        self.lock_btn.setStyleSheet(f"background:{th['ORANGE']}; color:black;" if self.kb_locked else "")
+        self.lock_btn.setStyleSheet(f"background:{th['RED']}; color:white;" if self.kb_locked else "")
+        self._decorate(self.lock_btn, self.T("btn_lock_kb_on" if self.kb_locked else "btn_lock_kb"), "")
 
     # ---- keyboard shortcuts: the same set as the classic interface (saved in the shared settings, «shortcuts»)
     SC_KEYS = {"Prior": "PgUp", "Next": "PgDown", "comma": ",", "period": ".", "Escape": "Esc", "Return": "Return",
@@ -20492,24 +21170,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         pos = self.table.viewport().mapToGlobal(rect.bottomLeft())
         if cid == "out":
             self.out_cell_menu(it, pos)
-        elif cid == "next":
+        elif cid == "next":                             # the classic menu: none / prev / next / first / last / a list item
             m = QMenu(self)
-            for key in ("none", "next", "prev", "first", "last"):
-                a = m.addAction(self.T("nx_" + key), lambda k=key: (it.__setitem__("next", k), self.mark_dirty(), self.refresh_rows()))
-                a.setCheckable(True)
-                a.setChecked(it.get("next") == key)
-            m.exec(pos)
-        elif cid == "rep":
-            it["repeat"] = not it.get("repeat")
-            if it["repeat"]:
-                it["fl"], it["ms"] = False, 0
-                if not P.loop_finite(it):
-                    it["next"] = "none"
-            for o in self.outs:
-                if o.eng.cur is it:
-                    o.eng.m.loop_file = "inf" if it["repeat"] else "no"
-            self.mark_dirty()
-            self.refresh_rows()
+            self._ctx_next(m, [it])
+            m.actions()[0].menu().exec(pos)
+        elif cid == "rep":                              # Loop: off / ∞ / N times / between markers
+            m = QMenu(self)
+            self._ctx_loop(m, it)
+            m.actions()[0].menu().exec(pos)
         elif cid in ("mute", "f1", "fl"):
             it[cid] = not it.get(cid)
             if cid == "fl" and it["fl"]:
@@ -20531,11 +21199,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 else:
                     self.pip_play(o, it, n)
         elif cid == "opacity":
+            chosen = self._view_items()
+            its = chosen if it in chosen else [it]
             m = QMenu(self)
-            for v in (100, 90, 75, 50, 25, 10, 0):
-                a = m.addAction(f"{v} %", lambda v=v: self._set_opacity(it, v))
-                a.setCheckable(True)
-                a.setChecked(int(it.get("opacity", 100)) == v)
+            cur = int(it.get("opacity", 100))
+            for v in (100, 90, 80, 75, 70, 60, 50, 40, 30, 25, 20, 10, 0):
+                m.addAction(("● " if cur == v else "     ") + f"{v} %", lambda v=v: [self._set_opacity(x, v) for x in its])
+            m.addSeparator()
+            m.addAction("     " + self.T("loop_other"), lambda: self.opacity_other(its))
             m.exec(pos)
         elif cid == "sim":                              # «Play simultaneously»: an item of another output
             m = QMenu(self)
@@ -20591,6 +21262,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 pass
         dark = self.theme == "dark"
         self.theme_btn.setText(self.T("theme_light") if dark else self.T("theme_dark"))
+        self.theme_btn.setToolTip(self.T("opt_theme_light" if dark else "opt_theme_dark"))
         self.theme_btn.setIcon(mat_icon("light_mode" if dark else "dark_mode", P.ICON_COLOR["light_mode" if dark else "dark_mode"]))
         self.lang_btn.setIcon(self._flag(self.lang))
         self.lang_btn.setText(("Português" if self.lang == "pt" else "English") + " ▾")
@@ -20659,13 +21331,17 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.refresh_rows()
         return card
 
-    def remove_output(self, card):
+    def remove_output(self, card, ask=True):
+        busy = card.screen_win is not None or card.eng.cur is not None or card.ndi_sender is not None or card.rec is not None
+        if ask and busy and QMessageBox.question(self, self.T("dlg_remove_out"), self.t("ask_remove_out", name=card.name.text())) \
+                != QMessageBox.StandardButton.Yes:
+            return
         if card.rec is not None and QMessageBox.question(self, P._ico_split(self.T("btn_rec"))[1],
                                                          self.T("rec_ask_stop").format(name=card.name.text())) \
                 != QMessageBox.StandardButton.Yes:
             return
         for o in [o for o in self.outs if o.src is card]:   # (its splits go with it)
-            self.remove_output(o)
+            self.remove_output(o, ask=False)
         card.close_()
         self.outs.remove(card)
         card.setParent(None)
@@ -20895,7 +21571,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             c0.setIcon(icon if thumbs else mat_icon(kind_ic[0], P.ICON_COLOR.get(kind_ic[0], th["FG"]), 22))
             self.table.setItem(r, 0, c0)
             nx = it.get("next", "none")
-            nx_txt = self.T("nx_" + nx) if nx in ("none", "next", "prev", "first", "last") else \
+            nx_txt = self.T("nx_" + nx) if nx in ("none", "next", "prev", "first", "last", "ytnext") else \
                 next((f"→ {k + 1}" for k, x in enumerate(self.items) if x.get("id") == nx), self.T("nx_none"))
             vals = {
                 "pos": str(r + 1),
@@ -20904,7 +21580,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 "pips": "   ".join(("●" if any(o_.eng.pip_items().get(n) is it for o_ in self.outs) else "") + str(n)
                                    for n in range(1, 5)),
                 "next": nx_txt + " ▾",
-                "rep": (box(True) + " ∞" if it.get("repeat") else box(False)) + " ▾",
+                "rep": ((box(True) + (f" {int(it.get('rep_n') or 0)}×" if P.loop_finite(it) else " ∞")) if it.get("repeat")
+                        else box(False)) + (" ◆" if P.mkloop_times(it) else "") + " ▾",
                 "mute": box(it.get("mute")),
                 "fade_in": "", "fade_out": "",
                 "opacity": f"{int(it.get('opacity', 100))} % ▾",
@@ -21166,6 +21843,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         QTimer.singleShot(3000, lambda: self.gpu_check_hw(o) if o.eng.cur is it else None)
         if it.get("is_youtube"):
             self.deno_check()
+            if it.get("next") == "ytnext":
+                self.yt_queue_suggested(it)
         if not getattr(self, "_partner", False):
             self._partners(o, it)
         self.refresh_rows()
@@ -21673,7 +22352,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if not (0 <= r < len(self.items)):
             return
         it = self.items[r]
-        name, ok = QInputDialog.getText(self, self.t("rename"), self.t("cd_name"), text=self.item_name(it))
+        name, ok = QInputDialog.getText(self, self.T("ctx_rename"), self.T("ask_new_name"), text=self.item_name(it))
         if ok:
             it["name"] = name.strip() or None
             self.mark_dirty()
@@ -21758,6 +22437,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         shuf = self.shuffle_cfg.get(outnum, "off") if isinstance(outnum, int) else "off"
         if mode in ("next", "prev") and shuf != "off":
             return self._shuffle_pick(item) if mode == "next" else self._history_back(item)
+        if mode == "ytnext":                            # (the suggested video, added to the list while this one played)
+            return self.item_by_id(item.get("_yt_next_id")) if item.get("_yt_next_id") else None
         if mode not in NEXT_WORDS:
             return self.item_by_id(mode)
         k = {"prev": cur - 1 if cur > 0 else n - 1, "first": 0, "last": n - 1}.get(mode, cur + 1 if cur + 1 < n else 0)

@@ -22,6 +22,7 @@ import re
 import sys
 import threading
 import time
+import urllib.request
 
 try:
     import numpy as np
@@ -34,7 +35,7 @@ from PySide6.QtGui import (QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, 
 from PySide6.QtWidgets import (QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QSpinBox, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
-                               QScrollArea, QSlider, QSplitter, QTableWidget, QTableWidgetItem,
+                               QScrollArea, QSlider, QSplitter, QTableWidget, QTableWidgetItem, QHeaderView,
                                QVBoxLayout, QWidget)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLTexture, QOpenGLTextureBlitter
@@ -8002,7 +8003,809 @@ def waiting_picture(text, sub=""):
 
 
 # ---------------------------------------------------------------------------------------------------------------- window
-class MainWindow(QMainWindow):
+class TriggerEngine:
+    """Triggers (automations, the classic interface's engine): WHEN something is in a STATE -> an ACTION (with delay). Checked every
+    0.2 s; saved in the show («triggers», the same format), and as lists of their own (.mmptriggers)."""
+
+    def tg(self, key, **kw):
+        txt = P.TRG_TXT.get(self.lang, P.TRG_TXT["en"]).get(key) or P.TRG_TXT["en"].get(key, key)
+        return txt.format(**kw) if kw else txt
+
+    def trg_list(self):
+        return self.__dict__.setdefault("triggers", [])
+
+    def trg_item(self, uid):
+        return next((x for x in self.items if not x.get("is_group") and str(x.get("uid") or "") == str(uid)), None) if uid else None
+
+    def trg_out(self, num):
+        num = str(num).split(":")[0]                            # («1:p2» = PiP 2 of output 1)
+        return next((o for o in self.outs if o.src is None and str(o.num) == num), None)
+
+    @staticmethod
+    def trg_pip_n(ref):
+        m = re.fullmatch(r"\d+:p([1-4])", str(ref or ""))
+        return int(m.group(1)) if m else None
+
+    @staticmethod
+    def trg_secs(val):
+        """«90», «1:30», «1:02:03», «-30», «+1:00» -> seconds."""
+        v = str(val or "").strip().replace(",", ".")
+        sign = -1.0 if v.startswith("-") else 1.0
+        v = v.lstrip("+-")
+        parts = v.split(":")
+        if not v or len(parts) > 3:
+            raise ValueError("time?")
+        secs = 0.0
+        for p_ in parts:
+            secs = secs * 60 + float(p_ or 0)
+        return sign * secs
+
+    @staticmethod
+    def trg_out_on(o):
+        return o.screen_win is not None
+
+    @staticmethod
+    def _eng_state(e):
+        """(playing, paused) of an output's player."""
+        if e.cur is None:
+            return False, False
+        if e.synth is not None or e.cd_item is not None:
+            return True, False
+        try:
+            paused, idle = bool(e.m.pause), bool(e.m.idle_active)
+        except Exception:
+            return False, False
+        return (not paused and not idle), (paused and not idle)
+
+    def trg_item_state(self, it):
+        """(playing, paused, pos, dur) of an item on the outputs (the first output that has it)."""
+        for o in self.outs:
+            if o.src is None and o.eng.cur is it:
+                playing, paused = self._eng_state(o.eng)
+                pos, d0 = o.eng._pos
+                dur = float(it.get("out") or d0 or it.get("dur") or 0.0)
+                return playing, paused, float(pos or 0.0), dur
+        return False, False, None, None
+
+    def trg_conds(self, tr, now):
+        w, st = tr["when"], tr["state"]
+        if w == "item":
+            it = self.trg_item(tr["ref"])
+            if it is None:
+                return False
+            playing, paused, pos, dur = self.trg_item_state(it)
+            mem = tr.setdefault("_mem", {})
+            ppos, pdur, was = mem.get("pos"), mem.get("dur"), mem.get("playing", False)
+            mem["pos"], mem["dur"], mem["playing"] = pos, dur, playing
+            if st == "playing":
+                return playing
+            if st == "paused":
+                return paused
+            if st == "stopped":
+                return not playing and not paused
+            if st == "ended":
+                return bool(was and not playing and not paused and ppos is not None and pdur and ppos >= pdur - 1.5)
+            if st == "marker":
+                try:
+                    k = int(float(tr["value"])) - 1
+                    mt = (it.get("marks") or [])[k]["t"]
+                except (ValueError, IndexError, KeyError, TypeError):
+                    return False
+                return bool(playing and pos is not None and ppos is not None and ppos < mt <= pos and pos - ppos < 2.0)
+            if st == "remaining":
+                try:
+                    n = float(tr["value"])
+                except ValueError:
+                    return False
+                return bool(playing and pos is not None and dur and (dur - pos) <= n)
+            return False
+        if w == "output":
+            o = self.trg_out(tr["ref"])
+            if o is None:
+                return False
+            playing, paused = self._eng_state(o.eng)
+            muted = o.mute.isChecked()
+            rec = getattr(o, "_rec", None) is not None
+            stream = o.rtmp_live()
+            on = self.trg_out_on(o)
+            return {"on": on, "off": not on, "playing": playing, "paused": paused, "stopped": not playing and not paused,
+                    "muted": muted, "unmuted": not muted, "rec_on": rec, "rec_off": not rec,
+                    "stream_on": stream, "stream_off": not stream}.get(st, False)
+        if w == "countdown":
+            it = self.trg_item(tr["ref"])
+            cd = (it or {}).get("cd") if it is not None and it.get("is_countdown") else None
+            if not cd:
+                return False
+            left, done = P.cd_value(cd, time.monotonic())
+            if st == "cd_zero":
+                return bool(done)
+            if st == "cd_started":
+                return bool(cd.get("running"))
+            if st == "cd_paused":
+                return not cd.get("running") and not done and P.cd_elapsed(cd, time.monotonic()) > 0
+            try:
+                v = str(tr["value"]).strip()
+                at = self.trg_secs(v) if ":" in v else float(v.replace(",", ".")) * 60.0
+            except ValueError:
+                return False
+            if cd.get("mode") == "up":
+                return left >= at
+            return 0 < left <= at + 1e-6 or (done and at <= 0)
+        if w == "live":
+            it = self.trg_item(tr["ref"])
+            live = it is not None and self.feeds.live(it)
+            return live if st == "signal_on" else (it is not None and not live)
+        return None
+
+    def trg_tick(self):
+        boot = self.__dict__.setdefault("_trg_boot", time.time())
+        if not self.__dict__.get("_trg_started") and time.time() - boot > 3.0:
+            self._trg_started = True                           # «App start»: once the app (and its show) is ready
+            for tr in list(self.trg_list()):
+                if tr.get("on") and tr["when"] == "start":
+                    self.trg_fire(tr)
+        trs = self.trg_list()
+        now = time.time()
+        prev = self.__dict__.get("_trg_t") or now
+        self._trg_t = now
+        if not trs:
+            return
+        lt_prev, lt_now = time.localtime(prev), time.localtime(now)
+        sod = lambda lt: lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec
+        for tr in list(trs):
+            if not tr.get("on"):
+                tr.pop("_last_c", None)
+                tr.pop("_next", None)
+                continue
+            w, st = tr["when"], tr["state"]
+            fire = False
+            try:
+                if w == "time":
+                    tgt = P.trg_parse_time(tr["value"])
+                    a, b = sod(lt_prev), sod(lt_now)
+                    crossed = tgt is not None and ((a < tgt <= b) if b >= a else (tgt > a or tgt <= b))
+                    wd = lt_now.tm_wday
+                    day_ok = {"daily": True, "weekdays": wd < 5, "weekend": wd >= 5}.get(st, st == P.TRG_STATES["time"][3 + wd])
+                    fire = crossed and day_ok
+                elif w == "date":
+                    ts = P.trg_parse_date(tr["value"])
+                    fire = ts is not None and prev < ts <= now
+                elif w == "interval":
+                    try:
+                        n = max(0.5, float(tr["value"]))
+                    except ValueError:
+                        n = 0
+                    if n:
+                        nxt = tr.get("_next")
+                        if nxt is None or nxt - now > n:
+                            tr["_next"] = now + n
+                        elif now >= nxt:
+                            tr["_next"] = nxt + n if now - nxt < n else now + n
+                            busy = any(o.src is None and self._eng_state(o.eng)[0] for o in self.outs)
+                            fire = {"always": True, "any_playing": busy, "none_playing": not busy}.get(st, True)
+                else:
+                    c = self.trg_conds(tr, now)
+                    if c is not None:
+                        last = tr.get("_last_c")
+                        tr["_last_c"] = bool(c)
+                        fire = bool(c) and last is False      # (the first look only learns the state)
+            except Exception as exc:
+                P.diag_log(f"trigger {tr.get('name') or tr['id']}: {exc}")
+                fire = False
+            if fire:
+                self.trg_fire(tr)
+
+    def trg_fire(self, tr, test=False):
+        tr["_fired_at"] = time.time()
+        if tr.get("once") and not test:
+            tr["on"] = False
+        delay = float(tr.get("delay") or 0)
+        if delay > 0 and not test:
+            QTimer.singleShot(int(delay * 1000), lambda: self.trg_do(tr))
+        else:
+            self.trg_do(tr)
+        if not test:
+            for other in self.trg_list():
+                if other is not tr and other.get("on") and other["when"] == "trigger" and str(other["ref"]) == str(tr["id"]):
+                    QTimer.singleShot(1, lambda o=other: self.trg_fire(o))
+        self.trg_win_refresh()
+
+    def trg_do(self, tr):
+        a, ref, val = tr["action"], tr["aref"], tr["aval"]
+        kind = P.TRG_ACT_REF.get(a)
+        name = tr.get("name") or self.trg_desc(tr)
+        P.diag_log(f"trigger «{name}» -> {a} {ref} {val}".strip())
+        try:
+            o = self.trg_out(ref) if kind in ("output", "pip", "pipstate") else None
+            it = self.trg_item(ref) if kind == "item" else None
+            if kind == "output" and o is None:
+                raise ValueError("output?")
+            if kind == "item" and it is None:
+                raise ValueError("item?")
+            pn = self.trg_pip_n(ref) if kind in ("output", "pip") else None
+            if kind == "pip" and (o is None or pn is None):
+                raise ValueError("PiP?")
+            cdi = None
+            if kind == "countdown":
+                cdi = self.trg_item(ref)
+                if cdi is None or not cdi.get("is_countdown"):
+                    raise ValueError("countdown?")
+            m_ = None
+            if kind == "pipstate":
+                m_ = re.fullmatch(r"(\d+):p([1-4]):(full|manual)", str(ref or ""))
+                if o is None or m_ is None:
+                    raise ValueError("PiP?")
+                pn = int(m_.group(2))
+            pp = o.eng.pips.get(pn) if (o is not None and pn) else None
+            deck = pp["eng"] if (pp is not None and pp.get("item") is not None) else None
+            vol = lambda: max(0.0, min(100.0, float(val.replace(",", ".").replace("%", "") or 0)))
+            if a == "pip_state":
+                o.pip_cfg[pn - 1]["mode"] = m_.group(3)
+                o.apply_pip_cfg()
+                if PipDialog._inst is not None:
+                    PipDialog._inst.load_fields()
+            elif a == "pip_play":
+                k = int(float(val.strip() or 0)) - 1
+                if not (0 <= k < len(self.items)) or self.items[k].get("is_group"):
+                    raise ValueError("item nº?")
+                self.pip_play(o, self.items[k], pn)
+            elif a == "pip_stop" or (a == "out_stop" and pn):
+                if deck is not None:
+                    self.pip_stop(o, pn)
+            elif pn and a in ("out_play", "out_pause"):
+                if deck is not None:
+                    deck.m.pause = a == "out_pause"
+            elif pn and a in ("out_mute", "out_unmute"):
+                o.pip_cfg[pn - 1]["mute"] = a == "out_mute"
+                o.apply_pip_cfg()
+            elif pn and a == "out_volume":
+                if deck is not None:
+                    deck.m.volume = vol()
+            elif a in ("cd_start", "cd_pause", "cd_reset"):
+                self.cd_control(cdi, a[3:])
+            elif a == "cd_set":
+                self.cd_control(cdi, "total", self.trg_secs(val))
+            elif a == "cd_add":
+                self.cd_control(cdi, "shift", self.trg_secs(val))
+            elif a == "play_item":
+                self.play_item(it)
+            elif a == "stop_item":
+                for x in self.outs:
+                    if x.src is None and x.eng.cur is it:
+                        self.stop_output(x)
+            elif a == "preview_item":
+                r = self.items.index(it)
+                self.table.setCurrentCell(r, 2)
+                self._select(r)
+            elif a == "out_play":
+                playing, paused = self._eng_state(o.eng)
+                if paused:
+                    o.eng.m.pause = False
+                elif not playing:
+                    o._play_pause()
+            elif a == "out_pause":
+                if self._eng_state(o.eng)[0] and o.eng.synth is None:
+                    o.eng.m.pause = True
+            elif a == "out_stop":
+                self.stop_output(o)
+            elif a in ("out_next", "out_prev"):
+                self.step(o, 1 if a == "out_next" else -1)
+            elif a in ("out_on", "out_off"):
+                if self.trg_out_on(o) != (a == "out_on"):
+                    o.on_btn.setChecked(a == "out_on")
+            elif a in ("out_mute", "out_unmute"):
+                o.mute.setChecked(a == "out_mute")
+            elif a == "out_volume":
+                o.vol.setValue(int(round(vol())))
+            elif a == "out_seek":
+                if o.eng.cur is not None:
+                    o.eng.seek(max(0.0, float(val.replace(",", ".") or 0)))
+            elif a == "rec_start":
+                if getattr(o, "_rec", None) is None:
+                    err = o.rec_start(P.rec_settings_clean(load_cfg().get("rec")))
+                    if err:
+                        raise RuntimeError(err)
+            elif a == "rec_stop":
+                if getattr(o, "_rec", None) is not None:
+                    o.rec_stop(ask=False)
+            elif a == "stream_start":
+                for k in range(P.RTMP_TABS):
+                    c_ = o.rtmp_cfgs[k]
+                    if c_.get("in_all", True) and P.rtmp_target(dict(c_, kind=P.STREAM_KINDS[k])) and not o.rtmp_live(k):
+                        o.rtmp_start(k)
+            elif a == "stream_stop":
+                o.rtmp_stop()
+            elif a in ("ndi_on", "ndi_off"):
+                if (o.ndi_sender is not None) != (a == "ndi_on"):
+                    o.ndi_toggle()
+            elif a == "play_all":
+                self.play_all()
+            elif a == "pause_all":
+                self.pause_all()
+            elif a == "stop_all":
+                self.stop_all()
+            elif a in ("blackout_on", "blackout_off"):
+                self.blackout(a == "blackout_on")
+            elif a in ("mv_on", "mv_off"):
+                if a == "mv_on":
+                    self.multiview()
+                elif self.mv is not None:
+                    self.mv.close()
+            elif a in ("co_on", "co_off"):
+                raise RuntimeError("Output Composto — " + self.t("todo"))
+            elif a in ("trigger_on", "trigger_off"):
+                for t2 in self.trg_list():
+                    if str(t2["id"]) == str(ref):
+                        t2["on"] = a == "trigger_on"
+            elif a == "run":
+                if val.strip():
+                    import subprocess
+                    subprocess.Popen(val, shell=True, **({"creationflags": 0x08000000} if P.IS_WIN else {}))
+            elif a == "http":
+                if val.strip():
+                    def get(u=val.strip()):
+                        try:
+                            urllib.request.urlopen(u, timeout=10).read(1024)
+                        except Exception as exc:
+                            P.diag_log(f"trigger «{name}»: HTTP {u} failed ({exc})")
+                    threading.Thread(target=get, daemon=True).start()
+            elif a == "shortcut":
+                fn = self._sc_fn(ref) if ref else None
+                if fn is None:
+                    raise ValueError("shortcut?")
+                fn()
+            self.status(self.tg("fired", n=name, a=self.tg("a_" + a)))
+        except Exception as exc:
+            P.diag_log(f"trigger «{name}» failed: {exc}")
+            self.status(self.tg("err", n=name, e=str(exc)[:80]))
+        self.trg_win_refresh()
+
+    # ---- names shown in the window
+    def trg_ref_options(self, kind):
+        if kind in ("item", "live"):
+            res = []
+            for k, it in enumerate(self.items):
+                if it.get("is_group") or (kind == "live" and not is_live_item(it)):
+                    continue
+                if not it.get("uid"):
+                    it["uid"] = os.urandom(5).hex()
+                res.append((it["uid"], f"{k + 1}. {it.get('name') or os.path.basename(str(it.get('path') or ''))}"))
+            return res
+        outs = [o for o in self.outs if o.src is None]
+        if kind in ("output", "pip"):
+            res = [] if kind == "pip" else [(str(o.num), o.name.text()) for o in outs]
+            for o in outs:
+                res += [(f"{o.num}:p{n}", f"{o.name.text()} · PiP {n}") for n in range(1, 5)]
+            return res
+        if kind == "pipstate":
+            return [(f"{o.num}:p{n}:{m}", f"{o.name.text()} · PiP {n} · {self.tg('ps_' + m)}") for o in outs for n in range(1, 5)
+                    for m in ("full", "manual")]
+        if kind == "countdown":
+            res = []
+            for k, it in enumerate(self.items):
+                if it.get("is_countdown"):
+                    if not it.get("uid"):
+                        it["uid"] = os.urandom(5).hex()
+                    res.append((it["uid"], f"{k + 1}. {it.get('name') or 'Countdown'}"))
+            return res
+        if kind == "trigger":
+            return [(str(t["id"]), f"#{t['id']} {t.get('name') or self.trg_desc(t)}") for t in self.trg_list()]
+        if kind == "shortcut":
+            return [(a, self.t("sc_a_" + a)) for a in P.SC_ACTIONS]
+        return []
+
+    def trg_ref_label(self, kind, ref):
+        return next((lab for v, lab in self.trg_ref_options(kind) if v == str(ref)), str(ref) if ref else "—")
+
+    def trg_desc(self, tr):
+        w = tr["when"]
+        if w == "output":
+            return self.trg_ref_label(w, tr["ref"])
+        if w in ("item", "live", "trigger", "countdown"):
+            return self.tg("w_" + w) + " " + self.trg_ref_label(w, tr["ref"])
+        return self.tg("w_" + w) + (f" {tr['value']}" if tr["value"] and w != "start" else "")
+
+    def trg_state_txt(self, tr):
+        st = self.tg("s_" + tr["state"])
+        if ((tr["when"] == "item" and tr["state"] in ("marker", "remaining")) or tr["state"] == "cd_at") and tr["value"]:
+            st += f" {tr['value']}"
+        return st
+
+    def trg_action_txt(self, tr):
+        a = tr["action"]
+        txt = self.tg("a_" + a)
+        k = P.TRG_ACT_REF.get(a)
+        if k:
+            txt += " · " + self.trg_ref_label(k, tr["aref"])
+        if a in P.TRG_ACT_VAL and tr["aval"]:
+            txt += f" · {tr['aval'][:40]}"
+        return txt
+
+    def trg_win_refresh(self):
+        d = TriggersDialog._inst
+        if d is not None:
+            d.refresh()
+
+    def open_triggers(self):
+        d = TriggersDialog._inst
+        if d is not None:
+            d.raise_()
+            d.activateWindow()
+            return
+        d = TriggersDialog._inst = TriggersDialog(self)
+        d.show()
+
+
+class TriggersDialog(QDialog):
+    """«Automations» (the classic Triggers window): the list on top, the editor of the selected trigger under it."""
+    _inst = None
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        tg = win.tg
+        self.trs = win.trg_list()
+        self.sel = None
+        self.loading = False
+        self.setWindowTitle(tg("title"))
+        self.resize(1220, 660)
+        self.setMinimumSize(980, 540)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 10, 10, 10)
+        hl = QLabel(tg("hint"))
+        hl.setWordWrap(True)
+        hl.setProperty("kind", "hint")
+        v.addWidget(hl)
+        self.cols = ("on", "name", "when", "state", "action", "delay", "last")
+        self.tv = QTableWidget(0, len(self.cols))
+        self.tv.setHorizontalHeaderLabels([tg("c_" + c) for c in self.cols])
+        self.tv.verticalHeader().setVisible(False)
+        self.tv.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tv.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tv.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.tv.horizontalHeader()
+        for k, wd in enumerate((60, 150, 230, 170, 290, 70, 110)):
+            self.tv.setColumnWidth(k, wd)
+        hh.setSectionResizeMode(2, QHeaderView.Stretch)
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
+        self.tv.itemSelectionChanged.connect(self.on_select)
+        self.tv.cellClicked.connect(self.cell_clicked)
+        v.addWidget(self.tv, 1)
+        btns = QHBoxLayout()
+        strip = lambda t_: t_.lstrip("＋▶ ").strip()
+        for ic, txt, fn, acc in (("add", strip(tg("add")), self.add, True), ("content_copy", tg("dup"), self.dup, False),
+                                 ("delete", tg("del"), self.delete, False), ("arrow_upward", "", lambda: self.move(-1), False),
+                                 ("arrow_downward", "", lambda: self.move(1), False), ("play_arrow", strip(tg("test")), self.test, False)):
+            b = win.ibtn(ic, "accent" if acc else "", fn, txt)
+            if txt:
+                b.setMinimumWidth(b.fontMetrics().horizontalAdvance(txt) + 56)
+            else:
+                b.setFixedWidth(34)
+            btns.addWidget(b)
+        btns.addStretch(1)
+        for ic, txt, fn in (("save", tg("save"), self.save_list), ("folder_open", tg("load"), lambda: self.load_list()),
+                            ("close", tg("close"), self.close)):
+            btns.addWidget(win.ibtn(ic, "", fn, txt))
+        v.addLayout(btns)
+        from PySide6.QtWidgets import QGroupBox, QDoubleSpinBox
+        self.ed = QGroupBox("")
+        ev = QVBoxLayout(self.ed)
+        self.empty = QLabel(tg("none_sel"))
+        self.empty.setProperty("kind", "hint")
+        ev.addWidget(self.empty)
+        self.rows = QWidget()
+        rv = QVBoxLayout(self.rows)
+        rv.setContentsMargins(0, 0, 0, 0)
+        r0 = QHBoxLayout()
+        self.c_on = QCheckBox(tg("on"))
+        self.c_on.toggled.connect(lambda _x: self.put())
+        r0.addWidget(self.c_on)
+        r0.addSpacing(14)
+        r0.addWidget(QLabel(tg("name")))
+        self.e_name = QLineEdit()
+        self.e_name.setFixedWidth(240)
+        self.e_name.textEdited.connect(lambda _x: self.put())
+        r0.addWidget(self.e_name)
+        r0.addSpacing(14)
+        self.c_once = QCheckBox(tg("once"))
+        self.c_once.toggled.connect(lambda _x: self.put())
+        r0.addWidget(self.c_once)
+        r0.addStretch(1)
+        rv.addLayout(r0)
+
+        def combo(w_, items=()):
+            cb = QComboBox()
+            cb.setMinimumWidth(w_)
+            cb.addItems(list(items))
+            cb.activated.connect(lambda _i: self.put())
+            return cb
+
+        def lab(t_, w_=None):
+            lb = QLabel(t_)
+            if w_:
+                lb.setFixedWidth(w_)
+            return lb
+        r1 = QHBoxLayout()
+        r1.addWidget(lab(tg("when"), 70))
+        self.cb_when = combo(170, [tg("w_" + k) for k in P.TRG_WHEN])
+        r1.addWidget(self.cb_when)
+        r1.addSpacing(10)
+        r1.addWidget(lab(tg("ref")))
+        self.cb_ref = combo(220)
+        r1.addWidget(self.cb_ref)
+        r1.addSpacing(10)
+        r1.addWidget(lab(tg("state")))
+        self.cb_state = combo(200)
+        r1.addWidget(self.cb_state)
+        r1.addSpacing(10)
+        self.lb_val = lab(tg("value"))
+        r1.addWidget(self.lb_val)
+        self.e_val = QLineEdit()
+        self.e_val.setFixedWidth(160)
+        self.e_val.textEdited.connect(lambda _x: self.put())
+        r1.addWidget(self.e_val)
+        r1.addStretch(1)
+        rv.addLayout(r1)
+        r2 = QHBoxLayout()
+        r2.addWidget(lab(tg("action"), 70))
+        self.cb_act = combo(240, [tg("a_" + k) for k in P.TRG_ACTIONS])
+        r2.addWidget(self.cb_act)
+        r2.addSpacing(10)
+        r2.addWidget(lab(tg("aref")))
+        self.cb_aref = combo(210)
+        r2.addWidget(self.cb_aref)
+        r2.addSpacing(10)
+        self.lb_aval = lab(tg("aval"))
+        r2.addWidget(self.lb_aval)
+        self.e_aval = QLineEdit()
+        self.e_aval.setFixedWidth(190)
+        self.e_aval.textEdited.connect(lambda _x: self.put())
+        r2.addWidget(self.e_aval)
+        r2.addSpacing(10)
+        r2.addWidget(lab(tg("delay")))
+        self.sp_delay = QDoubleSpinBox()
+        self.sp_delay.setRange(0, 86400)
+        self.sp_delay.setSingleStep(0.5)
+        self.sp_delay.setDecimals(1)
+        self.sp_delay.setFixedWidth(80)
+        self.sp_delay.valueChanged.connect(lambda _x: self.put())
+        r2.addWidget(self.sp_delay)
+        r2.addStretch(1)
+        rv.addLayout(r2)
+        ev.addWidget(self.rows)
+        v.addWidget(self.ed)
+        self.refs = {"ref": [], "aref": []}
+        self.tm = QTimer(self)
+        self.tm.timeout.connect(self.refresh)
+        self.tm.start(1000)
+        self.pick(self.trs[0]["id"] if self.trs else None)
+
+    def cur(self):
+        return next((t for t in self.trs if t["id"] == self.sel), None)
+
+    def refresh(self):
+        win = self.win
+        ids = [t["id"] for t in self.trs]
+        if self.tv.rowCount() != len(ids):
+            self.tv.setRowCount(len(ids))
+        for r, t in enumerate(self.trs):
+            last = time.strftime("%H:%M:%S", time.localtime(t["_fired_at"])) if t.get("_fired_at") else ""
+            vals = ("☑" if t.get("on") else "☐", t.get("name") or "", win.trg_desc(t), win.trg_state_txt(t),
+                    win.trg_action_txt(t), f"{t['delay']:g} s" if t.get("delay") else "", last)
+            for c, val in enumerate(vals):
+                cell = self.tv.item(r, c)
+                if cell is None:
+                    cell = QTableWidgetItem(val)
+                    if c in (0, 5, 6):
+                        cell.setTextAlignment(Qt.AlignCenter)
+                    self.tv.setItem(r, c, cell)
+                elif cell.text() != val:
+                    cell.setText(val)
+            self.tv.item(r, 0).setData(Qt.UserRole, t["id"])
+        if self.sel in ids:
+            r = ids.index(self.sel)
+            if self.tv.currentRow() != r:
+                self.tv.blockSignals(True)
+                self.tv.selectRow(r)
+                self.tv.blockSignals(False)
+
+    def on_select(self):
+        r = self.tv.currentRow()
+        self.sel = self.trs[r]["id"] if 0 <= r < len(self.trs) else None
+        self.load(self.cur())
+
+    def cell_clicked(self, r, c):
+        if c == 0 and 0 <= r < len(self.trs):
+            t = self.trs[r]
+            t["on"] = not t.get("on")
+            t.pop("_last_c", None)
+            self.win.mark_dirty()
+            self.refresh()
+            if t["id"] == self.sel:
+                self.load(t)
+
+    def fill_combos(self, t):
+        win, tg = self.win, self.win.tg
+        when = t["when"]
+        self.cb_state.clear()
+        self.cb_state.addItems([tg("s_" + s) for s in P.TRG_STATES[when]])
+        kind = when if when in ("item", "output", "live", "trigger", "countdown") else None
+        self.refs["ref"] = win.trg_ref_options(kind) if kind else []
+        if kind == "trigger":
+            self.refs["ref"] = [r for r in self.refs["ref"] if r[0] != str(t["id"])]
+        self.cb_ref.clear()
+        self.cb_ref.addItems([lab for _v, lab in self.refs["ref"]])
+        self.cb_ref.setEnabled(bool(kind))
+        ak = P.TRG_ACT_REF.get(t["action"])
+        self.refs["aref"] = win.trg_ref_options(ak) if ak else []
+        self.cb_aref.clear()
+        self.cb_aref.addItems([lab for _v, lab in self.refs["aref"]])
+        self.cb_aref.setEnabled(bool(ak))
+        needs_val = when in ("time", "date", "interval") or (when == "item" and t["state"] in ("marker", "remaining")) \
+            or (when == "countdown" and t["state"] == "cd_at")
+        hint = {"time": "v_time", "date": "v_date", "interval": "v_interval", "countdown": "v_cdat"}.get(when) or \
+            ("v_" + t["state"] if when == "item" else "")
+        self.lb_val.setText(tg("value") + (f" ({tg(hint)})" if hint and needs_val else ""))
+        self.e_val.setEnabled(needs_val)
+        vk = P.TRG_ACT_VAL.get(t["action"])
+        self.lb_aval.setText(tg("aval") + (f" ({tg('v_' + vk)})" if vk else ""))
+        self.e_aval.setEnabled(bool(vk))
+
+    def load(self, t):
+        tg = self.win.tg
+        self.loading = True
+        try:
+            self.empty.setVisible(t is None)
+            self.rows.setVisible(t is not None)
+            if t is None:
+                return
+            self.c_on.setChecked(bool(t.get("on")))
+            self.c_once.setChecked(bool(t.get("once")))
+            self.e_name.setText(t.get("name") or "")
+            self.cb_when.setCurrentIndex(P.TRG_WHEN.index(t["when"]))
+            self.cb_act.setCurrentIndex(P.TRG_ACTIONS.index(t["action"]))
+            self.e_val.setText(t.get("value") or "")
+            self.e_aval.setText(t.get("aval") or "")
+            self.sp_delay.setValue(float(t.get("delay") or 0))
+            self.fill_combos(t)
+            self.cb_state.setCurrentText(tg("s_" + t["state"]))
+            self.cb_ref.setCurrentIndex(next((k for k, (v_, _l) in enumerate(self.refs["ref"]) if v_ == str(t["ref"])), -1))
+            self.cb_aref.setCurrentIndex(next((k for k, (v_, _l) in enumerate(self.refs["aref"]) if v_ == str(t["aref"])), -1))
+        finally:
+            self.loading = False
+
+    def put(self):
+        """Every change in the editor goes to the trigger at once."""
+        t = self.cur()
+        if t is None or self.loading:
+            return
+        t["on"], t["once"] = self.c_on.isChecked(), self.c_once.isChecked()
+        t["name"] = self.e_name.text().strip()[:80]
+        when = P.TRG_WHEN[max(0, self.cb_when.currentIndex())]
+        act = P.TRG_ACTIONS[max(0, self.cb_act.currentIndex())]
+        changed = when != t["when"] or act != t["action"]
+        if when != t["when"]:
+            t["when"], t["ref"], t["value"] = when, "", ""
+            t["state"] = P.TRG_STATES[when][0]
+            t.pop("_last_c", None)
+            t.pop("_next", None)
+        else:
+            k = self.cb_state.currentIndex()
+            st = P.TRG_STATES[when][k] if 0 <= k < len(P.TRG_STATES[when]) else t["state"]
+            if st != t["state"]:
+                t["state"] = st
+                t.pop("_last_c", None)
+                changed = True
+            k = self.cb_ref.currentIndex()
+            rv = self.refs["ref"][k][0] if 0 <= k < len(self.refs["ref"]) else t["ref"]
+            if rv != t["ref"]:
+                t["ref"] = rv
+                t.pop("_last_c", None)
+            t["value"] = self.e_val.text().strip()[:200]
+        if act != t["action"]:
+            t["action"], t["aref"], t["aval"] = act, "", ""
+        else:
+            k = self.cb_aref.currentIndex()
+            t["aref"] = self.refs["aref"][k][0] if 0 <= k < len(self.refs["aref"]) else t["aref"]
+            t["aval"] = self.e_aval.text().strip()[:500]
+        t["delay"] = float(self.sp_delay.value())
+        if changed:
+            self.load(t)
+        self.win.mark_dirty()
+        self.refresh()
+
+    def pick(self, tid):
+        self.sel = tid
+        self.refresh()
+        self.load(self.cur())
+
+    def add(self):
+        used = {t["id"] for t in self.trs}
+        t = P.trg_clean({"when": "item", "state": "ended", "action": "play_item", "on": True}, used)
+        self.trs.append(t)
+        self.win.mark_dirty()
+        self.pick(t["id"])
+
+    def dup(self):
+        t = self.cur()
+        if t is None:
+            return
+        used = {x["id"] for x in self.trs}
+        n = P.trg_clean(dict({k: x for k, x in t.items() if not k.startswith("_")}, id=0), used)
+        self.trs.insert(self.trs.index(t) + 1, n)
+        self.win.mark_dirty()
+        self.pick(n["id"])
+
+    def delete(self):
+        t = self.cur()
+        if t is None:
+            return
+        k = self.trs.index(t)
+        self.trs.remove(t)
+        self.win.mark_dirty()
+        self.pick(self.trs[min(k, len(self.trs) - 1)]["id"] if self.trs else None)
+
+    def move(self, d):
+        t = self.cur()
+        if t is None:
+            return
+        k = self.trs.index(t)
+        j = max(0, min(len(self.trs) - 1, k + d))
+        self.trs.insert(j, self.trs.pop(k))
+        self.win.mark_dirty()
+        self.pick(t["id"])
+
+    def test(self):
+        t = self.cur()
+        if t is not None:
+            self.win.trg_fire(t, test=True)
+
+    def save_list(self):
+        tg = self.win.tg
+        path, _ = QFileDialog.getSaveFileName(self, tg("save"), "", "Triggers (*.mmptriggers);;JSON (*.json)")
+        if not path:
+            return
+        if not os.path.splitext(path)[1]:
+            path += ".mmptriggers"
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"app": P.APP_ID, "triggers": [{k: x for k, x in t.items() if not k.startswith("_")} for t in self.trs]},
+                          f, ensure_ascii=False, indent=1)
+        except OSError as exc:
+            QMessageBox.critical(self, tg("title"), str(exc))
+
+    def load_list(self, path=None):
+        tg = self.win.tg
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, tg("load"), "", "Triggers (*.mmptriggers *.json);;* (*.*)")
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            new = P.trg_list_clean(data.get("triggers") if isinstance(data, dict) else data)
+        except Exception:
+            new = None
+        if not new:
+            QMessageBox.critical(self, tg("title"), tg("bad_file"))
+            return
+        if self.trs and QMessageBox.question(self, tg("title"), tg("load_merge")) == QMessageBox.Yes:
+            used = {t["id"] for t in self.trs}
+            for t in new:
+                self.trs.append(P.trg_clean(dict(t, id=0) if t["id"] in used else t, used))
+        else:
+            self.trs[:] = new
+        self.win.mark_dirty()
+        self.win.status(tg("loaded", n=len(new)))
+        self.pick(self.trs[0]["id"] if self.trs else None)
+
+    def closeEvent(self, e):
+        self.tm.stop()
+        TriggersDialog._inst = None
+        super().closeEvent(e)
+
+
+class MainWindow(QMainWindow, TriggerEngine):
     api_kick = Signal()
 
     def __init__(self, show=None):
@@ -8032,6 +8835,10 @@ class MainWindow(QMainWindow):
         self._aud_tm = QTimer(self)
         self._aud_tm.timeout.connect(self._aud_tick)
         self._aud_tm.start(500)
+        self.triggers = []
+        self._trg_tm = QTimer(self)
+        self._trg_tm.timeout.connect(self._trg_safe)
+        self._trg_tm.start(200)
         self.feeds.changed.connect(self._feed_changed)
         self.pv_item = None
         self.ly_data, self.presets, self.ps_pv, self.ps_checked = {}, [], {}, {}
@@ -8234,7 +9041,7 @@ class MainWindow(QMainWindow):
         self.up_btn = self.ibtn("arrow_upward", "", lambda: self.move_selected(-1), "   ")
         self.down_btn = self.ibtn("arrow_downward", "", lambda: self.move_selected(1), "   ")
         for w in [self.import_btn, self.group_btn, self.view_btn,
-                  self.kbtn("btn_audio_routing", lambda: AudioDialog.open_for(self)), self.kbtn("btn_pip", self.pip_settings), self.kbtn("btn_triggers", self.todo),
+                  self.kbtn("btn_audio_routing", lambda: AudioDialog.open_for(self)), self.kbtn("btn_pip", self.pip_settings), self.kbtn("btn_triggers", self.open_triggers),
                   self.kbtn("btn_vcall_opts", self.todo), self.up_btn, self.down_btn, self.kbtn("btn_about", self._about)] \
                 + self.pp_extra:
             bar.addWidget(w)
@@ -10419,6 +11226,17 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 P.diag_log(f"qt audio tick {o.name.text()}: {exc}")
 
+    def _trg_safe(self):
+        try:
+            self.trg_tick()
+        except Exception:
+            import traceback
+            msg = traceback.format_exc()
+            seen = self.__dict__.setdefault("_tick_errs", set())
+            if msg not in seen and len(seen) < 20:
+                seen.add(msg)
+                P.diag_log("ERROR in the triggers (qt):\n" + msg)
+
     def fx_changed(self):
         """Audio Options › Effects: a volume / EQ / AGC moved -> every output follows (throttled)."""
         if getattr(self, "_fx_job", None) is None:
@@ -11321,6 +12139,7 @@ class MainWindow(QMainWindow):
         st_ = d.get("settings") if isinstance(d.get("settings"), dict) else {}
         self.eq_master = P.eq_clean(st_.get("eq_master")) or None
         self.agc_master = P.agc_level(st_.get("agc_master")) or False
+        self.trg_list()[:] = P.trg_list_clean(d.get("triggers"))        # (in place: an open Automations window keeps it)
         for spec in d.get("outputs") or []:
             self.add_output(spec)
         if not self.outs:
@@ -11376,6 +12195,7 @@ class MainWindow(QMainWindow):
         st_ = dict(base.get("settings") or {})
         st_.update({"eq_master": P.eq_clean(self.eq_master), "agc_master": P.agc_level(self.agc_master) or False})
         base["settings"] = st_
+        base["triggers"] = [{k: v for k, v in t.items() if not k.startswith("_")} for t in self.trg_list()]
         outs = []
         for o in self.outs:
             outs.append(o.spec_out())

@@ -4531,7 +4531,7 @@ class AudioDialog(QDialog):
             a = m.addAction(T("vst_none_found"))
             a.setEnabled(False)
         for nm, pth in found[:60]:
-            m.addAction(nm, lambda pp=pth: self.vst_add_path(pp))
+            m.addAction(nm, lambda _checked=False, pp=pth: self.vst_add_path(pp))
         m.addSeparator()
 
         def add_file():
@@ -5062,11 +5062,12 @@ class OutputIO2:
         for k in range(P.RTMP_TABS):
             nm = tabs[k].get("name") or P.STREAM_TAB_NAMES[k]
             if self.rtmp_live(k):
-                m.addAction(T("ls_stop_n").format(n=nm), lambda kk=k: self.rtmp_stop(kk))
+                m.addAction(T("ls_stop_n").format(n=nm), lambda _checked=False, kk=k: self.rtmp_stop(kk))
             else:
                 ok = bool(P.rtmp_target(dict(tabs[k], kind=P.STREAM_KINDS[k])))
                 m.addAction(T("ls_start_n").format(n=nm) + ("" if ok else "  " + T("ls_not_set")),
-                            (lambda kk=k: self.rtmp_start(kk)) if ok else (lambda kk=k: RtmpDialog.open_for(self, kk)))
+                            (lambda _checked=False, kk=k: self.rtmp_start(kk)) if ok else
+                            (lambda _checked=False, kk=k: RtmpDialog.open_for(self, kk)))
         m.addSeparator()
         m.addAction(T("ls_settings"), lambda: RtmpDialog.open_for(self))
         b = self.row_btns["rtmp"]
@@ -7098,7 +7099,8 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
         for n, pp in self.eng.pips.items():
             c = self.pip_cfg[n - 1]
             pp["rect"] = tuple(P.pip_rect(c))
-            pp["eng"].item_alpha = float(c.get("opacity", 1.0))
+            item_alpha = max(0.0, min(1.0, int((pp.get("item") or {}).get("opacity", 100)) / 100.0))
+            pp["eng"].item_alpha = item_alpha * float(c.get("opacity", 1.0))
             pp["xf"] = P.pip_xf(c)
             try:
                 pp["eng"].m.mute = bool(c.get("mute") or self.mute.isChecked())
@@ -7115,9 +7117,10 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
             if mode is None:
                 m.addSeparator()
                 continue
-            m.addAction(("✓  " if cur == mode else "     ") + T("tp_" + mode), lambda md=mode: self.set_testpat(md))
+            m.addAction(("✓  " if cur == mode else "     ") + T("tp_" + mode),
+                        lambda _checked=False, md=mode: self.set_testpat(md))
         m.addSeparator()
-        a = m.addAction("     " + T("tp_off"), lambda: self.set_testpat(None))
+        a = m.addAction("     " + T("tp_off"), lambda _checked=False: self.set_testpat(None))
         a.setEnabled(cur is not None)
         m.exec(self.tp_btn.mapToGlobal(self.tp_btn.rect().bottomLeft()))
 
@@ -7238,12 +7241,13 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
 
     def _screen_menu(self):
         m = QMenu(self)
-        a = m.addAction(self.win.T("screen_none"), lambda: self._pick_screen(None))
+        a = m.addAction(self.win.T("screen_none"), lambda _checked=False: self._pick_screen(None))
         a.setCheckable(True)
         a.setChecked(self.screen_idx is None)
         for i, sc in enumerate(QGuiApplication.screens()):
             g = sc.geometry()
-            a = m.addAction(self.win.t("screen_n", n=i + 1, w=g.width(), h=g.height()), lambda i=i: self._pick_screen(i))
+            a = m.addAction(self.win.t("screen_n", n=i + 1, w=g.width(), h=g.height()),
+                            lambda _checked=False, i=i: self._pick_screen(i))
             a.setCheckable(True)
             a.setChecked(self.screen_idx == i)
         m.exec(self.screen.mapToGlobal(self.screen.rect().bottomLeft()))
@@ -9754,6 +9758,14 @@ class SpecialItems:
     # ---- loading any item on a player
     def load_media(self, eng, it, role="out", loop=False, keep=False, paused=False):
         """A file / YouTube / slideshow item on a player (outputs: role 'out'; preview, monitor, PiP: 'pv')."""
+        if not it.get("is_slideshow"):
+            enabled = bool(it.get("yt_hw")) if it.get("is_youtube") else it.get("hw", True) is not False
+            hwdec = (P.OUT_HWDEC if role == "out" else "auto-safe") if enabled else "no"
+            try:
+                if str(eng.m.hwdec or "") != hwdec:
+                    eng.m.hwdec = hwdec
+            except Exception:
+                pass
         if it.get("is_slideshow"):
             eng.cur = eng.cur if role == "out" else eng.cur
             self.ss_attach(eng, it)
@@ -10998,7 +11010,7 @@ class CoCanvas(QWidget):
             self.dlg.select(("s", id(obj)))
             sub = m.addMenu(T("co_scr_rot"))
             for r_ in (0, 90, 180, 270):
-                a = sub.addAction(f"{r_}°", lambda r_=r_: self.dlg.set_rot(obj, r_))
+                a = sub.addAction(f"{r_}°", lambda _checked=False, r_=r_: self.dlg.set_rot(obj, r_))
                 a.setCheckable(True)
                 a.setChecked(obj.get("rot", 0) == r_)
         m.exec(gpos)
@@ -12190,7 +12202,8 @@ class StemsDialog(QDialog):
             for c in P.STEM_COLORS:
                 pm = QPixmap(14, 14)
                 pm.fill(QColor(c))
-                cm.addAction(QIcon(pm), ("● " if c == s_["color"] else "") + c, lambda c_=c: set_(color=c_))
+                cm.addAction(QIcon(pm), ("● " if c == s_["color"] else "") + c,
+                             lambda _checked=False, c_=c: set_(color=c_))
             a = m.addAction("▲ " + T("stm_up"), lambda: move(-1))
             a.setEnabled(k > 0)
             a = m.addAction("▼ " + T("stm_down"), lambda: move(1))
@@ -12510,7 +12523,7 @@ class MoreImports:
             QApplication.restoreOverrideCursor()
         auds = [n for n, k in devs if k == "audio"]
         if not auds:
-            QMessageBox.information(self, self.t("title"), self.T("cap_none_audio") if "cap_none_audio" in P.STR["pt"] else "—")
+            QMessageBox.information(self, self.T("cap_kind_audio"), self.T("cap_none"))
             return
         name, ok = QInputDialog.getItem(self, P._ico_split(self.T("cap_mi_audio"))[1], self.t("pick_mic"), auds, 0, False)
         if ok:
@@ -13107,7 +13120,7 @@ class VCallDialog(QDialog):
         m.addSeparator()
         for key, lab in (("fh", "co_flip_h"), ("fv", "co_flip_v")):
             on = bool(its) and all((it.get("xf") or {}).get(key) for it in its)
-            a = m.addAction(T(lab), lambda k=key, v_=not on, its=its: win.items_flip(its, k, v_))
+            a = m.addAction(T(lab), lambda _checked=False, k=key, v_=not on, its=its: win.items_flip(its, k, v_))
             a.setCheckable(True)
             a.setChecked(on)
             a.setEnabled(bool(its))
@@ -15429,6 +15442,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.table.cellDoubleClicked.connect(lambda r, _c: self.play_row(r))
         self.table.cellClicked.connect(self._cell_clicked)
         self.table.currentCellChanged.connect(lambda r, *_a: self._select(r))
+        header = self.table.horizontalHeader()
+        header.setContextMenuPolicy(Qt.CustomContextMenu)
+        header.customContextMenuRequested.connect(self._header_menu)
         self.stack.addWidget(self.table)
         self.icons = IconList()
         self.icons.files_dropped.connect(self.add_files)
@@ -16343,6 +16359,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         it = self.items[r]
         self.ip_item = None
         self._ip_loaded_item = it
+        self.ip_eng.item_alpha = max(0.0, min(1.0, int(it.get("opacity", 100)) / 100.0))
         self.ip_tl.set(0.0, 0.0, markers=(it.get("marks") or []), mkloop=it.get("mkloop"), wave=self._wave_for(it))
         if it.get("is_countdown"):
             self.load_countdown(self.ip_eng, it, 3)
@@ -16887,11 +16904,19 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         from PySide6.QtGui import QCursor
         m = QMenu(self)
         for name in P.ISF_LIBRARY:
-            m.addAction(name, lambda n=name: self._add_cap({"kind": "isf", "lib": n, "src": P.ISF_LIBRARY[n],
-                                                            "size": "1280x720", "fps": "30"}, n))
+            m.addAction(name, lambda _checked=False, n=name: self._add_isf_library(n))
         m.addSeparator()
         m.addAction(self.t("add_isf_file"), self.add_isf_file)
         m.exec(QCursor.pos())
+
+    def _add_isf_library(self, name):
+        src = P.ISF_LIBRARY.get(name)
+        if not src:
+            return
+        it = self._add_cap({"kind": "isf", "lib": name, "src": src, "size": "1280x720", "fps": "30"},
+                           f"ISF · {name}")
+        if it is not None:
+            self._isf_options(it)
 
     def add_menu(self):
         self._import_menu()
@@ -16905,7 +16930,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         m = QMenu(self)
         for k, key in enumerate(VIEWS):
             a = m.addAction(mat_icon(P.KEY_ICONS.get("view_" + key, "view_list"), P.ICON_COLOR.get(
-                P.KEY_ICONS.get("view_" + key, "view_list"), "#fff")), self.T("view_" + key), lambda k=k: self.view_cb.setCurrentIndex(k))
+                P.KEY_ICONS.get("view_" + key, "view_list"), "#fff")), self.T("view_" + key),
+                            lambda _checked=False, k=k: self.view_cb.setCurrentIndex(k))
             a.setCheckable(True)
             a.setChecked(self.view_cb.currentIndex() == k)
         m.exec(self.view_btn.mapToGlobal(self.view_btn.rect().bottomLeft()))
@@ -16913,7 +16939,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
     def _lang_menu(self):
         m = QMenu(self)
         for code, name in (("pt", "Português"), ("en", "English")):
-            a = m.addAction(self._flag(code), name, lambda c=code: self._set_lang(c))
+            a = m.addAction(self._flag(code), name, lambda _checked=False, c=code: self._set_lang(c))
             a.setCheckable(True)
             a.setChecked(self.lang == code)
         m.exec(self.lang_btn.mapToGlobal(self.lang_btn.rect().bottomLeft()))
@@ -16927,6 +16953,62 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
     def _about(self):
         AboutDialog(self).exec()
 
+    def _header_menu(self, pos):
+        section = self.table.horizontalHeader().logicalIndexAt(pos)
+        if section <= 0 or section >= self.table.columnCount():
+            return
+        cid = TCOLS[section - 1][0]
+        if cid not in ("next", "fade_in", "fade_out", "f1", "fl"):
+            return
+        selected = [x for x in self._selected_items() if not x.get("is_group")]
+        menu = QMenu(self)
+        if cid == "next":
+            for key in ("none", "prev", "next", "first", "last"):
+                sub = menu.addMenu(self.T("nx_" + key))
+                sub.addAction(self.T("ctx_scope_all"), lambda _checked=False, k=key: self._set_next_items(self.items, k))
+                a = sub.addAction(self.T("ctx_scope_sel"), lambda _checked=False, k=key, xs=list(selected): self._set_next_items(xs, k))
+                a.setEnabled(bool(selected))
+        else:
+            menu.addAction(self.T("ctx_scope_all"), lambda _checked=False, c=cid: self._bulk_item_flag(c, self.items))
+            a = menu.addAction(self.T("ctx_scope_sel"), lambda _checked=False, c=cid, xs=list(selected): self._bulk_item_flag(c, xs))
+            a.setEnabled(bool(selected))
+        menu.exec(self.table.horizontalHeader().mapToGlobal(pos))
+
+    def _bulk_item_flag(self, column, items):
+        targets = [x for x in items if not x.get("is_group")]
+        if not targets:
+            return
+        flag = column + "_on" if column in ("fade_in", "fade_out") else column
+        on = not all(bool(x.get(flag)) for x in targets)
+        for it in targets:
+            it[flag] = on
+            if column in ("fade_in", "fade_out") and on and not it.get(column):
+                it[column] = 1000
+            elif on and column == "fl":
+                it["next"], it["repeat"], it["ms"] = "none", False, 0
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _toggle_item_pip(self, it, number):
+        output = self.out_by_num(it.get("output"))
+        if output is None:
+            self.status(self.T("st_out_missing").format(n=it.get("output")))
+            return
+        if output.src is not None:
+            self.status(self.T("st_split_blocked").format(name=output.name.text()))
+            return
+        live = [n for n, item in output.eng.pip_items().items() if item is it]
+        if number in live:
+            self.pip_stop(output, number)
+            self._set_pip_items([it], 0)
+            return
+        if not live and self.vc_cue(it, None, lambda x=it, n=number: self._toggle_item_pip(x, n)):
+            return
+        for n in live:
+            self.pip_stop(output, n)
+        self._set_pip_items([it], number)
+        self.pip_play(output, it, number)
+
     def _cell_clicked(self, r, c):
         if not (0 <= r < len(self.items)) or c <= 0:
             return
@@ -16939,92 +17021,67 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         rect = self.table.visualRect(self.table.model().index(r, c))
         pos = self.table.viewport().mapToGlobal(rect.bottomLeft())
         if cid == "out":
-            m = QMenu(self)
-            for o in self.outs:
-                if o.src is None:
-                    a = m.addAction(o.name.text(), lambda n=o.num: (it.__setitem__("output", n), self.mark_dirty(), self.refresh_rows()))
+            menu = QMenu(self)
+            for output in self.outs:
+                if output.src is None:
+                    a = menu.addAction(output.name.text(), lambda _checked=False, n=output.num: self._set_output_items([it], n))
                     a.setCheckable(True)
-                    a.setChecked(int(it.get("output") or 0) == o.num)
-            m.exec(pos)
+                    a.setChecked(int(it.get("output") or 0) == output.num)
+            if len([o for o in self.outs if o.src is None]) > 1:
+                also = menu.addMenu(self.T("also_on"))
+                for output in self.outs:
+                    if output.src is None and output.num != int(it.get("output") or 0):
+                        on = output.num in (it.get("also") or [])
+                        a = also.addAction(output.name.text())
+                        a.setCheckable(True)
+                        a.setChecked(on)
+                        a.triggered.connect(lambda _=False, n=output.num, v=not on: self._set_also_items([it], n, v))
+            menu.exec(pos)
         elif cid == "next":
-            m = QMenu(self)
-            for key in ("none", "next", "prev", "first", "last"):
-                a = m.addAction(self.T("nx_" + key), lambda k=key: (it.__setitem__("next", k), self.mark_dirty(), self.refresh_rows()))
-                a.setCheckable(True)
-                a.setChecked(it.get("next") == key)
-            m.exec(pos)
+            menu = QMenu(self)
+            self._next_menu(menu, [it])
+            menu.exec(pos)
         elif cid == "rep":
-            it["repeat"] = not it.get("repeat")
-            if it["repeat"]:
-                it["fl"], it["ms"] = False, 0
-                if not P.loop_finite(it):
-                    it["next"] = "none"
-            for o in self.outs:
-                if o.eng.cur is it:
-                    o.eng.m.loop_file = "inf" if it["repeat"] else "no"
-            self.mark_dirty()
-            self.refresh_rows()
+            self._set_loop_count(it, -1 if not it.get("repeat") else 0)
         elif cid in ("mute", "f1", "fl"):
-            it[cid] = not it.get(cid)
-            if cid == "fl" and it["fl"]:
-                it["repeat"], it["next"], it["ms"] = False, "none", 0
-            if cid == "mute":
-                for o in self.outs:
-                    if o.eng.cur is it:
-                        o.eng.m.mute = it["mute"] or o.mute.isChecked()
-            self.mark_dirty()
-            self.refresh_rows()
-        elif cid == "pips":                             # 1 2 3 4: the item as that PiP layer of its output (again: off)
+            self._set_item_flag([it], cid, not bool(it.get(cid)))
+        elif cid == "pips":                             # 1 2 3 4: this item as that PiP layer (again: off)
             from PySide6.QtGui import QCursor
             x = self.table.viewport().mapFromGlobal(QCursor.pos()).x() - rect.x()
             n = max(1, min(4, 1 + int(4 * x / max(1, rect.width()))))
-            o = self.out_by_num(it.get("output"))
-            if o is not None:
-                if o.eng.pip_items().get(n) is it:
-                    self.pip_stop(o, n)
-                else:
-                    self.pip_play(o, it, n)
+            self._toggle_item_pip(it, n)
         elif cid == "opacity":
-            m = QMenu(self)
-            for v in (100, 90, 75, 50, 25, 10, 0):
-                a = m.addAction(f"{v} %", lambda v=v: self._set_opacity(it, v))
+            menu = QMenu(self)
+            for value in (100, 90, 75, 50, 25, 10, 0):
+                a = menu.addAction(f"{value} %", lambda _checked=False, v=value: self._set_opacity(it, v))
                 a.setCheckable(True)
-                a.setChecked(int(it.get("opacity", 100)) == v)
-            m.exec(pos)
+                a.setChecked(int(it.get("opacity", 100)) == value)
+            menu.exec(pos)
         elif cid == "sim":                              # «Play simultaneously»: an item of another output
-            m = QMenu(self)
-            a = m.addAction(self.T("nx_none"), lambda: (it.__setitem__("sim", "none"), self.mark_dirty(), self.refresh_rows()))
+            menu = QMenu(self)
+            a = menu.addAction(self.T("nx_none"), lambda _checked=False: self._set_sim_item(it, "none"))
             a.setCheckable(True)
             a.setChecked(it.get("sim") in (None, "none"))
-            for k, x in enumerate(self.items):
-                if x is it or x.get("is_group") or x.get("output") == it.get("output"):
+            for index, other in enumerate(self.items):
+                if other is it or other.get("is_group") or other.get("output") == it.get("output"):
                     continue
-                a = m.addAction(f"{k + 1}. {self.item_name(x)}",
-                                lambda x=x: (it.__setitem__("sim", x["id"]), self.mark_dirty(), self.refresh_rows()))
+                a = menu.addAction(f"{index + 1}. {self.item_name(other)}",
+                                   lambda _=False, x=other: self._set_sim_item(it, x["id"]))
                 a.setCheckable(True)
-                a.setChecked(it.get("sim") == x["id"])
-            m.exec(pos)
-        elif cid == "sched":                            # «Schedule»: a time of day (on / off)
-            t, ok = QInputDialog.getText(self, self.T("col_sched"), "HH:MM:SS", text=it.get("sched") or "00:00:00")
-            if ok:
-                v = P.parse_clock(t.strip())
-                if v is not None:
-                    it["sched"], it["sched_on"] = P.fmt_clock(v), True
-                    it.pop("sched_day", None)
-                elif not t.strip():
-                    it["sched_on"] = False
-                self.mark_dirty()
-                self.refresh_rows()
-        elif cid == "dow":                              # the days of the week of the schedule (none = every day)
-            m = QMenu(self)
-            for d in range(7):
-                a = m.addAction(DOW_LONG[self.lang][d])
+                a.setChecked(it.get("sim") == other["id"])
+            menu.exec(pos)
+        elif cid == "sched":
+            self._ask_schedule(it)
+        elif cid == "dow":
+            menu = QMenu(self)
+            for day in range(7):
+                a = menu.addAction(DOW_LONG[self.lang][day])
                 a.setCheckable(True)
-                a.setChecked(d in (it.get("sched_dow") or []))
-                a.toggled.connect(lambda v, d=d: (it.__setitem__("sched_dow", sorted((set(it.get("sched_dow") or []) | {d}) if v else
-                                                                                        (set(it.get("sched_dow") or []) - {d}))),
-                                                  self.mark_dirty(), self.refresh_rows()))
-            m.exec(pos)
+                a.setChecked(day in (it.get("sched_dow") or []))
+                a.triggered.connect(lambda on, d=day: self._set_schedule_day(it, d, on))
+            menu.exec(pos)
+        elif cid == "dur" and P.is_image(str(it.get("path") or "")):
+            self._ask_image_duration(it)
         elif cid == "trecho":
             self._select(r)
 
@@ -17234,19 +17291,151 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self.add_files(files)
 
     def delete_selected(self):
-        if self.stack.currentIndex() == 0:
-            rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
+        view = self.stack.currentIndex()
+        if view == 0:
+            rows = {cell.row() for cell in self.table.selectedIndexes()}
+        elif view == 1:
+            rows = {self.icons.row(item) for item in self.icons.selectedItems()}
+        elif view == 2:
+            rows = {self.pv_list.row(item) for item in self.pv_list.selectedItems()}
+        elif view == 3 and getattr(self, "ps_src_mode", "in") == "in":
+            rows = {int(item.data(Qt.UserRole)) for item in self.ps_src.selectedItems()
+                    if item.data(Qt.UserRole) is not None}
+        elif view == 4:
+            rows = {int(item.data(Qt.UserRole)) for item in self.ly_src.selectedItems()
+                    if item.data(Qt.UserRole) is not None}
         else:
-            lst = self.icons if self.stack.currentIndex() == 1 else self.pv_list
-            rows = sorted({lst.row(w) for w in lst.selectedItems()}, reverse=True)
-        on_air = {id(o.eng.cur) for o in self.outs if o.eng.cur is not None}
-        rows = [r for r in rows if 0 <= r < len(self.items) and id(self.items[r]) not in on_air]   # (not the items on air)
-        for r in rows:
-            if 0 <= r < len(self.items):
-                del self.items[r]
-        if rows:
-            self.mark_dirty()
-            self.refresh_rows()
+            rows = set()
+        rows = sorted(r for r in rows if 0 <= r < len(self.items))
+        if not rows:
+            return
+        chosen = [self.items[r] for r in rows]
+        ids = {it["id"] for it in chosen}
+        names = [self.item_name(it) for it in chosen]
+        if len(names) == 1:
+            message = self.T("ask_remove_one").format(name=names[0])
+        else:
+            shown = "\n".join("• " + (name if len(name) <= 60 else name[:59] + "…") for name in names[:8])
+            if len(names) > 8:
+                shown += "\n…"
+            message = self.T("ask_remove_many").format(n=len(names), names=shown)
+        answer = QMessageBox.question(
+            self, self.T("dlg_remove_items"), message,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer == QMessageBox.StandardButton.Yes:
+            self._remove_ids(ids, rows)
+
+    def _stop_removed(self, ids):
+        """Stop removed items wherever Qt is currently showing them (outputs, PiPs, Preview, inspector, Composite)."""
+        ids = set(ids)
+        for output in list(self.outs):
+            if output.src is not None:
+                continue
+            try:
+                current = output.eng.cur
+                if current is not None and current.get("id") in ids:
+                    self.stop_output(output)
+                for number, item in list(output.eng.pip_items().items()):
+                    if item.get("id") in ids:
+                        self.pip_stop(output, number, fade=False)
+            except Exception as exc:
+                P.diag_log(f"{output.name.text()}: stopping a removed item failed ({exc})")
+        if self.pv_item is not None and self.pv_item.get("id") in ids:
+            self.pv_eng.stop()
+            self.pv_item = None
+            self.pv_tl.set(0.0, 0.0, markers=[], mkloop=None)
+            self.pv_name.clear()
+        ip_loaded = getattr(self, "_ip_loaded_item", None)
+        if ((ip_loaded is not None and ip_loaded.get("id") in ids) or
+                (self.ip_item is not None and self.ip_item.get("id") in ids)):
+            self.ip_eng.stop()
+            self.ip_item = None
+            self._ip_loaded_item = None
+            self.ip_tl.set(0.0, 0.0, markers=[], mkloop=None, wave=[])
+            self.ip_time.setText("0:00.000 / 0:00.000")
+            self.trecho_lbl.clear()
+            self.info_lbl.setText(self.T("info_select"))
+
+    def _remove_ids(self, ids, rows=None):
+        """Remove items by ID after stopping every active instance; also clean saved references."""
+        ids = set(ids)
+        if not ids:
+            return
+        old_selected = self.items[self.sel] if 0 <= self.sel < len(self.items) else None
+        old_rows = sorted(rows or (k for k, it in enumerate(self.items) if it.get("id") in ids))
+        self._stop_removed(ids)
+        self.items = [it for it in self.items if it.get("id") not in ids]
+        relinked = 0
+        for it in self.items:
+            if it.get("group") in ids:
+                it["group"] = None
+            if it.get("next") in ids:
+                it["next"] = "next"
+                relinked += 1
+            if it.get("sim") in ids:
+                it["sim"] = "none"
+        self.history = [iid for iid in self.history if iid not in ids]
+        self.played.difference_update(ids)
+
+        def clean_state(state):
+            if not isinstance(state, dict):
+                return
+            if state.get("main") in ids:
+                state["main"] = None
+            state["layers"] = [layer for layer in state.get("layers") or []
+                               if isinstance(layer, dict) and layer.get("item") not in ids]
+
+        for state in (self.ps_pv or {}).values():
+            clean_state(state)
+        for preset in self.presets or []:
+            for state in (preset.get("outs") or {}).values():
+                clean_state(state)
+        for state in (self.ly_data or {}).values():
+            if isinstance(state, dict):
+                cells = state.get("cells") or {}
+                state["cells"] = {cell: iid for cell, iid in cells.items() if iid not in ids}
+
+        kept_tiles = [tile for tile in self.co.tiles
+                      if not (tile.get("kind") == "in" and tile.get("ref") in ids)]
+        composite_changed = len(kept_tiles) != len(self.co.tiles)
+        self.co.tiles = kept_tiles
+        if composite_changed:
+            self.co_reconcile()
+
+        if old_selected is not None and old_selected.get("id") not in ids and old_selected in self.items:
+            target = self.items.index(old_selected)
+        elif self.items:
+            target = min(old_rows[0] if old_rows else 0, len(self.items) - 1)
+        else:
+            target = -1
+        self.sel = target
+        self.mark_dirty()
+        self.refresh_rows()
+        if target >= 0:
+            self.sel = -1
+            self._select(target)
+        if hasattr(self, "_ps_redraw") and self.stack.currentIndex() == 3:
+            self._ps_redraw()
+        QTimer.singleShot(500, self._feeds_gc)
+        if relinked:
+            self.status(self.T("st_relinked").format(n=relinked))
+
+    def clear_list_ask(self):
+        if not self.items:
+            return
+        answer = QMessageBox.question(
+            self, self.T("dlg_clear_list"), self.T("ask_clear_all").format(n=len(self.items)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        ids = {it["id"] for it in self.items}
+        self._remove_ids(ids)
+        self.history.clear()
+        self.played.clear()
+        self.sel = -1
+        self.show_path = None
+        self.mark_dirty()
+        self.refresh_rows()
 
     def _thumb_ready(self, path, png):
         self._thumbs[path] = QIcon(QPixmap(png))
@@ -17461,11 +17650,23 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 QTimer.singleShot(0, self._src_fill)
 
     def _set_opacity(self, it, v):
-        it["opacity"] = v
+        it["opacity"] = int(v)
+        alpha = max(0.0, min(1.0, int(v) / 100.0))
         for o in self.outs:
             if o.eng.cur is it:
-                o.eng.item_alpha = v / 100.0
+                o.eng.item_alpha = alpha
                 o.eng._refresh()
+            for number, pp in o.eng.pips.items():
+                if pp.get("item") is it:
+                    pip_alpha = float(o.pip_cfg[number - 1].get("opacity", 1.0))
+                    pp["eng"].item_alpha = alpha * pip_alpha
+                    pp["eng"]._refresh()
+        if getattr(self, "pv_item", None) is it:
+            self.pv_eng.item_alpha = alpha
+            self.pv_eng._refresh()
+        if getattr(self, "_ip_loaded_item", None) is it:
+            self.ip_eng.item_alpha = alpha
+            self.ip_eng._refresh()
         self.mark_dirty()
         self.refresh_rows()
 
@@ -17485,6 +17686,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     # ---- groups (header rows, like the classic interface)
     def _regroup_order(self):
+        selected = self.items[self.sel] if isinstance(self.sel, int) and 0 <= self.sel < len(self.items) else None
         heads = {h["id"] for h in self.items if h.get("is_group")}
         for it in self.items:
             if it.get("group") not in heads:
@@ -17501,6 +17703,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                         out.append(m)
                         done.add(m["id"])
         self.items = out
+        if selected is not None and selected in out:
+            self.sel = out.index(selected)
 
     def add_group(self):
         name, ok = QInputDialog.getText(self, P._ico_split(self.T("btn_group"))[1], self.T("ask_group_name"), text=self.T("grp_default"))
@@ -17544,6 +17748,13 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         o = out if out is not None else self.out_by_num(it.get("output"))
         if o is None:
             self.status(self.t("st_no_out"))
+            return
+        if o.src is not None and out is None:
+            self.status(self.T("st_split_blocked").format(name=o.name.text()))
+            return
+        pip_number = int(it.get("pip") or 0)
+        if 1 <= pip_number <= 4 and not self.__dict__.get("_partner", False):
+            self.pip_play(o, it, pip_number)
             return
         cur = o.eng.cur
         fo = float(cur.get("fade_out") or 0) / 1000.0 if (cur is not None and cur.get("fade_out_on")) else 0.0
@@ -17656,19 +17867,39 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             eng.start_synth(lambda: waiting_picture(self.t("feed_wait"), name), fps=1)
 
     def _feed_changed(self, iid):
+        item = self.item_by_id(iid)
+        if item is not None:
+            for output in self.outs:
+                if output.src is None and output.eng.cur is item:
+                    output.title.setText(self.item_name(item))
         pairs = [(o.eng, o.eng.cur, 0) for o in self.outs if o.src is None]
         for o in self.outs:
             pairs += [(o.eng.pips[n]["eng"], it_, 1) for n, it_ in o.eng.pip_items().items()]
         if self.stack.currentIndex() == 2 and self.pv_item is not None:
             pairs.append((self.pv_eng, self.pv_item, 2))
+        for entry in (getattr(self, "co_engs", {}) or {}).values():
+            if entry.get("ref") == iid:
+                pairs.append((entry.get("eng"), self.item_by_id(iid), 1))
+        if self.ip_item is not None and self.ip_item.get("id") == iid:
+            pairs.append((self.ip_eng, self.ip_item, 3))
+        ip_loaded = getattr(self, "_ip_loaded_item", None)
+        if (ip_loaded is not None and ip_loaded.get("id") == iid and ip_loaded.get("is_countdown")
+                and P.cda_scene(ip_loaded.get("cd") or {}) is not None):
+            pairs.append((self.ip_eng, ip_loaded, 3))
         ls = self.feeds.ls.get(iid)
+        composite_engs = [entry.get("eng") for entry in (getattr(self, "co_engs", {}) or {}).values()]
         for eng, it, slot in pairs:
-            if it is None or it.get("id") != iid or ls is None:
+            if eng is None or it is None or it.get("id") != iid:
+                continue
+            if P.cap_is_direct(it) and not any(eng is composite for composite in composite_engs):
+                continue                    # direct camera playback does not use the shared feed
+            if ls is None:
+                eng.start_synth(lambda m=self.t("feed_none"), n=self.item_name(it): waiting_picture(m, n), fps=1)
                 continue
             if it.get("is_slideshow"):
                 if ls.state == "live":
                     eng._ss_shown = None
-                    if P.ss_clean_cfg(it.get("ss")).get("autostart", True) and eng is not self.pv_eng:
+                    if P.ss_clean_cfg(it.get("ss")).get("autostart", True) and eng is not self.pv_eng and eng is not self.ip_eng:
                         ls.go()
                     self._ss_show_first(eng, it, ls)
                 elif ls.state == "error":
@@ -17690,7 +17921,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         pp = o.eng.pip_engine(n)
         c = o.pip_cfg[n - 1]
         pp["rect"] = tuple(float(v) for v in rect) if rect is not None else tuple(P.pip_rect(c))
-        pp["eng"].item_alpha = float(c.get("opacity", 1.0))
+        item_alpha = max(0.0, min(1.0, int(it.get("opacity", 100)) / 100.0))
+        pp["eng"].item_alpha = item_alpha * float(c.get("opacity", 1.0))
         pp["xf"] = P.pip_xf(c)
         pe = pp["eng"]
         pp["item"] = it
@@ -17750,7 +17982,12 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             keep.add(self.pv_item.get("id"))
         if getattr(self, "ip_item", None) is not None:
             keep.add(self.ip_item.get("id"))
+        ip_loaded = getattr(self, "_ip_loaded_item", None)
+        if ip_loaded is not None and ip_loaded.get("is_countdown") and P.cda_scene(ip_loaded.get("cd") or {}) is not None:
+            keep.add(ip_loaded.get("id"))                # countdown-plugin scenes use a live feed in the item inspector
+        keep.update(ent.get("ref") for ent in (getattr(self, "co_engs", {}) or {}).values() if ent.get("ref"))
         keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") in ("web", "spotify")}   # (a web page / call keeps running)
+        keep.update((self.__dict__.get("_isf_dialogs") or {}).keys())
         self.feeds.gc(keep)
 
     def stop_output(self, card):
@@ -18098,6 +18335,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         it = self.items[r]
         self.pv_item = it
+        self.pv_eng.item_alpha = max(0.0, min(1.0, int(it.get("opacity", 100)) / 100.0))
         self.pv_tl.set(0.0, 0.0, markers=(it.get("marks") or []), mkloop=it.get("mkloop"))
         self.pv_name.setText(self.item_name(it))
         if it.get("is_countdown"):
@@ -18125,69 +18363,1532 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             r = w.row(wi) if wi is not None else -1
         if not (0 <= r < len(self.items)):
             return
-        self.sel = r
+        rows = self._context_select_rows(w, r)
+        self._select(r)
+        chosen = [self.items[k] for k in sorted(rows) if 0 <= k < len(self.items)]
+        if not chosen:
+            return
         it = self.items[r]
+        media = [x for x in chosen if not x.get("is_group")]
         m = QMenu(self)
-        m.addAction("▶  " + self.t("play"), lambda: self.play_row(r))
-        m.addAction("✎  " + self.t("rename"), lambda: self.rename(r))
+        m.addAction("▶  " + self.T("ctx_play"), lambda: self.play_item(it))
+        playing = [o for o in self.outs if o.src is None and o.eng.cur in chosen]
+        a = m.addAction("■  " + self.T("ctx_stop"), lambda _checked=False, os_=list(playing): [self.stop_output(o) for o in os_])
+        a.setEnabled(bool(playing))
+        m.addAction("⧉  " + self.T("ctx_duplicate"), self.duplicate_selected)
+        m.addAction("✎  " + self.T("ctx_rename"), lambda: self.rename(r))
+        m.addAction("✕  " + self.T("ctx_remove"), self.delete_selected)
+        m.addAction(self.T("btn_clear"), self.clear_list_ask)
         m.addSeparator()
-        if not it.get("is_group"):
-            xm = m.addMenu(self.T("ctx_input_xf").rstrip("…") + ("  •" if not P.xf_is_default(it.get("xf")) else ""))
-            xm.addAction(self.T("xf_open_win"), lambda: self.open_item_transform(it))
-            xm.addSeparator()
+
+        out_menu = m.addMenu(self.T("ctx_output"))
+        if not self.outs:
+            a = out_menu.addAction(self.T("outs_none"))
+            a.setEnabled(False)
+        for o in self.outs:
+            if o.src is not None:
+                continue
+            a = out_menu.addAction(o.name.text(), lambda _checked=False, n=o.num, xs=list(chosen): self._set_output_items(xs, n))
+            a.setCheckable(True)
+            a.setChecked(all(int(x.get("output") or 0) == o.num for x in chosen))
+            a.setEnabled(o.src is None)
+        if len([o for o in self.outs if o.src is None]) > 1:
+            also = out_menu.addMenu(self.T("also_on"))
+            for o in self.outs:
+                if o.src is not None:
+                    continue
+                eligible = [x for x in media if int(x.get("output") or 0) != o.num]
+                if not eligible:
+                    continue
+                on = all(o.num in (x.get("also") or []) for x in eligible)
+                a = also.addAction(o.name.text())
+                a.setCheckable(True)
+                a.setChecked(on)
+                a.triggered.connect(lambda _checked=False, xs=list(eligible), n=o.num, v=not on: self._set_also_items(xs, n, v))
+
+        self._next_menu(m, media)
+        if len(media) == 1:
+            self._loop_menu(m, media[0])
+        aspect = m.addMenu(self.T("ctx_aspect"))
+        modes = {x.get("aspect", "fit") for x in media}
+        for mode in P.ASPECTS:
+            a = aspect.addAction(self.T("asp_" + mode), lambda _checked=False, mode=mode, xs=list(media): self._set_aspect(xs, mode))
+            a.setCheckable(True)
+            a.setChecked(modes == {mode})
+        if media:
+            xf = m.addMenu(self.T("ctx_input_xf").rstrip("…") + ("  •" if any(not P.xf_is_default(x.get("xf")) for x in media) else ""))
+            if len(media) == 1:
+                xf.addAction(self.T("xf_open_win"), lambda _checked=False, x=media[0]: self.open_item_transform(x))
+                xf.addSeparator()
             for key, lab in (("fh", "co_flip_h"), ("fv", "co_flip_v")):
-                on_ = bool((it.get("xf") or {}).get(key))
-                a_ = xm.addAction(self.T(lab), lambda k=key, v_=not on_: self.items_flip([it], k, v_))
-                a_.setCheckable(True)
-                a_.setChecked(on_)
-            xm.addSeparator()
-            a_ = xm.addAction(self.T("xf_reset"), lambda: self.items_xf_reset([it]))
-            a_.setEnabled(not P.xf_is_default(it.get("xf")))
-        m.addAction(("✓ " if it.get("fade_in_on") else "") + self.t("fade_in") + "…", lambda: self.ask_fade(it, "fade_in"))
-        m.addAction(("✓ " if it.get("fade_out_on") else "") + self.t("fade_out") + "…", lambda: self.ask_fade(it, "fade_out"))
-        if it.get("is_ndi"):
+                on = all(bool((x.get("xf") or {}).get(key)) for x in media)
+                a = xf.addAction(self.T(lab))
+                a.setCheckable(True)
+                a.setChecked(on)
+                a.triggered.connect(lambda _=False, k=key, v=not on, xs=list(media): self.items_flip(xs, k, v))
+            xf.addSeparator()
+            a = xf.addAction(self.T("xf_reset"), lambda _checked=False, xs=list(media): self.items_xf_reset(xs))
+            a.setEnabled(any(not P.xf_is_default(x.get("xf")) for x in media))
+
+        # The details table has clickable columns. These same controls are also exposed here so that
+        # Icons and Preview/Program have the same item actions as the classic Tk list.
+        if media:
+            self._add_item_controls(m, chosen, media)
+        self._add_group_controls(m, chosen, media)
+        if len(chosen) == 1:
+            self._add_item_specific_menu(m, it)
+        ndi_items = [x for x in media if x.get("is_ndi")]
+        if ndi_items:
             m.addSeparator()
-            a = m.addAction(self.t("ndi_lowlat"), lambda: (it.__setitem__("ndi_lowlat", not it.get("ndi_lowlat")), self.mark_dirty()))
-            a.setCheckable(True)
-            a.setChecked(bool(it.get("ndi_lowlat")))
-            a = m.addAction(self.t("ndi_lowbw"), lambda: (it.__setitem__("ndi_low_bw", not it.get("ndi_low_bw")), self.mark_dirty()))
-            a.setCheckable(True)
-            a.setChecked(bool(it.get("ndi_low_bw")))
-        if it.get("is_countdown"):
+            for key, label in (("ndi_lowlat", "ndi_lowlat"), ("ndi_low_bw", "ndi_lowbw")):
+                on = all(bool(x.get(key)) for x in ndi_items)
+                a = m.addAction(self.t(label))
+                a.setCheckable(True)
+                a.setChecked(on)
+                a.triggered.connect(lambda _=False, xs=list(ndi_items), k=key, v=not on: self._ndi_set_flags(xs, k, v))
+            ndi_menu = m.addMenu(self.T("ndi_ctx_inputs"))
+            names = self._ndi_context_names()
+            single_ndi = len(chosen) == 1 and bool(chosen[0].get("is_ndi"))
+            current = chosen[0].get("ndi_source") if single_ndi else None
+            if current and current not in names:
+                names.insert(0, current)
+            if not names:
+                empty = ndi_menu.addAction(self.T("ndi_ctx_none"))
+                empty.setEnabled(False)
+            for source in names:
+                if single_ndi:
+                    a = ndi_menu.addAction(source, lambda _checked=False, x=chosen[0], name=source:
+                                           self._ndi_apply_source(x, name))
+                    a.setCheckable(True)
+                    a.setChecked(source == current)
+                else:
+                    ndi_menu.addAction(source, lambda _checked=False, name=source:
+                                       self._add_ndi_source(name))
+            ndi_menu.addSeparator()
+            ndi_menu.addAction(self.T("ndi_ctx_refresh"), lambda _checked=False:
+                               self._refresh_ndi_context())
+            ndi_menu.addAction(self.T("ndi_ctx_window"), lambda _checked=False: self.add_ndi())
+        yt_items = [x for x in media if x.get("is_youtube")]
+        if yt_items:
             m.addSeparator()
-            if (it.get("cd") or {}).get("tp") is not None:
-                m.actions()[-1].setVisible(False)
-                m.addAction(self.T("ctx_tp_panel"), lambda: TpDialog.open_for(self, it))
+            on = all(bool(x.get("yt_hw")) for x in yt_items)
+            a = m.addAction(self.T("ctx_yt_hw"))
+            a.setCheckable(True)
+            a.setChecked(on)
+            a.triggered.connect(lambda _=False, xs=list(yt_items), v=not on: self._set_hardware(xs, v, youtube=True))
+            if len(yt_items) == 1:
+                self._youtube_quality_menu(m, yt_items[0])
+                if not yt_items[0].get("yt_live"):
+                    self._youtube_subtitle_menu(m, yt_items[0])
+        pc_items = [x for x in media if not (x.get("is_youtube") or x.get("is_slideshow") or x.get("is_countdown")
+                                              or is_live_item(x) or P.is_image(str(x.get("path") or ""))
+                                              or os.path.splitext(str(x.get("path") or ""))[1].lower() in P.AUDIO_EXT)]
+        if pc_items:
+            if not yt_items:
+                m.addSeparator()
+            on = all(x.get("hw", True) is not False for x in pc_items)
+            a = m.addAction(self.T("ctx_yt_hw"))
+            a.setCheckable(True)
+            a.setChecked(on)
+            a.triggered.connect(lambda _=False, xs=list(pc_items), v=not on: self._set_hardware(xs, v, youtube=False))
+        m.exec(w.viewport().mapToGlobal(pos))
+
+    def _context_select_rows(self, w, clicked):
+        """Right-clicking an unselected row selects only that row; right-clicking a selected row keeps the multi-selection."""
+        if w is self.table:
+            selected = {i.row() for i in self.table.selectedIndexes()}
+            if clicked not in selected:
+                self.table.clearSelection()
+                self.table.selectRow(clicked)
+                self.table.setCurrentCell(clicked, min(2, self.table.columnCount() - 1))
+                selected = {clicked}
+        else:
+            selected = {w.row(x) for x in w.selectedItems()}
+            if clicked not in selected:
+                w.clearSelection()
+                item = w.item(clicked)
+                if item is not None:
+                    item.setSelected(True)
+                    w.setCurrentItem(item)
+                selected = {clicked}
+        return selected or {clicked}
+
+    def _next_menu(self, parent, items):
+        if not items:
+            return
+        menu = parent.addMenu(self.T("col_next"))
+        curs = {x.get("next", "none") for x in items}
+        choices = [(self.T("nx_menu_none"), "none"), (self.T("nx_prev"), "prev"), (self.T("nx_next"), "next"),
+                   (self.T("nx_first"), "first"), (self.T("nx_last"), "last")]
+        if all(x.get("is_youtube") for x in items):
+            choices.append((self.T("nx_ytnext"), "ytnext"))
+        for label, key in choices:
+            a = menu.addAction(label, lambda _=False, xs=list(items), k=key: self._set_next_items(xs, k))
+            a.setCheckable(True)
+            a.setChecked(curs == {key})
+        menu.addSeparator()
+        for index, other in enumerate(self.items[:60]):
+            if other.get("is_group"):
+                continue
+            label = f"{index + 1} · {self.item_name(other)}"
+            if len(label) > 60:
+                label = label[:59] + "…"
+            a = menu.addAction(label, lambda _=False, xs=list(items), key=other["id"]:
+                               self._set_next_items([x for x in xs if x is not other], key))
+            a.setCheckable(True)
+            a.setChecked(curs == {other["id"]})
+
+    def _loop_menu(self, parent, it):
+        menu = parent.addMenu(self.T("col_rep"))
+        cur = 0 if not it.get("repeat") else (int(it.get("rep_n") or 0) if P.loop_finite(it) else -1)
+        choices = [(self.T("loop_off"), 0), (self.T("loop_inf") + "  ∞", -1)]
+        choices += [(self.T("loop_n").format(n=n), n) for n in (2, 3, 4, 5, 10)]
+        for label, count in choices:
+            a = menu.addAction(label, lambda _=False, x=it, n=count: self._set_loop_count(x, n))
+            a.setCheckable(True)
+            a.setChecked(cur == count)
+        a = menu.addAction(self.T("loop_other"), lambda _checked=False, x=it: self._ask_loop_count(x))
+        a.setCheckable(True)
+        a.setChecked(cur > 0 and cur not in (2, 3, 4, 5, 10))
+        menu.addSeparator()
+        mk = menu.addMenu(self.T("col_mkloop") + "…")
+        marks = it.get("marks") or []
+        current = P.mkloop_clean(it.get("mkloop"), marks)
+        a = mk.addAction(self.T("mk_loop_off"), lambda _checked=False, x=it: self._set_marker_loop(x, None))
+        a.setCheckable(True)
+        a.setChecked(not current)
+        if len(marks) < 2:
+            a = mk.addAction(self.T("mk_loop_hint"))
+            a.setEnabled(False)
+        else:
+            for i in range(len(marks)):
+                for j in range(i + 1, len(marks)):
+                    left, right = marks[i], marks[j]
+                    label = self.T("mk_loop_set").format(a=i + 1, b=j + 1) + f" ({fmt_t(left['t'])} → {fmt_t(right['t'])})"
+                    a = mk.addAction(label, lambda _=False, x=it, ids=[left["id"], right["id"]]: self._set_marker_loop(x, ids))
+                    a.setCheckable(True)
+                    a.setChecked(current is not None and set(current) == {left["id"], right["id"]})
+
+    def _add_item_controls(self, menu, chosen, media):
+        def add_flag(label_key, key):
+            on = all(bool(x.get(key)) for x in media)
+            a = menu.addAction(self.T(label_key))
+            a.setCheckable(True)
+            a.setChecked(on)
+            a.triggered.connect(lambda _=False, xs=list(media), k=key, v=not on: self._set_item_flag(xs, k, v))
+        add_flag("col_mute", "mute")
+        add_flag("col_f1", "f1")
+        add_flag("col_fl", "fl")
+
+        for key, label in (("fade_in", "fade_in"), ("fade_out", "fade_out")):
+            active = all(bool(x.get(key + "_on")) for x in media)
+            duration = float(media[0].get(key) or 0) / 1000.0
+            sub = menu.addMenu(self.T(label))
+            a = sub.addAction(self.T("ctx_on"))
+            a.setCheckable(True)
+            a.setChecked(active)
+            a.triggered.connect(lambda _=False, xs=list(media), k=key, v=not active: self._set_fade_items(xs, k, v))
+            sub.addAction(self.T("ctx_fade_ms") + f" ({duration:g} s)…",
+                          lambda _checked=False, xs=list(media), k=key: self._ask_fade_duration(xs, k))
+
+        op = menu.addMenu(self.T("col_opacity"))
+        values = (100, 90, 80, 75, 70, 60, 50, 40, 30, 25, 20, 10, 0)
+        cur = {int(x.get("opacity", 100)) for x in media}
+        for value in values:
+            a = op.addAction(f"{value} %", lambda _checked=False, xs=list(media), v=value: self._set_opacity_items(xs, v))
+            a.setCheckable(True)
+            a.setChecked(cur == {value})
+        op.addSeparator()
+        op.addAction(self.T("loop_other"), lambda _checked=False, xs=list(media): self._ask_opacity_items(xs))
+
+        pip_menu = menu.addMenu(self.T("col_pips"))
+        pip_values = {int(x.get("pip") or 0) for x in media}
+        a = pip_menu.addAction(self.T("ctx_pip_none"), lambda _checked=False, xs=list(media): self._set_pip_items(xs, 0))
+        a.setCheckable(True)
+        a.setChecked(pip_values == {0})
+        for number in (1, 2, 3, 4):
+            a = pip_menu.addAction(f"PiP {number}", lambda _checked=False, xs=list(media), n=number: self._set_pip_items(xs, n))
+            a.setCheckable(True)
+            a.setChecked(pip_values == {number})
+
+        pip_stops = []
+        for output in self.outs:
+            for number, pip_item in output.eng.pip_items().items():
+                if pip_item in media:
+                    pip_stops.append((output, number))
+        for output, number in pip_stops:
+            menu.addAction(self.T("pip_stop_n").format(n=number),
+                           lambda _checked=False, o=output, n=number: self.pip_stop(o, n))
+
+        if len(media) == 1:
+            it = media[0]
+            sm = menu.addMenu(self.T("col_sim"))
+            cur = it.get("sim", "none")
+            a = sm.addAction(self.T("nx_none"), lambda _checked=False, x=it: self._set_sim_item(x, "none"))
+            a.setCheckable(True)
+            a.setChecked(cur in (None, "none"))
+            for index, other in enumerate(self.items):
+                if other is it or other.get("is_group") or other.get("output") == it.get("output"):
+                    continue
+                a = sm.addAction(f"{index + 1} · {self.item_name(other)}",
+                                 lambda _checked=False, x=it, key=other["id"]: self._set_sim_item(x, key))
+                a.setCheckable(True)
+                a.setChecked(cur == other["id"])
+            if P.is_image(str(it.get("path") or "")):
+                menu.addAction(self.T("col_dur") + "…", lambda _checked=False, x=it: self._ask_image_duration(x))
+            sched = menu.addMenu(self.T("col_sched"))
+            a = sched.addAction(self.T("ctx_on"))
+            a.setCheckable(True)
+            a.setChecked(bool(it.get("sched_on")))
+            a.triggered.connect(lambda _=False, x=it: self._toggle_schedule(x))
+            sched.addAction(self.T("ctx_sched_time") + f" ({it.get('sched') or '00:00:00'})…",
+                            lambda _checked=False, x=it: self._ask_schedule(x))
+            days = sched.addMenu(self.T("col_dow") + f" ({self._dow_text_qt(it)})")
+            for day in range(7):
+                a = days.addAction(DOW_LONG[self.lang][day])
+                a.setCheckable(True)
+                a.setChecked(day in (it.get("sched_dow") or []))
+                a.triggered.connect(lambda on, d=day, x=it: self._set_schedule_day(x, d, on))
+
+    def _add_group_controls(self, menu, chosen, media):
+        heads = [x for x in chosen if x.get("is_group")]
+        groups = [x for x in self.items if x.get("is_group")]
+        if len(heads) == 1:
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_group_toggle"), lambda _checked=False, h=heads[0]: self._toggle_group(h))
+            menu.addAction(self.T("ctx_group_ungroup"), lambda _checked=False, h=heads[0]: self._ungroup(h))
+        if media and groups:
+            sub = menu.addMenu(self.T("ctx_group_add"))
+            sub.addAction(self.T("ctx_group_none"), lambda _checked=False, xs=list(media): self._set_group_items(xs, None))
+            sub.addSeparator()
+            for group in groups:
+                sub.addAction(group.get("name") or self.T("grp_default"),
+                              lambda _checked=False, xs=list(media), gid=group["id"]: self._set_group_items(xs, gid))
+
+    def _add_item_specific_menu(self, menu, it):
+        cap = it.get("cap") or {}
+        kind = cap.get("kind")
         if it.get("is_slideshow"):
-            m.addSeparator()
-            m.addAction(self.T("ctx_options"), lambda: SlideshowDialog.open_for(self, it))
-            m.addAction(self.T("ctx_ss_start"), lambda: self.ss_start_now(it))
-        if (it.get("cap") or {}).get("kind") == "spotify":
-            m.addSeparator()
-            m.addAction(self.T("ctx_spweb") if "ctx_spweb" in P.STR["pt"] else "Spotify Browser", lambda: self.web_show(it))
-            m.addAction(self.T("spweb_opts"), lambda: self.spotify_options(it))
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_options"), lambda _checked=False, x=it: SlideshowDialog.open_for(self, x))
+            menu.addAction(self.T("ctx_ss_start"), lambda _checked=False, x=it: self.ss_start_now(x))
+        if it.get("is_countdown"):
+            menu.addSeparator()
+            key = "ctx_tp_panel" if (it.get("cd") or {}).get("tp") is not None else "ctx_cd_panel"
+            menu.addAction(self.T(key), lambda _checked=False, x=it: self._open_item_countdown(x))
+        if kind in ("video", "audio", "screen", "window"):
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_options"), lambda _checked=False, x=it: self._edit_capture_item(x))
+            if kind == "video" and P.IS_WIN and not P.mf_available():
+                a = menu.addAction(self.T("ctx_cap_direct"))
+                a.setCheckable(True)
+                a.setChecked(bool(cap.get("direct", True)))
+                a.triggered.connect(lambda on, x=it: self._set_capture_direct(x, on))
+        elif kind == "stream":
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_stream_url"), lambda _checked=False, x=it: self._edit_stream_url(x))
+        if kind == "web":
+            vcp = self.vc_of(it)
+            if not vcp:
+                menu.addSeparator()
+                menu.addAction(self.T("ctx_web_show"), lambda _checked=False, x=it: self.web_show(x))
+                menu.addAction(self.T("ctx_web_reload"), lambda _checked=False, x=it: self.web_reload(x))
+                menu.addAction(self.T("ctx_options"), lambda _checked=False, x=it: self.add_web(x))
+        elif kind == "spotify":
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_spweb") if "ctx_spweb" in P.STR["pt"] else "Spotify Browser",
+                           lambda _checked=False, x=it: self.web_show(x))
+            menu.addAction(self.T("spweb_opts"), lambda _checked=False, x=it: self.spotify_options(x))
+        elif kind == "isf":
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_isf_panel"), lambda _checked=False, x=it: self._isf_options(x))
+        elif it.get("is_ndi"):
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_options"), lambda _checked=False, x=it: self._ndi_item_options(x))
         if it.get("is_rtmp"):
-            m.addSeparator()
-            m.addAction(self.T("ctx_options"), lambda: self.add_rtmp(it))
+            menu.addSeparator()
+            menu.addAction(self.T("ctx_options"), lambda _checked=False, x=it: self.add_rtmp(x))
+        if it.get("stems") is not None:
+            menu.addSeparator()
+            menu.addAction("Stems…", lambda _checked=False, x=it: StemsDialog.open_for(self, x))
         vcp = self.vc_of(it)
         if vcp.startswith("p:") and self.__dict__.get("_vc_srv") is not None:
             pid = vcp[2:]
             talk = self._vc_srv.snapshot()[1]
-            m.addSeparator()
-            m.addAction(("✓  " if talk == pid else "") + self.T("vc_talk_one"), lambda: self.vc_talk(pid))
-            m.addAction(self.T("vc_remove_one"), lambda: self.vc_remove(pid))
-            m.addAction(self.T("vc_room_win"), self.open_vcall_room)
-        if it.get("stems") is not None:
-            m.addSeparator()
-            m.addAction("Stems…", lambda: StemsDialog.open_for(self, it))
-        if (it.get("cap") or {}).get("kind") == "web":
-            m.addSeparator()
-            m.addAction(self.T("ctx_web_show"), lambda: self.web_show(it))
-            m.addAction(self.T("ctx_web_reload"), lambda: self.web_reload(it))
-            m.addAction(self.T("ctx_options"), lambda: self.add_web(it))
-        m.addSeparator()
-        m.addAction("✕  " + self.t("delete"), self.delete_selected)
-        m.exec(w.viewport().mapToGlobal(pos))
+            menu.addSeparator()
+            a = menu.addAction(self.T("vc_talk_one"), lambda _checked=False, p=pid: self.vc_talk(p))
+            a.setCheckable(True)
+            a.setChecked(talk == pid)
+            menu.addAction(self.T("vc_remove_one"), lambda _checked=False, p=pid: self.vc_remove(p))
+            menu.addAction(self.T("vc_room_win"), self.open_vcall_room)
+
+    def _set_pip_items(self, items, number):
+        number = max(0, min(4, int(number)))
+        changed = False
+        for it in items:
+            if it.get("is_group") or int(it.get("pip") or 0) == number:
+                continue
+            it["pip"] = number
+            changed = True
+        if changed:
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def _set_output_items(self, items, num):
+        dst = self.out_by_num(num)
+        if dst is None or dst.src is not None:
+            self.status(self.T("st_split_blocked").format(name=dst.name.text() if dst else num))
+            return
+        changed = False
+        for it in items:
+            if not it.get("is_group") and int(it.get("output") or 0) != num:
+                it["output"] = num
+                changed = True
+        if changed:
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def _set_also_items(self, items, num, on):
+        changed = False
+        for it in items:
+            if it.get("is_group") or int(it.get("output") or 0) == num:
+                continue
+            current = [n for n in (it.get("also") or []) if n != num]
+            updated = sorted(current + [num]) if on else current
+            if updated != (it.get("also") or []):
+                it["also"] = updated
+                changed = True
+        if changed:
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def _set_group_items(self, items, gid):
+        heads = {x["id"] for x in self.items if x.get("is_group")}
+        if gid is not None and gid not in heads:
+            return
+        changed = False
+        for it in items:
+            if it.get("is_group") or it.get("group") == gid:
+                continue
+            it["group"] = gid
+            changed = True
+        if changed:
+            self._regroup_order()
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def _set_next_items(self, items, key):
+        changed = False
+        for it in items:
+            if it.get("is_group") or (key not in NEXT_WORDS and it["id"] == key):
+                continue
+            if it.get("next", "none") == key:
+                continue
+            it["next"] = key
+            if key == "none":
+                it["ms"] = 0
+            else:
+                it["repeat"], it["fl"] = False, False
+            changed = True
+        if changed:
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def _set_loop_count(self, it, count):
+        count = int(count)
+        if count == 0:
+            it["repeat"] = False
+        else:
+            it["repeat"], it["rep_n"] = True, (0 if count < 0 else count)
+            it["fl"], it["ms"] = False, 0
+            if not P.loop_finite(it):
+                it["next"] = "none"
+        self._apply_item_loop(it)
+
+    def _ask_loop_count(self, it):
+        current = int(it.get("rep_n") or 0) if P.loop_finite(it) else 2
+        count, ok = QInputDialog.getInt(self, self.T("col_rep"), self.T("loop_times_q"), max(2, current), 1, 9999)
+        if ok:
+            self._set_loop_count(it, count)
+
+    def _apply_item_loop(self, it):
+        value = P.loop_file_val(it, bool(P.mkloop_times(it)))
+        for o in self.outs:
+            if o.eng.cur is it:
+                try:
+                    o.eng.m.loop_file = value
+                except Exception:
+                    pass
+        self._mk_loop_tick_all()
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _set_marker_loop(self, it, ids):
+        marks = it.get("marks") or []
+        it["mkloop"] = P.mkloop_clean(ids, marks)
+        self._apply_item_loop(it)
+        self._timeline_refresh_for_item(it)
+
+    def _set_aspect(self, items, mode):
+        ids = {id(x) for x in items}
+        for it in items:
+            it["aspect"] = mode
+        for o in self.outs:
+            if id(o.eng.cur) in ids:
+                o.eng.aspect = mode
+                o.eng._refresh()
+            for pp in o.eng.pips.values():
+                if id(pp.get("item")) in ids:
+                    pp["eng"].aspect = mode
+                    pp["eng"]._refresh()
+        if getattr(self, "pv_item", None) is not None and id(self.pv_item) in ids:
+            self.pv_eng.aspect = mode
+            self.pv_eng._refresh()
+        if getattr(self, "_ip_loaded_item", None) is not None and id(self._ip_loaded_item) in ids:
+            self.ip_eng.aspect = mode
+            self.ip_eng._refresh()
+        self.mark_dirty()
+
+    def _set_item_flag(self, items, key, on):
+        for it in items:
+            if it.get("is_group"):
+                continue
+            if key == "fl" and on:
+                it["repeat"], it["next"], it["ms"] = False, "none", 0
+            elif key == "rep" and on:
+                it["fl"], it["ms"] = False, 0
+                if not P.loop_finite(it):
+                    it["next"] = "none"
+            it[key] = bool(on)
+            for o in self.outs:
+                if o.eng.cur is it:
+                    if key == "mute":
+                        o.eng.m.mute = bool(on or o.mute.isChecked())
+                    elif key in ("rep", "repeat"):
+                        self._apply_item_loop(it)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _set_fade_items(self, items, key, on):
+        for it in items:
+            it[key + "_on"] = bool(on)
+            if on and not it.get(key):
+                it[key] = 1000
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _ask_fade_duration(self, items, key):
+        default = float(items[0].get(key) or 1000) / 1000.0
+        value, ok = QInputDialog.getDouble(self, self.T(key), self.T("ctx_fade_ms"), default, 0.0, 60.0, 2)
+        if ok:
+            ms = int(round(value * 1000))
+            for it in items:
+                it[key], it[key + "_on"] = ms, value > 0
+            self.mark_dirty()
+            self.refresh_rows()
+
+    def _set_opacity_items(self, items, value):
+        for it in items:
+            self._set_opacity(it, value)
+
+    def _ask_opacity_items(self, items):
+        if not items:
+            return
+        value, ok = QInputDialog.getInt(self, self.T("col_opacity"), self.T("opacity_q"),
+                                        int(items[0].get("opacity", 100)), 0, 100)
+        if ok:
+            self._set_opacity_items(items, value)
+
+    def _set_sim_item(self, it, key):
+        it["sim"] = key
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _ask_schedule(self, it):
+        value, ok = QInputDialog.getText(self, self.T("col_sched"), self.T("ctx_sched_time"), text=it.get("sched") or "00:00:00")
+        if not ok:
+            return
+        secs = P.parse_clock(value.strip()) if value.strip() else None
+        if value.strip() and secs is None:
+            self.status(self.T("st_sched_invalid"))
+            return
+        it["sched"], it["sched_on"] = (P.fmt_clock(secs), True) if secs is not None else ("00:00:00", False)
+        it.pop("sched_day", None)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _toggle_schedule(self, it):
+        it["sched_on"] = not bool(it.get("sched_on"))
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _set_schedule_day(self, it, day, on):
+        days = set(it.get("sched_dow") or [])
+        (days.add(day) if on else days.discard(day))
+        it["sched_dow"] = sorted(days)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _dow_text_qt(self, it):
+        return " ".join(DOW[self.lang][d] for d in sorted(it.get("sched_dow") or [])) or "—"
+
+    def _ask_image_duration(self, it):
+        current = float(it.get("dur") or 0)
+        text, ok = QInputDialog.getText(self, self.T("col_dur"), self.T("col_dur"), text=P.fmt_duration(current) if current else "")
+        if not ok:
+            return
+        duration = P.parse_duration(text.strip())
+        if duration is None:
+            self.status(self.T("st_dur_invalid"))
+            return
+        it["dur"] = duration
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _open_item_countdown(self, it):
+        if (it.get("cd") or {}).get("tp") is not None:
+            TpDialog.open_for(self, it)
+        else:
+            self.open_cd_panel(it)
+
+    def _set_capture_direct(self, it, on):
+        cap = P.cap_clean(dict(it.get("cap") or {}, direct=bool(on)))
+        if cap is not None:
+            self._apply_capture_item(it, cap)
+
+    def _apply_capture_item(self, it, cap):
+        """Save a capture's new settings and restart its shared input without losing the item identity."""
+        clean = P.cap_clean(cap)
+        if clean is None:
+            QMessageBox.warning(self, self.T("btn_capture"), self.t("add_bad"))
+            return False
+        old = it.get("cap") or {}
+        try:
+            auto_name = (it.get("name") or "") == P.cap_label(old)[:80]
+        except Exception:
+            auto_name = False
+        it["cap"] = clean
+        it["path"] = f"capture://{clean['kind']}/{P.cap_label(clean)}"
+        if auto_name:
+            it["name"] = P.cap_label(clean)[:80]
+        self.mark_dirty()
+        self._restart_feed_item(it)
+        self.refresh_rows()
+        self.status(self.T("st_cap_applied").format(name=it.get("name") or P.cap_label(clean)))
+        return True
+
+    def _edit_stream_url(self, it):
+        cap = dict(it.get("cap") or {})
+        url, ok = QInputDialog.getText(self, self.T("btn_stream"), self.T("stream_ask"), text=cap.get("url") or "")
+        if not ok or not url.strip():
+            return
+        url = url.strip()
+        if not P.is_stream_url(url):
+            if url.lower().startswith(("http://", "https://")):
+                P.STREAM_EXTRA.add(url)
+            else:
+                QMessageBox.warning(self, self.T("btn_stream"), self.T("stream_bad"))
+                return
+        cap["url"] = url
+        self._apply_capture_item(it, cap)
+
+    def _edit_capture_item(self, it):
+        """Edit the device or desktop region used by an existing camera, microphone, screen or window input."""
+        cap = P.cap_clean(it.get("cap") or {})
+        if cap is None or cap.get("kind") not in ("video", "audio", "screen", "window"):
+            return
+        from PySide6.QtWidgets import QFormLayout
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.T("cap_kind_" + cap["kind"]))
+        body = QVBoxLayout(dlg)
+        body.setContentsMargins(14, 14, 14, 14)
+        form = QFormLayout()
+        body.addLayout(form)
+
+        ff = find_ffmpeg()
+        discovered = []
+        if ff and cap["kind"] in ("video", "audio"):
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                discovered = P.dshow_devices(ff)
+            except Exception as exc:
+                P.diag_log(f"qt capture options: device scan failed ({exc})")
+            finally:
+                QApplication.restoreOverrideCursor()
+
+        def combo(values, current, editable=True):
+            box = QComboBox()
+            box.setEditable(editable)
+            ordered = list(dict.fromkeys(str(v) for v in values if v))
+            if current and current not in ordered:
+                ordered.insert(0, current)
+            box.addItems(ordered)
+            if current:
+                box.setCurrentText(current)
+            return box
+
+        device_box = audio_box = screen_box = window_box = None
+        size_box = fps_box = None
+        mouse_box = direct_box = None
+        if cap["kind"] in ("video", "audio"):
+            device_kind = "video" if cap["kind"] == "video" else "audio"
+            devices = [name for name, kind in discovered if kind == device_kind]
+            device_box = combo(devices, cap.get("device") or "")
+            form.addRow(self.T("cap_device"), device_box)
+            if cap["kind"] == "video":
+                audio_devices = [self.t("none")] + [name for name, kind in discovered if kind == "audio"]
+                audio_box = combo(audio_devices, cap.get("audio") or self.t("none"), editable=True)
+                form.addRow(self.t("pick_mic"), audio_box)
+        elif cap["kind"] == "window":
+            titles = [title for _handle, title in P.list_windows() if title.strip() and title != self.windowTitle()]
+            window_box = combo(titles, cap.get("title") or "")
+            form.addRow(self.t("pick_window"), window_box)
+        else:
+            screens = [(self.t("screen_all"), None)]
+            for index, screen in enumerate(QGuiApplication.screens()):
+                geom, ratio = screen.geometry(), screen.devicePixelRatio()
+                x, y = int(geom.x() * ratio), int(geom.y() * ratio)
+                width, height = int(geom.width() * ratio), int(geom.height() * ratio)
+                screens.append((self.T("screen_n").format(n=index + 1, w=width, h=height), (x, y, width, height)))
+            screen_box = QComboBox()
+            for label, rect in screens:
+                screen_box.addItem(label, rect)
+            current_rect = (cap.get("x"), cap.get("y"), cap.get("w"), cap.get("h"))
+            wanted = next((label for label, rect in screens if rect == current_rect and rect is not None),
+                          cap.get("device") or self.t("screen_all"))
+            if wanted not in [label for label, _rect in screens]:
+                saved_rect = current_rect if cap.get("w") and cap.get("h") else None
+                screen_box.insertItem(0, wanted, saved_rect)
+            screen_box.setCurrentText(wanted)
+            form.addRow(self.t("pick_screen"), screen_box)
+
+        if cap["kind"] in ("video", "screen", "window"):
+            size_box = QLineEdit(cap.get("size") or "")
+            size_box.setPlaceholderText("1920x1080")
+            form.addRow(self.T("cap_mode"), size_box)
+            fps_box = QComboBox()
+            fps_box.setEditable(True)
+            fps_box.addItems([self.T("cap_auto"), "60", "50", "30", "29.97", "25", "24", "15", "10"])
+            fps_box.setCurrentText(cap.get("fps") or self.T("cap_auto"))
+            form.addRow(self.T("web_fps"), fps_box)
+        if cap["kind"] in ("screen", "window"):
+            mouse_box = QCheckBox(self.T("cap_mouse"))
+            mouse_box.setChecked(bool(cap.get("mouse", True)))
+            form.addRow("", mouse_box)
+        if cap["kind"] == "video" and P.IS_WIN:
+            direct_box = QCheckBox(self.T("ctx_cap_direct"))
+            direct_box.setChecked(bool(cap.get("direct", True)))
+            form.addRow("", direct_box)
+
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        cancel = QPushButton(self.T("btn_close"))
+        apply = QPushButton(self.T("cap_apply"))
+        apply.setDefault(True)
+        cancel.clicked.connect(dlg.reject)
+        foot.addWidget(cancel)
+        foot.addWidget(apply)
+        body.addLayout(foot)
+
+        def save():
+            updated = dict(cap)
+            if device_box is not None:
+                updated["device"] = device_box.currentText().strip()
+            if audio_box is not None:
+                value = audio_box.currentText().strip()
+                updated["audio"] = "" if value == self.t("none") else value
+            if window_box is not None:
+                updated["title"] = window_box.currentText().strip()
+            if screen_box is not None:
+                updated["device"] = screen_box.currentText()
+                rect = screen_box.currentData()
+                if rect is None:
+                    for key in ("x", "y", "w", "h"):
+                        updated[key] = None
+                else:
+                    updated.update(zip(("x", "y", "w", "h"), rect))
+            if size_box is not None:
+                size = size_box.text().strip()
+                if size and not re.fullmatch(r"\d{2,5}x\d{2,5}", size.lower()):
+                    QMessageBox.warning(dlg, self.T("cap_kind_" + cap["kind"]), self.t("add_bad"))
+                    return
+                updated["size"] = size
+            if fps_box is not None:
+                fps = P.cap_fps_norm(fps_box.currentText())
+                if fps is None:
+                    QMessageBox.warning(dlg, self.T("cap_kind_" + cap["kind"]), self.T("cap_fps_range").format(lo=1, hi=240))
+                    return
+                updated["fps"] = fps
+            if mouse_box is not None:
+                updated["mouse"] = mouse_box.isChecked()
+            if direct_box is not None:
+                updated["direct"] = direct_box.isChecked()
+            if self._apply_capture_item(it, updated):
+                dlg.accept()
+        apply.clicked.connect(save)
+        dlg.resize(520, 260)
+        dlg.exec()
+
+    def _ndi_context_names(self, force=False, wait_ms=350):
+        cached = self.__dict__.get("_ndi_menu_cache")
+        if not force and cached and time.monotonic() - cached[0] < 3.0:
+            return list(cached[1])
+        if not (P.NDI.available and P.NDI.init()):
+            return []
+        try:
+            names = sorted({name for name, _source in P.NDI.sources(wait_ms=wait_ms)}, key=str.lower)
+        except Exception as exc:
+            P.diag_log(f"qt NDI source search: {exc}")
+            names = []
+        self._ndi_menu_cache = (time.monotonic(), names)
+        return names
+
+    def _add_ndi_source(self, source, low_bw=False, lowlat=False):
+        source = str(source or "").strip()[:200]
+        if not source:
+            return
+        it = self._new_item("ndi://" + source, is_ndi=True, ndi_source=source, ndi_low_bw=bool(low_bw),
+                            ndi_lowlat=bool(lowlat), name=source)
+        self._add_item(it)
+
+    def _refresh_ndi_context(self):
+        names = self._ndi_context_names(force=True, wait_ms=1500)
+        self.status(f"{self.T('ndi_ctx_refresh')} · {len(names)}")
+
+    def _ndi_apply_source(self, it, source, low_bw=None):
+        source = str(source or "").strip()[:200]
+        if not source:
+            return
+        old = str(it.get("ndi_source") or "")
+        if (it.get("name") or "") == old:
+            it["name"] = source
+        it["ndi_source"], it["path"] = source, "ndi://" + source
+        if low_bw is not None:
+            it["ndi_low_bw"] = bool(low_bw)
+        self._restart_feed_item(it)
+        self.mark_dirty()
+        self.refresh_rows()
+        self.status(self.T("st_ndi_applied").format(name=it.get("name") or source))
+
+    def _ndi_item_options(self, it):
+        if not (P.NDI.available and P.NDI.init()):
+            details = list(getattr(P, "NDI_IMPORT_ERRORS", []) or [])
+            text = self.t("no_ndi") + (("\n\n" + "\n".join(details[-3:])) if details else "")
+            QMessageBox.warning(self, "NDI", text)
+            return
+        names = self._ndi_context_names(force=True, wait_ms=1200)
+        current = str(it.get("ndi_source") or "")
+        if current and current not in names:
+            names.insert(0, current)
+        if names:
+            name, ok = QInputDialog.getItem(self, self.T("btn_ndi"), self.T("ndi_edit_hint"), names,
+                                            max(0, names.index(current) if current in names else 0), True)
+        else:
+            name, ok = QInputDialog.getText(self, self.T("btn_ndi"), self.T("ask_ndi_manual"), text=current)
+        if ok and name.strip():
+            self._ndi_apply_source(it, name)
+
+    def _isf_set_param(self, it, name, value):
+        cap = it.setdefault("cap", {})
+        cap.setdefault("params", {})[name] = value
+        live = self.feeds.ls.get(it.get("id"))
+        if live is not None and hasattr(live, "params"):
+            live.params[name] = value
+        self.mark_dirty()
+
+    def _isf_options(self, it):
+        """Interactive ISF control panel: shader, resolution, frame rate and the shader's declared inputs."""
+        from PySide6.QtWidgets import QFormLayout, QScrollArea, QColorDialog
+        cap = P.cap_clean(it.get("cap") or {})
+        if cap is None or cap.get("kind") != "isf":
+            return
+        dialogs = self.__dict__.setdefault("_isf_dialogs", {})
+        existing = dialogs.get(it.get("id"))
+        if existing is not None:
+            try:
+                existing.raise_()
+                existing.activateWindow()
+                return
+            except RuntimeError:
+                dialogs.pop(it.get("id"), None)
+        dlg = QDialog(self)
+        dialogs[it.get("id")] = dlg
+        dlg.setWindowTitle(self.T("isf_title").format(name=it.get("name") or "ISF"))
+        dlg.resize(620, 700)
+        outer = QVBoxLayout(dlg)
+        top = QGridLayout()
+        top.addWidget(QLabel(self.T("isf_shader")), 0, 0)
+        file_label = self.T("isf_file")
+        shader = QComboBox()
+        shader.addItems(list(P.ISF_LIBRARY) + [file_label])
+        shader.setCurrentText(cap.get("lib") if cap.get("lib") in P.ISF_LIBRARY else file_label)
+        top.addWidget(shader, 0, 1)
+        open_btn = QPushButton(self.T("isf_open"))
+        code_btn = QPushButton(self.T("isf_code"))
+        save_btn = QPushButton(self.T("isf_save"))
+        top.addWidget(open_btn, 0, 2)
+        top.addWidget(code_btn, 0, 3)
+        top.addWidget(save_btn, 0, 4)
+        top.addWidget(QLabel(self.T("isf_size")), 1, 0)
+        size = QComboBox()
+        size.addItems(P.ISF_SIZES)
+        size.setCurrentText(cap.get("size") or "1280x720")
+        top.addWidget(size, 1, 1)
+        top.addWidget(QLabel(self.T("web_fps")), 1, 2)
+        fps = QComboBox()
+        fps.addItems([str(x) for x in P.ISF_FPS])
+        fps.setCurrentText(cap.get("fps") or "30")
+        top.addWidget(fps, 1, 3)
+        outer.addLayout(top)
+        desc = QLabel()
+        desc.setWordWrap(True)
+        desc.setProperty("kind", "hint")
+        outer.addWidget(desc)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        outer.addWidget(scroll, 1)
+        status = QLabel()
+        status.setWordWrap(True)
+        status.setProperty("kind", "hint")
+        outer.addWidget(status)
+        controls = QWidget()
+        form = QFormLayout(controls)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        scroll.setWidget(controls)
+        footer = QHBoxLayout()
+        reset = QPushButton(self.T("isf_reset"))
+        restart = QPushButton(self.T("isf_restart"))
+        close = QPushButton(self.T("btn_close"))
+        footer.addWidget(reset)
+        footer.addWidget(restart)
+        footer.addStretch(1)
+        footer.addWidget(close)
+        outer.addLayout(footer)
+
+        def set_cap(new_cap, restart_feed=False):
+            cleaned = P.cap_clean(new_cap)
+            if cleaned is None:
+                return False
+            old_cap = it.get("cap") or {}
+            try:
+                old_label = P.cap_label(old_cap)[:80]
+                old_name = it.get("name") or ""
+                prefixed = old_name == f"ISF · {old_label}"[:80]
+                auto_name = old_name == old_label or prefixed
+            except Exception:
+                auto_name, prefixed = False, False
+            it["cap"] = cleaned
+            it["path"] = f"capture://isf/{P.cap_label(cleaned)}"
+            if auto_name:
+                label = P.cap_label(cleaned)[:80]
+                it["name"] = f"ISF · {label}"[:80] if prefixed else label
+                dlg.setWindowTitle(self.T("isf_title").format(name=it["name"]))
+            if restart_feed:
+                self._restart_feed_item(it)
+            self.mark_dirty()
+            self.refresh_rows()
+            return True
+
+        def current_source():
+            source = self.feeds.ls.get(it.get("id"))
+            return source if source is not None and hasattr(source, "set_shader") else None
+
+        def build_controls():
+            nonlocal controls, form
+            try:
+                meta, _code = P.isf_parse((it.get("cap") or {}).get("src") or "")
+            except ValueError as exc:
+                desc.setText("")
+                while form.rowCount():
+                    form.removeRow(0)
+                form.addRow(QLabel(str(exc)))
+                return
+            bits = [str(meta.get("DESCRIPTION") or "").strip()]
+            if meta.get("CREDIT"):
+                bits.append(self.T("isf_credit").format(c=str(meta["CREDIT"]).strip()))
+            desc.setText("   ·   ".join(x for x in bits if x))
+            while form.rowCount():
+                form.removeRow(0)
+            for spec in meta.get("INPUTS") or []:
+                name, kind = spec["NAME"], spec["TYPE"]
+                label = str(spec.get("LABEL") or name)
+                if self.lang != "pt":
+                    label = getattr(P, "ISF_LABEL_EN", {}).get(label, label)
+                value = (it.get("cap", {}).get("params") or {}).get(name, P.isf_default(spec))
+                if kind == "float":
+                    try:
+                        lo, hi = float(spec.get("MIN", 0)), float(spec.get("MAX", 1))
+                    except (TypeError, ValueError):
+                        lo, hi = 0.0, 1.0
+                    if not math.isfinite(lo) or not math.isfinite(hi) or hi <= lo:
+                        lo, hi = 0.0, 1.0
+                    try:
+                        current = float(value)
+                    except (TypeError, ValueError):
+                        current = lo
+                    if not math.isfinite(current):
+                        current = lo
+                    widget = QDoubleSpinBox()
+                    widget.setRange(lo, hi)
+                    widget.setDecimals(5)
+                    widget.setSingleStep(max((hi - lo) / 100.0, 0.001))
+                    widget.setValue(max(lo, min(hi, current)))
+                    widget.valueChanged.connect(lambda v, n=name: self._isf_set_param(it, n, round(float(v), 5)))
+                elif kind == "bool":
+                    widget = QCheckBox()
+                    widget.setChecked(bool(value))
+                    widget.toggled.connect(lambda v, n=name: self._isf_set_param(it, n, bool(v)))
+                elif kind == "event":
+                    widget = QPushButton(self.T("isf_fire"))
+                    widget.clicked.connect(lambda _checked=False, n=name: getattr(current_source(), "fire", lambda _n: None)(n))
+                elif kind == "long":
+                    vals = list(spec.get("VALUES") or [])
+                    if not vals:
+                        try:
+                            vals = list(range(int(spec.get("MIN", 0)), int(spec.get("MAX", 10)) + 1))[:200]
+                        except (TypeError, ValueError):
+                            vals = [0]
+                    try:
+                        vals = [int(v) for v in vals]
+                    except (TypeError, ValueError):
+                        vals = [0]
+                    labels = list(spec.get("LABELS") or [])
+                    if len(labels) != len(vals):
+                        labels = [str(v) for v in vals]
+                    widget = QComboBox()
+                    for v, text in zip(vals, labels):
+                        widget.addItem(str(text), v)
+                    try:
+                        current = int(value)
+                    except (TypeError, ValueError):
+                        current = vals[0]
+                    index = next((i for i, v in enumerate(vals) if v == current), 0)
+                    widget.setCurrentIndex(index)
+                    widget.currentIndexChanged.connect(lambda i, c=widget, n=name: i >= 0 and self._isf_set_param(it, n, int(c.itemData(i))))
+                elif kind == "color":
+                    try:
+                        rgba = [float(x) for x in value[:4]] if isinstance(value, (list, tuple)) else [0, 0, 0, 1]
+                    except (TypeError, ValueError):
+                        rgba = [0, 0, 0, 1]
+                    rgba = (rgba + [1, 1, 1, 1])[:4]
+                    rgb = tuple(int(max(0, min(1, x)) * 255) for x in rgba[:3])
+                    color = QColor(*rgb)
+                    widget = QPushButton(self.T("isf_pick"))
+                    widget.setStyleSheet(f"background-color: {color.name()};")
+                    def pick_color(_checked=False, n=name, b=widget, a=rgba[3]):
+                        chosen = QColorDialog.getColor(QColor(b.property("isf_color") or "#000000"), dlg,
+                                                       self.T("isf_title").format(name=n))
+                        if chosen.isValid():
+                            b.setProperty("isf_color", chosen.name())
+                            b.setStyleSheet(f"background-color: {chosen.name()};")
+                            old_rgba = (it.get("cap", {}).get("params") or {}).get(n, [0, 0, 0, a])
+                            try:
+                                alpha = float(old_rgba[3]) if isinstance(old_rgba, (list, tuple)) and len(old_rgba) > 3 else float(a)
+                            except (TypeError, ValueError):
+                                alpha = float(a)
+                            self._isf_set_param(it, n, [round(chosen.red() / 255.0, 4), round(chosen.green() / 255.0, 4),
+                                                       round(chosen.blue() / 255.0, 4), alpha])
+                    widget.setProperty("isf_color", color.name())
+                    widget.clicked.connect(pick_color)
+                elif kind == "point2D":
+                    try:
+                        point = [float(v) for v in value[:2]] if isinstance(value, (list, tuple)) else [0.0, 0.0]
+                    except (TypeError, ValueError):
+                        point = [0.0, 0.0]
+                    point = (point + [0.0, 0.0])[:2]
+                    try:
+                        mins = [float(v) for v in (spec.get("MIN") or [0, 0])[:2]]
+                    except (TypeError, ValueError):
+                        mins = [0.0, 0.0]
+                    mins = (mins + [0.0, 0.0])[:2]
+                    try:
+                        maxs = [float(v) for v in (spec.get("MAX") or [])[:2]]
+                    except (TypeError, ValueError):
+                        maxs = []
+                    if len(maxs) < 2:
+                        try:
+                            width, height = (int(v) for v in str(it.get("cap", {}).get("size") or "1280x720").split("x"))
+                            maxs = [float(width), float(height)]
+                        except (TypeError, ValueError):
+                            maxs = [1280.0, 720.0]
+                    maxs = (maxs + [1280.0, 720.0])[:2]
+                    for index in range(2):
+                        if not math.isfinite(mins[index]) or not math.isfinite(maxs[index]) or maxs[index] <= mins[index]:
+                            mins[index], maxs[index] = 0.0, (1280.0 if index == 0 else 720.0)
+                    row = QWidget()
+                    row_layout = QHBoxLayout(row)
+                    row_layout.setContentsMargins(0, 0, 0, 0)
+                    spins = []
+                    for index in range(2):
+                        spin = QDoubleSpinBox()
+                        spin.setRange(float(mins[index] if index < len(mins) else 0), float(maxs[index]))
+                        spin.setDecimals(3)
+                        spin.setValue(max(spin.minimum(), min(spin.maximum(), float(point[index]))))
+                        spins.append(spin)
+                        row_layout.addWidget(QLabel("XY"[index]))
+                        row_layout.addWidget(spin)
+                    def point_changed(_v, n=name, xy=spins):
+                        self._isf_set_param(it, n, [round(xy[0].value(), 4), round(xy[1].value(), 4)])
+                    for spin in spins:
+                        spin.valueChanged.connect(point_changed)
+                    widget = row
+                elif kind == "image":
+                    row = QWidget()
+                    row_layout = QHBoxLayout(row)
+                    row_layout.setContentsMargins(0, 0, 0, 0)
+                    image_label = QLabel(os.path.basename(value) if isinstance(value, str) and value else self.T("isf_no_image"))
+                    choose = QPushButton(self.T("isf_choose"))
+                    def choose_image(_checked=False, n=name, lab=image_label):
+                        path, _filter = QFileDialog.getOpenFileName(dlg, self.T("isf_image"), "",
+                            "Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff);;All files (*.*)")
+                        if path:
+                            lab.setText(os.path.basename(path))
+                            self._isf_set_param(it, n, path)
+                    choose.clicked.connect(choose_image)
+                    row_layout.addWidget(image_label, 1)
+                    row_layout.addWidget(choose)
+                    widget = row
+                else:
+                    widget = QLabel(self.T("isf_unsupported").format(t=kind))
+                form.addRow(label[:60], widget)
+
+        def use_shader(src, lib="", path=""):
+            try:
+                P.isf_parse(src)
+            except ValueError as exc:
+                QMessageBox.warning(dlg, self.T("isf_title").format(name=it.get("name") or "ISF"), str(exc))
+                return False
+            new = P.cap_clean(dict(it.get("cap") or {}, src=src, lib=lib, path=path, params={}))
+            if new is None or not set_cap(new):
+                return False
+            live = current_source()
+            if live is not None:
+                live.params = {}
+                live.set_shader(src)
+                live.restart_time()
+            build_controls()
+            return True
+
+        def open_shader_file():
+            path, _filter = QFileDialog.getOpenFileName(dlg, self.T("isf_open"), "",
+                                                        "ISF (*.fs *.frag *.isf *.glsl *.txt);;All files (*.*)")
+            if not path:
+                return
+            try:
+                with open(path, encoding="utf-8", errors="replace") as source_file:
+                    src = source_file.read(400000)
+            except OSError as exc:
+                QMessageBox.warning(dlg, self.T("isf_open"), str(exc))
+                return
+            if use_shader(src, path=path):
+                shader.blockSignals(True)
+                shader.setCurrentText(file_label)
+                shader.blockSignals(False)
+
+        def edit_shader_code():
+            editor = QDialog(dlg)
+            editor.setWindowTitle(self.T("isf_code"))
+            editor.resize(760, 600)
+            layout = QVBoxLayout(editor)
+            text = QPlainTextEdit()
+            text.setPlainText((it.get("cap") or {}).get("src") or "")
+            layout.addWidget(text, 1)
+            buttons = QHBoxLayout()
+            apply_code = QPushButton(self.T("isf_apply"))
+            apply_close = QPushButton(self.T("btn_apply_close"))
+            cancel_code = QPushButton(self.T("btn_close"))
+            buttons.addWidget(apply_code)
+            buttons.addWidget(apply_close)
+            buttons.addWidget(cancel_code)
+            layout.addLayout(buttons)
+            def set_code(close_after=False):
+                if use_shader(text.toPlainText(), path=(it.get("cap") or {}).get("path") or ""):
+                    shader.blockSignals(True)
+                    shader.setCurrentText(file_label)
+                    shader.blockSignals(False)
+                    if close_after:
+                        editor.accept()
+            apply_code.clicked.connect(lambda _checked=False: set_code(False))
+            apply_close.clicked.connect(lambda _checked=False: set_code(True))
+            cancel_code.clicked.connect(editor.reject)
+            editor.exec()
+
+        def save_shader():
+            current = it.get("cap") or {}
+            src = current.get("src") or ""
+            base = current.get("lib") or os.path.splitext(os.path.basename(current.get("path") or ""))[0] or "shader"
+            path, _filter = QFileDialog.getSaveFileName(dlg, self.T("isf_save"), base + ".fs", "ISF (*.fs);;All files (*.*)")
+            if not path:
+                return
+            vals = current.get("params") or {}
+            match = re.search(r"/\*\s*(\{.*?\})\s*\*/", src, re.S)
+            if vals and match:
+                try:
+                    meta, _code = P.isf_parse(src)
+                    for spec in meta.get("INPUTS") or []:
+                        if spec.get("NAME") in vals and spec.get("TYPE") in ("float", "bool", "long", "color", "point2D"):
+                            spec["DEFAULT"] = vals[spec["NAME"]]
+                    src = src[:match.start()] + "/*" + json.dumps(meta, indent=2, ensure_ascii=False) + "*/" + src[match.end():]
+                except (ValueError, TypeError):
+                    pass
+            try:
+                with open(path, "w", encoding="utf-8", newline="\n") as output_file:
+                    output_file.write(src)
+            except OSError as exc:
+                QMessageBox.warning(dlg, self.T("isf_save"), str(exc))
+                return
+            self.status(self.T("isf_saved").format(p=path))
+
+        def on_shader(name):
+            if name in P.ISF_LIBRARY:
+                use_shader(P.ISF_LIBRARY[name], lib=name)
+
+        def on_size(_value=None):
+            old_cap = dict(it.get("cap") or {})
+            updated = P.cap_clean(dict(old_cap, size=size.currentText(), fps=fps.currentText()))
+            if updated is None or (updated.get("size"), updated.get("fps")) == (old_cap.get("size"), old_cap.get("fps")):
+                return
+            if updated["size"] != old_cap.get("size"):
+                set_cap(updated, restart_feed=True)
+            else:
+                it["cap"] = updated
+                live = current_source()
+                if live is not None:
+                    live.fps = float(updated.get("fps") or 30) or 30.0
+                    self._reload_item_instances(it)
+                self.mark_dirty()
+                self.refresh_rows()
+
+        def reset_values():
+            it.setdefault("cap", {})["params"] = {}
+            live = current_source()
+            if live is not None:
+                live.params = {}
+            build_controls()
+            self.mark_dirty()
+
+        def restart_time():
+            live = current_source()
+            if live is not None:
+                live.restart_time()
+
+        shader.currentTextChanged.connect(on_shader)
+        size.currentTextChanged.connect(on_size)
+        fps.currentTextChanged.connect(on_size)
+        open_btn.clicked.connect(open_shader_file)
+        code_btn.clicked.connect(edit_shader_code)
+        save_btn.clicked.connect(save_shader)
+        reset.clicked.connect(reset_values)
+        restart.clicked.connect(restart_time)
+        close.clicked.connect(dlg.accept)
+        build_controls()
+
+        def refresh_status():
+            live = current_source()
+            if live is None:
+                status.setText(self.T("isf_idle"))
+            elif getattr(live, "compile_error", ""):
+                status.setText(self.T("isf_err").format(e=live.compile_error[:600]))
+            elif getattr(live, "state", "") == "error":
+                status.setText(self.t("feed_error") + (f" — {live.error}" if getattr(live, "error", "") else ""))
+            else:
+                status.setText(getattr(live, "progress", "") or self.T("isf_starting"))
+        status_timer = QTimer(dlg)
+        status_timer.timeout.connect(refresh_status)
+        status_timer.start(500)
+        refresh_status()
+        if it.get("id") not in self.feeds.ls:
+            self.feeds.start(it)
+        try:
+            dlg.exec()
+        finally:
+            if dialogs.get(it.get("id")) is dlg:
+                dialogs.pop(it.get("id"), None)
+            QTimer.singleShot(500, self._feeds_gc)
+
+    def _ndi_set_flags(self, items, key, value):
+        for it in items:
+            it[key] = bool(value)
+            if key == "ndi_low_bw":
+                self._restart_feed_item(it)
+            else:
+                self._reload_item_instances(it)
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _set_hardware(self, items, on, youtube=False):
+        for it in items:
+            it["yt_hw" if youtube else "hw"] = bool(on)
+            for eng in self._engines_for_item(it):
+                try:
+                    preview = (eng is self.pv_eng or eng is self.ip_eng or
+                               any(eng is pp["eng"] for o in self.outs for pp in o.eng.pips.values()) or
+                               any(eng is ent.get("eng") for ent in (getattr(self, "co_engs", {}) or {}).values()))
+                    eng.m.hwdec = ("auto-safe" if preview else P.OUT_HWDEC) if on else "no"
+                except Exception:
+                    pass
+        self.mark_dirty()
+        self.refresh_rows()
+
+    def _engines_for_item(self, it):
+        result = []
+        for o in self.outs:
+            if o.src is None and o.eng.cur is it:
+                result.append(o.eng)
+            for number, pip_item in o.eng.pip_items().items():
+                if pip_item is it:
+                    result.append(o.eng.pips[number]["eng"])
+        if getattr(self, "pv_item", None) is it:
+            result.append(self.pv_eng)
+        if getattr(self, "_ip_loaded_item", None) is it and (not is_live_item(it) or getattr(self, "ip_item", None) is it):
+            result.append(self.ip_eng)
+        for entry in (getattr(self, "co_engs", {}) or {}).values():
+            if entry.get("ref") == it.get("id") and entry.get("eng") is not None:
+                result.append(entry["eng"])
+        # Keep order and remove any engine that is listed twice.
+        return list(dict.fromkeys(result))
+
+    def _reload_item_instances(self, it):
+        # This is a reload of players that already show the item, not a new Play command.  In
+        # particular, don't route it through play_item(): an assigned PiP number could move a
+        # playing main-output item, and play_item/_start would fire Also / With next / Simulate.
+        if is_live_item(it) and not P.cap_is_direct(it):
+            for eng in self._engines_for_item(it):
+                try:
+                    eng.live_gen = -1
+                except Exception:
+                    pass
+            self._feed_changed(it.get("id"))
+            return
+        was_partner = getattr(self, "_partner", False)
+        self._partner = True
+        try:
+            for o in self.outs:
+                if o.src is None and o.eng.cur is it:
+                    self._start(o, it)
+                for number, pip_item in list(o.eng.pip_items().items()):
+                    if pip_item is it:
+                        self.pip_play(o, it, number)
+            for entry in (getattr(self, "co_engs", {}) or {}).values():
+                if entry.get("ref") != it.get("id"):
+                    continue
+                eng = entry.get("eng")
+                if eng is None:
+                    continue
+                eng.cur = it
+                if it.get("is_countdown"):
+                    self.load_countdown(eng, it, 1)
+                elif it.get("is_slideshow"):
+                    self.ss_attach(eng, it)
+                elif is_live_item(it):
+                    self._live_on(eng, it, 1)
+                else:
+                    self.load_media(eng, it, "pv", loop=True)
+                self.apply_item_xf(eng, None if it.get("is_countdown") else it)
+        finally:
+            self._partner = was_partner
+        if getattr(self, "pv_item", None) is it:
+            self._preview(self.items.index(it))
+        if getattr(self, "_ip_loaded_item", None) is it:
+            self._ip_load(self.items.index(it), play=False)
+
+    def _restart_feed_item(self, it):
+        old = self.feeds.ls.pop(it.get("id"), None)
+        if old is not None:
+            try:
+                old.stop()
+                old.join(3.0)
+            except Exception:
+                pass
+        engines = self._engines_for_item(it)
+        if not engines:
+            if it.get("id") in (self.__dict__.get("_isf_dialogs") or {}):
+                self.feeds.start(it)
+            return
+        if P.cap_is_direct(it):
+            self._reload_item_instances(it)
+            return
+        ls = self.feeds.start(it)
+        if ls is None:
+            self._feed_changed(it["id"])
+            return
+        for eng in engines:
+            eng.live_gen = -1
+        self._feed_changed(it["id"])
+
+    def _youtube_quality_menu(self, parent, it):
+        menu = parent.addMenu(self.T("ctx_quality"))
+        formats = list(it.get("ytdl_formats") or [])
+        current = it.get("ytdl_format", "best")
+        a = menu.addAction(self.T("quality_best"), lambda _checked=False, x=it: self._set_youtube_quality(x, "best"))
+        a.setCheckable(True)
+        a.setChecked(current == "best")
+        if not formats:
+            a = menu.addAction(self.T("ctx_quality") + " …")
+            a.setEnabled(False)
+            if not it.get("_yt_info_req"):
+                it["_yt_info_req"] = True
+                threading.Thread(target=self._youtube_info_worker, args=(it["id"],), daemon=True, name="qt-yt-menu-info").start()
+            return
+        formats = [f for f in formats if P.hw_codec_ok(f.get("vc"))] or formats
+        for height in sorted({int(f.get("height") or 0) for f in formats if f.get("height")}, reverse=True):
+            at_height = [f for f in formats if int(f.get("height") or 0) == height]
+            automatic = P.yt_build_format(height, 0)
+            if not any(f.get("vc") for f in at_height):
+                a = menu.addAction(f"{height}p", lambda _checked=False, x=it, fmt=automatic: self._set_youtube_quality(x, fmt))
+                a.setCheckable(True)
+                a.setChecked(current == automatic)
+                continue
+            sub = menu.addMenu(f"{height}p ({', '.join(sorted({f.get('vc') or '?' for f in at_height}))})")
+            a = sub.addAction(f"{height}p · {self.T('yt_codec_auto')}", lambda _checked=False, x=it, fmt=automatic: self._set_youtube_quality(x, fmt))
+            a.setCheckable(True)
+            a.setChecked(current == automatic)
+            sub.addSeparator()
+            for f in at_height:
+                fmt = P.yt_fmt_select(f, bool(it.get("yt_live")))
+                label = P.yt_fmt_label(f, bool(it.get("yt_live")))
+                a = sub.addAction(label, lambda _checked=False, x=it, fmt=fmt: self._set_youtube_quality(x, fmt))
+                a.setCheckable(True)
+                a.setChecked(current == fmt)
+
+    def _youtube_info_worker(self, iid):
+        it = self.item_by_id(iid)
+        if it is None:
+            return
+        try:
+            _exe, cookies, extra = yt_args()
+            res = yt_run(["-J", "--no-playlist", "--no-warnings"] + cookies + extra + [it.get("path") or ""])
+            info = json.loads(res.stdout) if res.returncode == 0 and res.stdout.strip() else None
+        except Exception as exc:
+            P.diag_log(f"qt YouTube menu info {iid}: {exc}")
+            info = None
+        def apply():
+            item = self.item_by_id(iid)
+            if item is None:
+                return
+            item.pop("_yt_info_req", None)
+            if info:
+                item["_yt_info"] = info
+                item["yt_live"] = P.yt_info_is_live(info)
+                item["ytdl_formats"] = P.App._yt_formats(info)
+                self.mark_dirty()
+                self.refresh_rows()
+        self.ui_call.emit(apply)
+
+    def _set_youtube_quality(self, it, fmt):
+        it["ytdl_format"] = fmt or "best"
+        it.pop("ytdl_client", None)
+        for key in [key for key in YT_CACHE if key[0] == it.get("path")]:
+            YT_CACHE.pop(key, None)
+        self.mark_dirty()
+        self.refresh_rows()
+        self._reload_item_instances(it)
+
+    def _youtube_subtitle_menu(self, parent, it):
+        menu = parent.addMenu(self.T("yt_subs") + (f": {it['yt_sub'][0]}" if it.get("yt_sub") else ""))
+        info = it.get("_yt_info") or {}
+        if "automatic_captions" not in info and "subtitles" not in info:
+            a = menu.addAction(self.T("yt_subs") + " …")
+            a.setEnabled(False)
+            if not it.get("_yt_info_req"):
+                it["_yt_info_req"] = True
+                threading.Thread(target=self._youtube_info_worker, args=(it["id"],), daemon=True, name="qt-yt-subs-info").start()
+            return
+        current = it.get("yt_sub")
+        a = menu.addAction(self.T("yt_sub_off"), lambda _checked=False, x=it: self._set_youtube_subtitle(x, None))
+        a.setCheckable(True)
+        a.setChecked(not current)
+        regular = {k: v for k, v in (info.get("subtitles") or {}).items() if v and k != "live_chat"}
+        automatic = {k: v for k, v in (info.get("automatic_captions") or {}).items() if v}
+        order = lambda keys: [k for k in ("pt-PT", "pt", "pt-BR", "en", "es", "fr", "de", "it") if k in keys] + \
+            sorted((k for k in keys if k not in ("pt-PT", "pt", "pt-BR", "en", "es", "fr", "de", "it")), key=str.lower)
+        menu.addSeparator()
+        menu.addAction(self.T("yt_sub_orig")).setEnabled(False)
+        for lang in order(regular):
+            label = next((x.get("name") for x in regular[lang] if x.get("name")), lang)
+            a = menu.addAction(f"{label} ({lang})", lambda _checked=False, x=it, k=lang: self._set_youtube_subtitle(x, [k, False]))
+            a.setCheckable(True)
+            a.setChecked(current == [lang, False])
+        orig = [k for k in automatic if k.endswith("-orig")]
+        for lang in orig:
+            label = next((x.get("name") for x in automatic[lang] if x.get("name")), lang)
+            a = menu.addAction(label, lambda _checked=False, x=it, k=lang: self._set_youtube_subtitle(x, [k, True]))
+            a.setCheckable(True)
+            a.setChecked(current == [lang, True])
+        translated = [k for k in automatic if not k.endswith("-orig")]
+        if translated:
+            sub = menu.addMenu(self.T("yt_sub_auto"))
+            for lang in order(translated):
+                label = next((x.get("name") for x in automatic[lang] if x.get("name")), lang)
+                a = sub.addAction(f"{label} ({lang})", lambda _checked=False, x=it, k=lang: self._set_youtube_subtitle(x, [k, True]))
+                a.setCheckable(True)
+                a.setChecked(current == [lang, True])
+
+    def _set_youtube_subtitle(self, it, selection):
+        it["yt_sub"] = list(selection) if selection else None
+        self.mark_dirty()
+        self.refresh_rows()
+        for eng in self._engines_for_item(it):
+            self._apply_youtube_subtitle(eng, it)
+
+    def _youtube_subtitle_path(self, it, selection):
+        vid = P.yt_video_id(it.get("path") or "") or re.sub(r"[^A-Za-z0-9_-]", "_", it.get("id", "item"))
+        lang = re.sub(r"[^\w-]", "_", str(selection[0]))
+        folder = os.path.join(P.app_data_dir(), "player_cache", "yt_subtitles")
+        os.makedirs(folder, exist_ok=True)
+        return os.path.join(folder, f"{vid}.{lang}{'.auto' if selection[1] else ''}.vtt")
+
+    def _apply_youtube_subtitle(self, eng, it):
+        selection = it.get("yt_sub")
+        try:
+            for track in list(eng.m.track_list or []):
+                if track.get("type") == "sub" and track.get("external") and str(track.get("title") or "").startswith("YouTube"):
+                    eng.m.command("sub-remove", track.get("id"))
+        except Exception:
+            pass
+        if not selection:
+            return
+        dst = self._youtube_subtitle_path(it, selection)
+        if os.path.isfile(dst) and os.path.getsize(dst) > 20:
+            self._attach_youtube_subtitle(eng, it, selection, dst)
+            return
+        self.status(self.T("st_yt_sub_get"))
+        def work():
+            try:
+                exe, cookies, extra = yt_args()
+                template = dst[:-4] + ".%(ext)s"
+                args = ["--skip-download", "--no-playlist", "--no-warnings",
+                        "--write-auto-subs" if selection[1] else "--write-subs", "--sub-langs", selection[0],
+                        "--sub-format", "vtt/srt/best", "-o", template] + cookies + extra + [it.get("path") or ""]
+                result = yt_run(args, timeout=120)
+                folder, prefix = os.path.dirname(dst), os.path.basename(dst[:-4]) + "."
+                got = next((os.path.join(folder, f) for f in sorted(os.listdir(folder))
+                            if f.startswith(prefix) and f.rsplit(".", 1)[-1].lower() in ("vtt", "srt", "ass", "ttml", "srv3")
+                            and os.path.getsize(os.path.join(folder, f)) > 20), None)
+                if got and got.endswith(".vtt") and got != dst:
+                    try:
+                        os.replace(got, dst)
+                        got = dst
+                    except OSError:
+                        pass
+                if not got:
+                    P.diag_log(f"qt YouTube subtitles {selection}: yt-dlp gave none ({(result.stderr or result.stdout or '')[-180:]})")
+            except Exception as exc:
+                got = None
+                P.diag_log(f"qt YouTube subtitles {selection}: {exc}")
+            self.ui_call.emit(lambda: self._attach_youtube_subtitle(eng, it, selection, got) if got else
+                              self.status(self.T("st_yt_sub_fail")))
+        threading.Thread(target=work, daemon=True, name="qt-yt-subs").start()
+
+    def _attach_youtube_subtitle(self, eng, it, selection, path):
+        if it.get("yt_sub") != selection or eng not in self._engines_for_item(it):
+            return
+        try:
+            eng.m.command("sub-add", path, "select", f"YouTube {selection[0]}{' (auto)' if selection[1] else ''}", selection[0])
+            eng.m["sub-visibility"] = True
+        except Exception as exc:
+            P.diag_log(f"qt YouTube subtitle attach: {exc}")
+            self.status(self.T("st_yt_sub_fail"))
 
     def rename(self, r):
         if not (0 <= r < len(self.items)):
@@ -18405,8 +20106,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         except Exception as exc:
             QMessageBox.warning(self, "ISF", str(exc))
             return
-        self._add_cap({"kind": "isf", "src": src, "path": f, "size": "1280x720", "fps": "30"},
-                      os.path.splitext(os.path.basename(f))[0])
+        it = self._add_cap({"kind": "isf", "src": src, "path": f, "size": "1280x720", "fps": "30"},
+                           os.path.splitext(os.path.basename(f))[0])
+        if it is not None:
+            self._isf_options(it)
 
     def add_ndi(self):
         if not P.NDI.init():
@@ -18418,12 +20121,11 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         finally:
             QApplication.restoreOverrideCursor()
         if not names:
-            QMessageBox.information(self, "NDI", self.t("ndi_none"))
-            return
-        name, ok = QInputDialog.getItem(self, "NDI", self.t("pick_ndi"), names, 0, False)
-        if ok:
-            self._add_item(self._new_item("ndi://" + name, is_ndi=True, ndi_source=name, ndi_low_bw=False, ndi_lowlat=False,
-                                          name=name))
+            name, ok = QInputDialog.getText(self, "NDI", self.T("ask_ndi_manual"))
+        else:
+            name, ok = QInputDialog.getItem(self, "NDI", self.t("pick_ndi"), names, 0, True)
+        if ok and name.strip():
+            self._add_ndi_source(name)
 
     def add_stream(self):
         url, ok = QInputDialog.getText(self, self.t("add_stream"), "URL (HLS, RTSP, SRT, RTMP…):")

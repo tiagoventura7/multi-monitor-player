@@ -1,5 +1,5 @@
 ; Multi-Monitor Player — Windows installer (Inno Setup 6), built by .github/workflows/build.yml from the same files as the
-; portable zip. Defines given by the workflow: AppVer (e.g. "Beta V0.68"), Build (e.g. "5.38.266"), SrcDir (the PyInstaller
+; portable zip. Defines given by the workflow: AppVer (e.g. "Beta V0.69"), Build (e.g. "5.38.267"), SrcDir (the PyInstaller
 ; folder), IconFile, OutDir, OutName.
 ; «Update app» inside the app keeps working on installed copies: it copies the new portable files over this folder (asking
 ; for administrator rights when the folder is in Program Files).

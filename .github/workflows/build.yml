@@ -1,12 +1,12 @@
 # Compila o Multi-Monitor Player para Windows x64, macOS Intel (macOS 11 Big Sur ou mais recente), macOS Apple Silicon e Linux
-# (Ubuntu e Debian, .deb) sempre que o player.py muda no ramo main, e publica tudo na Release da versão pública
+# (Ubuntu e Debian, .deb) sempre que o player.py / player_qt.py mudam no ramo main, e publica tudo na Release da versão pública
 # (APP_VERSION no player.py, ex.: «Beta V0.1» -> tag beta-v0.1). Também pode ser corrido à mão: Actions > Build > Run workflow.
 name: Build
 
 on:
   push:
     branches: [main]
-    paths: [player.py, requirements.txt, .github/workflows/build.yml, "release-notes/**", "installer/**"]
+    paths: [player.py, player_qt.py, requirements.txt, README.md, criar_executavel.bat, .github/workflows/build.yml, "release-notes/**", "installer/**"]
   workflow_dispatch:
 
 permissions:
@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $opt = @()
-          foreach ($m in 'NDIlib','zeroconf','tkinterdnd2','sounddevice','_sounddevice_data','glfw','OpenGL','pyvirtualcam','pycaw','comtypes','psutil','PIL','numpy','screeninfo','certifi','aiortc','av','aioice','pylibsrtp','cryptography','OpenSSL','pyee','google_crc32c','dns','ifaddr','pypdf','pedalboard','cv2','cv2_enumerate_cameras','webview','clr_loader','pythonnet','bottle','proxy_tools') {
+          foreach ($m in 'PySide6','shiboken6','NDIlib','zeroconf','tkinterdnd2','sounddevice','_sounddevice_data','glfw','OpenGL','pyvirtualcam','pycaw','comtypes','psutil','PIL','numpy','screeninfo','certifi','aiortc','av','aioice','pylibsrtp','cryptography','OpenSSL','pyee','google_crc32c','dns','ifaddr','pypdf','pedalboard','cv2','cv2_enumerate_cameras','webview','clr_loader','pythonnet','bottle','proxy_tools') {
             python -c "import $m" 2>$null
             if ($LASTEXITCODE -eq 0) { $opt += @('--collect-all', $m) } else { Write-Host "(sem $m)" }
           }
@@ -233,7 +233,7 @@ jobs:
       - name: PyInstaller (.app)
         run: |
           OPT=()
-          for m in NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard webview bottle proxy_tools; do
+          for m in PySide6 shiboken6 NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard webview bottle proxy_tools; do
             python -c "import $m" 2>/dev/null && OPT+=(--collect-all "$m") || echo "(sem $m)"
           done
           BIN=()
@@ -338,7 +338,7 @@ jobs:
       - name: PyInstaller
         run: |
           OPT=()
-          for m in NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard cv2 pyvirtualcam; do
+          for m in PySide6 shiboken6 NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard cv2 pyvirtualcam; do
             python -c "import $m" 2>/dev/null && OPT+=(--collect-all "$m") || echo "(sem $m)"
           done
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name multi-monitor-player \
@@ -371,7 +371,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: Tiago Ventura <tiagoventura7@users.noreply.github.com>
-          Depends: libmpv2 | libmpv1, ffmpeg
+          Depends: libmpv2 | libmpv1, ffmpeg, libdbus-1-3, libegl1, libfontconfig1, libfreetype6, libgl1, libice6, libsm6, libx11-xcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-sync1, libxcb-util1, libxcb-xfixes0, libxcb-xinerama0, libxcb-xkb1, libxkbcommon-x11-0
           Recommends: v4l2loopback-dkms
           Homepage: https://github.com/tiagoventura7/multi-monitor-player
           Description: Multi-Monitor Player (${{ needs.version.outputs.version }}, build ${{ needs.version.outputs.build }})
@@ -409,10 +409,7 @@ jobs:
           # (o código-fonte, player.py, deixou de ser publicado nas releases)
           rm -f art/player.py
           ls -la art
-          # (releases antigas com o número do build como nome: substituídas pela da versão)
-          for t in $(gh api "repos/${{ github.repository }}/releases" --paginate -q '.[].tag_name'); do
-            echo "$t" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' && gh release delete "$t" --yes --cleanup-tag || true
-          done
+          # Keep historical releases and tags; this workflow only creates or updates the release for this version.
           msg=$(git log -1 --format=%B -- player.py | grep -vE '^(Co-Authored-By|Claude-Session):')
           {
             echo "**Multi-Monitor Player $ver** — build $build"
@@ -450,11 +447,3 @@ jobs:
           else
             gh release create "$tag" art/* --title "Multi-Monitor Player $ver" --notes-file notes.md --target "$GITHUB_SHA" "${pre[@]}"
           fi
-          # só fica a release desta versão: as anteriores e as suas tags são apagadas (o «Source code» que o GitHub gera para
-          # cada release deixa de ficar público nas versões antigas)
-          for t in $(gh api "repos/${{ github.repository }}/releases" --paginate -q '.[].tag_name'); do
-            [ "$t" = "$tag" ] || gh release delete "$t" --yes --cleanup-tag || true
-          done
-          for t in $(git ls-remote --tags origin | sed -n 's#.*refs/tags/\([^^]*\)$#\1#p' | sort -u); do
-            [ "$t" = "$tag" ] || git push origin --delete "refs/tags/$t" || true
-          done

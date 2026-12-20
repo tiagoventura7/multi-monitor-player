@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """
-Multi-Monitor Player — Qt6 interface (PySide6), phase 1.
+Multi-Monitor Player — primary Qt6 interface (PySide6).
 
-Runs beside the Tk interface (player.py), on the same engine and the same show files (.mmp). Each output has ONE mpv player
-that renders ONCE (mpv render API) into an OpenGL texture; the monitor inside the window and the full-screen window on the
-output's screen both show that same texture - no copies through the CPU, no foreign windows glued into the interface.
+The Qt interface shares the media engine, show format (.mmp), and feature modules with player.py. Each output renders its
+mpv player through the render API into an OpenGL texture; monitors, fullscreen windows and output taps reuse that picture.
+The former Tk interface is retained as an explicit compatibility fallback (`python player.py --classic`).
 
-    python player_qt.py [show.mmp]
-
-Phase 1: the show (open / save / new), the item list (thumbnails, output, loop, import, drag & drop), the outputs (monitor,
-screen, volume, position, transport), what happens at the end of a file, Identify Screens, PT/EN, dark/light theme, resources.
-The rest of the app moves here in the next phases; until then player.py stays the complete one.
+    python player.py [show.mmp]       # Qt6, default
+    python player.py --classic         # legacy Tk interface
+    python player_qt.py [show.mmp]     # Qt6 entry point
 """
 import ctypes
 import json
@@ -59,13 +57,13 @@ QS = {
         "st_added": "{n} itens importados", "st_playing": "{out}: {name}", "st_no_out": "Este item não tem output: adiciona um",
         "ask_save": "Guardar as alterações ao show?", "media": "Ficheiros multimédia", "shows": "Shows",
         "res": "CPU {cpu}% · RAM {ram}%", "delete": "Remover da lista", "play": "Reproduzir", "stop": "Parar",
-        "prev": "Anterior", "next": "Seguinte", "pause": "Pausa", "phase": "Interface Qt6 — fase 3: entradas ao vivo, controlo pelo Companion.",
+        "prev": "Anterior", "next": "Seguinte", "pause": "Pausa", "phase": "Interface Qt6 pronta.",
         "view": "Vista", "view_details": "Detalhes", "view_icons": "Ícones", "view_pvpg": "Preview / Program",
         "take": "Program", "preview": "Preview", "add_cd": "Countdown", "cd_minutes": "Duração (minutos):",
         "cd_name": "Nome:", "cd_default_name": "Intervalo", "cd_toggle": "Iniciar / pausar countdown",
         "cd_reset": "Reiniciar countdown", "cd_set": "Alterar duração…", "rename": "Mudar o nome", "fade_in": "Fade in",
         "fade_out": "Fade out", "fade_secs": "Segundos (0 = sem fade):",
-        "cap_classic": "Esta captura ainda só abre na interface clássica (nesta fase: câmaras diretas no Windows)",
+        "cap_classic": "As entradas de captura são suportadas na interface Qt6.",
         "add": "Adicionar ▾", "add_cam": "Câmara / dispositivo de vídeo…", "add_screen": "Captura de ecrã…",
         "add_window": "Captura de janela…", "add_isf_file": "Abrir ficheiro ISF…", "add_stream": "Stream (endereço)…",
         "add_bad": "Não foi possível adicionar esta entrada", "no_ffmpeg": "O ffmpeg não foi encontrado",
@@ -74,9 +72,9 @@ QS = {
         "ndi_none": "Nenhuma fonte NDI encontrada na rede", "pick_ndi": "Fonte NDI:", "ndi_lowlat": "Low latency",
         "ndi_lowbw": "Largura de banda reduzida", "feed_wait": "A aguardar sinal…", "feed_none": "Entrada indisponível",
         "feed_error": "Erro na entrada", "pv_device": "Dispositivo direto: visível no output",
-        "blackout": "Blackout", "mute_all": "Mudo geral", "todo": "Ainda não disponível na interface Qt6 (próxima fase)",
-        "view_classic": "Esta vista ainda só existe na interface clássica (próxima fase)",
-        "classic_only": "Este tipo de item (slideshow / YouTube) ainda só toca na interface clássica",
+        "blackout": "Blackout", "mute_all": "Mudo geral", "todo": "Esta função não está disponível na interface Qt6.",
+        "view_classic": "Esta vista não está disponível na interface Qt6.",
+        "classic_only": "Este tipo de item ainda não é suportado.",
         "missing": "Ficheiro em falta", "split_of": "Split Output {n}", "drop": "Larga aqui ficheiros para os importar",
     },
     "en": {
@@ -90,13 +88,13 @@ QS = {
         "st_added": "{n} items imported", "st_playing": "{out}: {name}", "st_no_out": "This item has no output: add one",
         "ask_save": "Save the changes to the show?", "media": "Media files", "shows": "Shows",
         "res": "CPU {cpu}% · RAM {ram}%", "delete": "Remove from list", "play": "Play", "stop": "Stop",
-        "prev": "Previous", "next": "Next", "pause": "Pause", "phase": "Qt6 interface — phase 3: live inputs, Companion control.",
+        "prev": "Previous", "next": "Next", "pause": "Pause", "phase": "Qt6 interface ready.",
         "view": "View", "view_details": "Details", "view_icons": "Icons", "view_pvpg": "Preview / Program",
         "take": "Program", "preview": "Preview", "add_cd": "Countdown", "cd_minutes": "Duration (minutes):",
         "cd_name": "Name:", "cd_default_name": "Break", "cd_toggle": "Start / pause countdown",
         "cd_reset": "Restart countdown", "cd_set": "Change duration…", "rename": "Rename", "fade_in": "Fade in",
         "fade_out": "Fade out", "fade_secs": "Seconds (0 = no fade):",
-        "cap_classic": "This capture still opens only in the classic interface (in this phase: direct cameras on Windows)",
+        "cap_classic": "Capture inputs are supported in the Qt6 interface.",
         "add": "Add ▾", "add_cam": "Camera / video device…", "add_screen": "Screen capture…",
         "add_window": "Window capture…", "add_isf_file": "Open ISF file…", "add_stream": "Stream (address)…",
         "add_bad": "This input could not be added", "no_ffmpeg": "ffmpeg was not found",
@@ -105,9 +103,9 @@ QS = {
         "ndi_none": "No NDI source found on the network", "pick_ndi": "NDI source:", "ndi_lowlat": "Low latency",
         "ndi_lowbw": "Low bandwidth", "feed_wait": "Waiting for signal…", "feed_none": "Input not available",
         "feed_error": "Input error", "pv_device": "Direct device: seen on its output",
-        "blackout": "Blackout", "mute_all": "Mute all", "todo": "Not available in the Qt6 interface yet (next phase)",
-        "view_classic": "This view still exists only in the classic interface (next phase)",
-        "classic_only": "This kind of item (slideshow / YouTube) still plays only in the classic interface",
+        "blackout": "Blackout", "mute_all": "Mute all", "todo": "This feature is unavailable in the Qt6 interface.",
+        "view_classic": "This view is unavailable in the Qt6 interface.",
+        "classic_only": "This item type is not supported.",
         "missing": "Missing file", "split_of": "Split Output {n}", "drop": "Drop files here to import them",
     },
 }
@@ -250,38 +248,89 @@ def vsep():
     return f
 
 
+_KEEP = object()
+
+
 class Timeline(QWidget):
-    """The progress bar of the classic interface: a thin track, the played part, the play head with its knob."""
+    """Output progress / seek bar, with optional audio peaks and the item's marker / A-B loop annotations."""
     seek = Signal(float)
 
-    def __init__(self, ruler=False):
+    def __init__(self, ruler=False, waveform=False):
         super().__init__()
-        self.dur, self.pos, self.ruler = 0.0, 0.0, ruler
-        self.setFixedHeight(48 + (16 if ruler else 0))
+        self.dur, self.pos, self.ruler, self.waveform = 0.0, 0.0, ruler, waveform
+        self.markers, self.mkloop, self.wave = [], None, []
+        self.context_handler = None
+        self.setFixedHeight((64 if waveform else 48) + (16 if ruler else 0))
         self.setCursor(Qt.PointingHandCursor)
         self.theme = P.THEMES["dark"]
 
-    def set(self, pos=None, dur=None):
+    def set(self, pos=None, dur=None, markers=_KEEP, mkloop=_KEEP, wave=_KEEP):
         if dur is not None:
             self.dur = float(dur or 0)
         if pos is not None:
             self.pos = float(pos or 0)
+        if markers is not _KEEP:
+            self.markers = list(markers or [])
+        if mkloop is not _KEEP:
+            self.mkloop = mkloop
+        if wave is not _KEEP:
+            if isinstance(wave, tuple) and len(wave) == 2 and isinstance(wave[0], (list, tuple)):
+                wave = wave[0]
+            self.wave = list(wave or [])
         self.update()
 
     def _x(self, t):
         w = self.width() - 24
         return 12 + (w * t / self.dur if self.dur > 0 else 0)
 
+    def time_at(self, x):
+        return max(0.0, min(self.dur, (float(x) - 12) / max(1, self.width() - 24) * self.dur)) if self.dur > 0 else 0.0
+
     def paintEvent(self, _e):
         th = self.theme
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(th["PANEL"]))
-        ty = 24
-        p.fillRect(QRectF(12, ty - 3, self.width() - 24, 6), QColor(th["LINE"]))
+        ty = 30 if self.waveform else 24
+        x0, ww = 12.0, max(1.0, float(self.width() - 24))
+        if self.waveform and self.wave and self.dur > 0:
+            p.setPen(QPen(QColor(th["ACCENT_DIM"]), 1))
+            step = max(1, len(self.wave) // max(1, int(ww)))
+            amp = 19.0
+            for i in range(0, len(self.wave), step):
+                vals = self.wave[i:i + step]
+                v = max((float(x) for x in vals), default=0.0)
+                x = x0 + ww * i / max(1, len(self.wave) - 1)
+                p.drawLine(int(x), int(ty - amp * v), int(x), int(ty + amp * v))
+        p.fillRect(QRectF(x0, ty - 3, ww, 6), QColor(th["LINE"]))
         if self.dur > 0:
-            xp = self._x(min(self.pos, self.dur))
-            p.fillRect(QRectF(12, ty - 3, xp - 12, 6), QColor(th["ACCENT_DIM"]))
+            lt = P.mkloop_times({"marks": self.markers, "mkloop": self.mkloop}) if self.mkloop else None
+            if lt:
+                a, b = max(0.0, min(self.dur, lt[0])), max(0.0, min(self.dur, lt[1]))
+                if b > a:
+                    fill = QColor(th["ORANGE"])
+                    fill.setAlpha(55)
+                    p.fillRect(QRectF(self._x(a), ty - (21 if self.waveform else 12),
+                                      max(1.0, self._x(b) - self._x(a)), 42 if self.waveform else 24), fill)
+            xp = self._x(min(max(0.0, self.pos), self.dur))
+            p.fillRect(QRectF(x0, ty - 3, max(0.0, xp - x0), 6), QColor(th["ACCENT_DIM"]))
             p.setRenderHint(QPainter.Antialiasing)
+            for k, mk in enumerate(self.markers):
+                try:
+                    mt = max(0.0, min(self.dur, float(mk.get("t") or 0)))
+                except (AttributeError, TypeError, ValueError):
+                    continue
+                xm = self._x(mt)
+                p.setPen(QPen(QColor(th["ORANGE"]), 2))
+                p.drawLine(int(xm), 5, int(xm), 45 if self.waveform else 43)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(th["ORANGE"]))
+                p.drawEllipse(QRectF(xm - 3, ty - 3, 6, 6))
+                p.setPen(QColor("white"))
+                fmk = p.font()
+                fmk.setPointSize(7)
+                fmk.setBold(True)
+                p.setFont(fmk)
+                p.drawText(QRectF(xm - 8, 1, 16, 13), Qt.AlignCenter, str(k + 1))
             p.setPen(QPen(QColor(th["FG"]), 2))
             p.drawLine(int(xp), 4, int(xp), 44)
             p.setBrush(QColor(th["FG"]))
@@ -301,13 +350,25 @@ class Timeline(QWidget):
         p.end()
 
     def mousePressEvent(self, e):
-        if self.dur > 0:
-            t = max(0.0, min(self.dur, (e.position().x() - 12) / max(1, self.width() - 24) * self.dur))
+        if e.button() == Qt.LeftButton and self.dur > 0:
+            t = self.time_at(e.position().x())
             self.pos = t
             self.update()
             self.seek.emit(t)
 
-    mouseMoveEvent = mousePressEvent
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton and self.dur > 0:
+            t = self.time_at(e.position().x())
+            self.pos = t
+            self.update()
+            self.seek.emit(t)
+
+    def contextMenuEvent(self, e):
+        if callable(self.context_handler):
+            self.context_handler(self, e)
+            e.accept()
+        else:
+            super().contextMenuEvent(e)
 
 
 def qss(th):
@@ -427,6 +488,7 @@ class OutputEngine(QObject):
         self._synth_t.timeout.connect(self._synth_tick)
         self.views = []
         self.user_stop = False
+        self._marker_loop_epoch = 0
         self.cur = None                               # the item on air (dict) or None
         self._was_playing = False
         self.opacity, self.vol = 1.0, 80
@@ -517,6 +579,7 @@ class OutputEngine(QObject):
 
     # ---- countdown (classic look): a black picture (or the background image) and the classic ASS drawing over it
     def start_countdown(self, it, tfn):
+        self._clear_ab_loop()
         self._end_synth()
         self.cd_item, self._cd_last, self._cd_t = it, None, tfn
         cd = it.get("cd") or {}
@@ -661,8 +724,17 @@ class OutputEngine(QObject):
             pass
 
     # ---- playback
+    def _clear_ab_loop(self):
+        self._marker_loop_epoch += 1
+        try:
+            self.m.ab_loop_a = "no"
+            self.m.ab_loop_b = "no"
+        except Exception:
+            pass
+
     def _mpv_stop(self):
         self.user_stop = True
+        self._clear_ab_loop()
         try:
             self.m.command("stop")
         except Exception:
@@ -674,6 +746,7 @@ class OutputEngine(QObject):
         self._end_cd()
         self._end_ss()
         self.user_stop = False
+        self._clear_ab_loop()
         self.m.loop_file = loop if isinstance(loop, int) and not isinstance(loop, bool) else ("inf" if loop else "no")
         try:
             self.m.keep_open = "yes" if keep else "no"
@@ -6838,6 +6911,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
         # progress bar with its ruler, the times, the transport buttons
         self.seek = Timeline(ruler=True)
         self.seek.theme = th
+        self.seek.context_handler = lambda tl, e: win._marker_menu(self.eng.cur, tl, e)
         self.seek.seek.connect(lambda t: self.eng.seek(t))
         lay.addWidget(self.seek)
         tr = QHBoxLayout()
@@ -6866,13 +6940,21 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
             br.addWidget(b)
             self.btns[key] = b
         br.addSpacing(5)
-        br.addWidget(win.ibtn(None, "small", lambda: self._to_mark("in"), "⇤◆"))
-        br.addWidget(win.ibtn(None, "small", lambda: self._to_mark("out"), "◆⇥"))
+        self.mark_btns = []
+        for text, fn in (("⇤◆", lambda: self._to_mark("in")), ("◆⇥", lambda: self._to_mark("out")),
+                         ("◆◀", lambda: win.marker_jump(self, -1)), ("▶◆", lambda: win.marker_jump(self, 1))):
+            b = win.ibtn(None, "small", fn, text)
+            if text == "◆◀":
+                b.setToolTip(T("mk_prev_tip"))
+            elif text == "▶◆":
+                b.setToolTip(T("mk_next_tip"))
+            self.mark_btns.append(b)
+            br.addWidget(b)
         br.addSpacing(8)
         br.addWidget(win.ibtn("fullscreen", "small", self.toggle_fullscreen))
         br.addStretch(1)
         lay.addLayout(br)
-        self.ctl_widgets = [self.seek, self.time, self.rem, self.tot] + list(self.btns.values())
+        self.ctl_widgets = [self.seek, self.time, self.rem, self.tot] + list(self.btns.values()) + self.mark_btns
         if src is not None:
             for w in self.ctl_widgets:
                 w.hide()
@@ -6886,7 +6968,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
             self.eng.ended.connect(lambda: win.on_ended(self))
         self.xtype.currentIndexChanged.connect(self._xfade)
         self.xms.valueChanged.connect(self._xfade)
-        # what works in Qt: statistics and mouse on the screen, the rest says it comes later
+        # All current output options have Qt handlers; the defensive fallback below flags any future unwired checkbox.
         for k, c in enumerate(self.chks):
             if k == 4:
                 c.toggled.connect(self._stats)
@@ -7199,12 +7281,14 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
 
     def stopped(self):
         self.title.setText("")
-        self.seek.set(0.0, 0.0)
+        self.seek.set(0.0, 0.0, markers=[], mkloop=None, wave=[])
         self.time.setText("00:00 / 00:00")
         self.rem.setText("−00:00")
 
     def _on_time(self, pos, dur):
-        self.seek.set(pos, dur)
+        cur = self.eng.cur
+        self.seek.set(pos, dur, markers=(cur.get("marks") or []) if cur else [],
+                      mkloop=cur.get("mkloop") if cur else None)
         self.time.setText(f"{fmt_t(pos)} / {fmt_t(dur)}")
         self.rem.setText("−" + fmt_t(max(0.0, dur - pos)))
         cur = self.eng.cur                              # the fade out before the end of the file
@@ -7377,6 +7461,8 @@ def item_from_raw(raw, it):
     iid = it["id"]
     it.update({k: v for k, v in raw.items() if k not in ("capture", "countdown", "slideshow")})
     it["id"] = iid
+    it["marks"] = P.marks_clean(raw.get("marks"))
+    it["mkloop"] = P.mkloop_clean(raw.get("mkloop"), it["marks"])
     if raw.get("group_header") is True:
         it["is_group"] = True
     if raw.get("rtmp") is True:
@@ -7451,6 +7537,7 @@ def item_to_raw(it, pos):
 
 # ---------------------------------------------------------------------------------------------------------------- Layers / Presets
 MIME_ITEM = "application/x-mmp-item"
+MIME_OUTPUT = "application/x-mmp-output"
 LY_ROWS = ("main", 1, 2, 3, 4)
 LY_COLS = 8
 PS_MAX_LAYERS = 4
@@ -7474,6 +7561,7 @@ class SourceList(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
     def fill(self, items, picture):
+        self.source_kind = "in"
         self.clear()
         w = max(120, self.viewport().width() - 16)
         h = int(w * 9 / 16)
@@ -7495,6 +7583,38 @@ class SourceList(QListWidget):
             wi.setSizeHint(QSize(w + 4, h + 6))
             self.addItem(wi)
 
+    def fill_outputs(self, outs, picture):
+        self.source_kind = "out"
+        self.clear()
+        w = max(120, self.viewport().width() - 16)
+        h = int(w * 9 / 16)
+        self.setIconSize(QSize(w, h))
+        for out in outs:
+            cur = out.eng.cur
+            if cur is None:
+                cur = next(iter(out.eng.pip_items().values()), None)
+            pm = picture(cur, w, h) if cur is not None else QPixmap()
+            if pm.isNull():
+                pm = QPixmap(w, h)
+                pm.fill(QColor("black"))
+            p = QPainter(pm)
+            p.fillRect(QRectF(0, h - 20, w, 20), QColor(0, 0, 0, 175))
+            p.setPen(QColor("white"))
+            f = QFont(P.UI_FONT)
+            f.setPointSize(8)
+            f.setBold(True)
+            p.setFont(f)
+            label = f"{out.num} · {out.name.text()}"
+            if cur is not None:
+                label += "  —  " + self.win.item_name(cur)
+            p.drawText(QRectF(4, h - 20, w - 8, 20), Qt.AlignLeft | Qt.AlignVCenter, label[:52])
+            p.end()
+            wi = QListWidgetItem(QIcon(pm), "")
+            wi.setData(Qt.UserRole, out.num)
+            wi.setToolTip(label)
+            wi.setSizeHint(QSize(w + 4, h + 6))
+            self.addItem(wi)
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
         QTimer.singleShot(0, self.win._src_fill)
@@ -7503,11 +7623,12 @@ class SourceList(QListWidget):
         from PySide6.QtCore import QMimeData
         md = QMimeData()
         if items:
-            md.setData(MIME_ITEM, str(items[0].data(Qt.UserRole)).encode())
+            mime = MIME_OUTPUT if getattr(self, "source_kind", "in") == "out" else MIME_ITEM
+            md.setData(mime, str(items[0].data(Qt.UserRole)).encode())
         return md
 
     def mimeTypes(self):
-        return [MIME_ITEM]
+        return [MIME_OUTPUT if getattr(self, "source_kind", "in") == "out" else MIME_ITEM]
 
 
 def dropped_index(e):
@@ -7687,7 +7808,7 @@ class PsBox(QWidget):
     def __init__(self, win, o, preview):
         super().__init__()
         self.win, self.o, self.preview = win, o, preview
-        self.setAcceptDrops(preview)
+        self.setAcceptDrops(True)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(2)
@@ -7816,27 +7937,67 @@ class PsBox(QWidget):
         m.exec(e.globalPos())
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasFormat(MIME_ITEM):
+        if e.mimeData().hasFormat(MIME_ITEM) or e.mimeData().hasFormat(MIME_OUTPUT):
             e.acceptProposedAction()
 
     def dragMoveEvent(self, e):
         e.acceptProposedAction()
 
     def dropEvent(self, e):
-        k = dropped_index(e)
-        if k is None or not (0 <= k < len(self.win.items)):
+        md = e.mimeData()
+        source_state = None
+        if md.hasFormat(MIME_OUTPUT):
+            try:
+                num = int(bytes(md.data(MIME_OUTPUT)).decode())
+            except (TypeError, ValueError):
+                return
+            source = self.win.out_by_num(num)
+            if source is None or source is self.o:
+                if source is self.o:
+                    self.win.status(self.win.T("ps_self"))
+                return
+            source_state = self.win.ps_prog_state(source)
+            if not source_state.get("main") and not source_state.get("layers"):
+                self.win.status(self.win.T("ps_src_empty").format(name=source.name.text()))
+                return
+            iid = source_state.get("main") or source_state["layers"][0]["item"]
+        elif md.hasFormat(MIME_ITEM):
+            k = dropped_index(e)
+            if k is None or not (0 <= k < len(self.win.items)):
+                return
+            iid = self.win.items[k]["id"]
+        else:
             return
-        iid = self.win.items[k]["id"]
+
+        if not self.preview:
+            target = source_state or {"main": iid, "layers": []}
+            self.win.ps_apply(self.o, target)
+            e.acceptProposedAction()
+            return
+
         st = self.state()
         pos = self.pane.mapFrom(self, e.position().toPoint())
         hit, _c = self._hit(QPointF(pos))
-        if e.buttons() & Qt.RightButton and hit is not None:
-            st["layers"][hit]["item"] = iid             # (right button over an item: replaces it, same place and size)
-        elif not st.get("main"):
+        try:
+            replace = bool(e.keyboardModifiers() & Qt.ControlModifier) or bool(e.buttons() & Qt.RightButton)
+        except Exception:
+            replace = False
+        empty = not st.get("main") and not (st.get("layers") or [])
+        if empty and source_state is not None:
+            self.win.ps_pv[str(self.o.num)] = json.loads(json.dumps(source_state))
+        elif empty:
             st["main"] = iid
+        elif replace:
+            if hit is not None:
+                st["layers"][hit]["item"] = iid
+            else:
+                st["main"] = iid
         elif len(st.setdefault("layers", [])) < PS_MAX_LAYERS:
             n = len(st["layers"])
             st["layers"].append({"item": iid, "rect": list(P.pip_rect(P.pip_default()[n % 4]))})
+        else:
+            self.win.status(self.win.T("ps_full_err").format(n=PS_MAX_LAYERS))
+            return
         self.pane.update()
         e.acceptProposedAction()
 
@@ -15004,6 +15165,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._trg_tm = QTimer(self)
         self._trg_tm.timeout.connect(self._trg_safe)
         self._trg_tm.start(200)
+        self._mkl_tm = QTimer(self)
+        self._mkl_tm.timeout.connect(self._mk_loop_tick_all)
+        self._mkl_tm.start(200)
         self._web = None
         self._sy_tm = QTimer(self)
         self._sy_tm.timeout.connect(self._sync_timer)
@@ -15253,9 +15417,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         for w in (self.kbtn("identify", self.identify, "accent"), self.kbtn("btn_multiview", self.multiview, "accent"),
                   self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             b2.addWidget(w)
-        self.pp_decks = QCheckBox(self.T("opt_engine"))
-        self.pp_decks.setChecked(True)
-        b2.addWidget(self.pp_decks)
         ml.addWidget(self.pp_bar2)
         self.pp_hint = QLabel(self.T("pp_hint"))
         self.pp_hint.setProperty("kind", "hint")
@@ -15314,7 +15475,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         ic.addStretch(1)
         pr.addLayout(ic, 1)
         lw.addLayout(pr)
-        self.ip_tl = Timeline()
+        self.ip_tl = Timeline(waveform=True)
+        self.ip_tl.context_handler = lambda tl, e: self._marker_menu(self._ip_it(), tl, e)
         self.ip_tl.seek.connect(lambda t: self.ip_eng.seek(t))
         lw.addWidget(self.ip_tl)
         self.ip_time = QLabel("0:00.000 / 0:00.000")
@@ -15338,7 +15500,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.vsplit.addWidget(self.lower)
         self.vsplit.setStretchFactor(0, 1)
         self.vsplit.setStretchFactor(1, 0)
-        # outputs: Add Output · Identify · Multiview · Composite · 2 decks, the resources, the cards, Play / Stop
+        # outputs: Add Output · Identify · Multiview · Composite, resources, output cards, Play / Stop
         self.out_panel = QWidget()
         self.out_panel.setObjectName("panel")
         ol = self._ol = QVBoxLayout(self.out_panel)
@@ -15350,9 +15512,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         for w in (self.kbtn("add_output", lambda: self.add_output(), "green"), self.kbtn("identify", self.identify, "accent"),
                   self.kbtn("btn_multiview", self.multiview, "accent"), self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             hb.addWidget(w)
-        self.decks = QCheckBox(self.T("opt_engine"))
-        self.decks.setChecked(True)
-        hb.addWidget(self.decks)
         ol.addWidget(hw)
         rw = QWidget()
         rw.setObjectName("panel")
@@ -15432,6 +15591,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         pv.addSpacing(4)
         pv.addWidget(self.pv_view, 0, Qt.AlignHCenter)
         self.pv_tl = Timeline()
+        self.pv_tl.context_handler = lambda tl, e: self._marker_menu(self.pv_item, tl, e)
         self.pv_tl.seek.connect(lambda t: self.pv_eng.seek(t))
         self.pv_eng.timepos.connect(lambda p_, d_: self.pv_tl.set(p_, d_))
         pv.addSpacing(20)
@@ -15520,6 +15680,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         pg.addSpacing(4)
         pg.addWidget(self.pg_view, 0, Qt.AlignHCenter)
         self.pg_tl = Timeline()
+        self.pg_tl.context_handler = lambda tl, e: self._marker_menu(self._pg_card().eng.cur if self._pg_card() else None, tl, e)
         self.pg_tl.seek.connect(lambda t: self._pg_card() and self._pg_card().eng.seek(t))
         pg.addSpacing(27)
         pg.addWidget(self.pg_tl)
@@ -15615,7 +15776,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if o is None:
             return
         pos, dur = o.eng._pos if o.eng.synth is None and o.eng.cd_item is None else (0.0, 0.0)
-        self.pg_tl.set(pos, dur)
+        cur = o.eng.cur
+        self.pg_tl.set(pos, dur, markers=(cur.get("marks") or []) if cur else [], mkloop=cur.get("mkloop") if cur else None)
         self.pg_time.setText(f"{fmt_t(pos)} / {fmt_t(dur)}")
         self.pg_rem.setText("−" + fmt_t(max(0.0, dur - pos)))
         for k, c in enumerate(self.pg_chks):
@@ -15723,8 +15885,23 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     def _src_fill(self):
         for lst in (self.ly_src, self.ps_src):
-            if lst.isVisible():
+            if not lst.isVisible():
+                continue
+            if lst is self.ps_src and getattr(self, "ps_src_mode", "in") == "out":
+                lst.fill_outputs([o for o in self.outs if o.src is None], self.picture)
+            else:
                 lst.fill(self.items, self.picture)
+
+    def _ps_src_tab(self, kind):
+        self.ps_src_mode = "out" if kind == "out" else "in"
+        th = P.THEMES[self.theme]
+        for btn, active in ((self.ps_src_in_btn, self.ps_src_mode == "in"),
+                            (self.ps_src_out_btn, self.ps_src_mode == "out")):
+            btn.setChecked(active)
+            btn.setStyleSheet(f"border:1px solid {th['LINE']}; border-bottom:0; "
+                              f"background:{th['BG'] if active else th['PANEL']}; "
+                              f"color:{th['FG'] if active else th['MUTED']};")
+        self._src_fill()
 
     # ---- Layers
     def ly(self, o):
@@ -15825,11 +16002,15 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         left = QVBoxLayout()
         lt = QHBoxLayout()
         lt.setSpacing(0)
-        b1 = self.kbtn("ps_inputs", None, "")
+        self.ps_src_mode = "in"
+        b1 = self.ps_src_in_btn = self.kbtn("ps_inputs", lambda _v=False: self._ps_src_tab("in"), "")
+        b1.setCheckable(True)
+        b1.setChecked(True)
         b1.setStyleSheet(f"border:1px solid {th['LINE']}; border-bottom:0; background:{th['BG']};")
         b1.setMinimumWidth(0)
         lt.addWidget(b1)
-        b2 = self.kbtn("ps_outputs", self.todo, "")
+        b2 = self.ps_src_out_btn = self.kbtn("ps_outputs", lambda _v=False: self._ps_src_tab("out"), "")
+        b2.setCheckable(True)
         b2.setMinimumWidth(0)
         b2.setStyleSheet(f"color:{th['MUTED']};")
         lt.addWidget(b2)
@@ -15877,7 +16058,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         return page
 
     def _ps_build_right(self):
-        """The right pane of Presets: Add Output · Identify · Multiview · Composite · 2 decks, the tabs Presets | Outputs, the
+        """The right pane of Presets: Add Output · Identify · Multiview · Composite, the tabs Presets | Outputs, the
         list of presets with its buttons and the resource line."""
         w = QWidget()
         w.setObjectName("panel")
@@ -15890,9 +16071,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         for b in (self.kbtn("add_output", lambda: self.add_output(), "green"), self.kbtn("identify", self.identify, "accent"),
                   self.kbtn("btn_multiview", self.multiview, "accent"), self.co_btn_(self.kbtn("btn_composite", self.open_composite, "accent"))):
             hb.addWidget(b)
-        dk = QCheckBox(self.T("opt_engine"))
-        dk.setChecked(True)
-        hb.addWidget(dk)
         v.addWidget(hw)
         tabs = QHBoxLayout()
         tabs.setSpacing(4)
@@ -15996,6 +16174,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self._ps_rebuild()
         for b in self.ps_boxes:
             b.pane.update()
+        if getattr(self, "ps_src_mode", "in") == "out":
+            self._src_fill()
 
     def ps_prog_state(self, o):
         cur = o.eng.cur
@@ -16149,7 +16329,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.status(self.T("ipa_btn") + (" ✓" if not self.ip_eng.m.mute else ""))
 
     def _ip_time_upd(self, pos, dur):
-        self.ip_tl.set(pos, dur)
+        it = self._ip_it()
+        self.ip_tl.set(pos, dur, markers=(it.get("marks") or []), mkloop=it.get("mkloop"), wave=self._wave_for(it))
 
         def f3(s):
             m, s = divmod(max(0.0, s), 60)
@@ -16161,6 +16342,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         it = self.items[r]
         self.ip_item = None
+        self._ip_loaded_item = it
+        self.ip_tl.set(0.0, 0.0, markers=(it.get("marks") or []), mkloop=it.get("mkloop"), wave=self._wave_for(it))
         if it.get("is_countdown"):
             self.load_countdown(self.ip_eng, it, 3)
         elif it.get("is_slideshow"):
@@ -16175,6 +16358,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             except Exception:
                 pass
         self._ip_info(it)
+        self.ip_tl.set(markers=(it.get("marks") or []), mkloop=it.get("mkloop"), wave=self._wave_for(it))
 
     def _ip_info(self, it):
         name = self.item_name(it)
@@ -16208,6 +16392,212 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             it["in"], it["out"] = 0.0, None
             self.mark_dirty()
             self._ip_info(it)
+
+    def _wave_for(self, it):
+        """Read a local audio/video file's mono peaks in a worker; the waveform is an optional preview decoration."""
+        if not it or P.np is None or it.get("is_group") or it.get("is_countdown") or it.get("is_slideshow") or is_live_item(it):
+            return None
+        path = str(it.get("path") or "")
+        if it.get("is_youtube") or os.path.splitext(path)[1].lower() not in (set(P.AUDIO_EXT) | set(P.VIDEO_EXT)):
+            return None
+        try:
+            path = os.path.abspath(path)
+            key = (path, os.path.getmtime(path))
+        except OSError:
+            return None
+        cache = self.__dict__.setdefault("_qt_wave_cache", {})
+        if key in cache:
+            result = cache[key]
+            return result[0] if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], (list, tuple)) else result
+        ff = find_ffmpeg()
+        if not ff:
+            cache[key] = None
+            return None
+        cache[key] = None
+
+        def work():
+            try:
+                result = P.App._wave_compute(ff, path)
+            except Exception as exc:
+                result = None
+                P.diag_log(f"qt waveform {os.path.basename(path)}: {exc}")
+
+            def ready():
+                cache[key] = result
+                current = self._ip_it()
+                try:
+                    current_path = os.path.abspath(str(current.get("path") or ""))
+                except (AttributeError, OSError):
+                    current_path = ""
+                if current_path == key[0]:
+                    self._timeline_refresh_for_item(current)
+            try:
+                self.ui_call.emit(ready)
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True, name="qt-waveform").start()
+        return None
+
+    def _timeline_refresh_for_item(self, it):
+        if not it:
+            return
+        marks, loop = it.get("marks") or [], it.get("mkloop")
+        if self._ip_it() is it:
+            self.ip_tl.set(markers=marks, mkloop=loop, wave=self._wave_for(it))
+        if self.pv_item is it:
+            self.pv_tl.set(markers=marks, mkloop=loop)
+        for o in self.outs:
+            if o.eng.cur is it:
+                o.seek.set(markers=marks, mkloop=loop)
+        pg = self._pg_card() if hasattr(self, "pg_pick") else None
+        if pg is not None and pg.eng.cur is it:
+            self.pg_tl.set(markers=marks, mkloop=loop)
+        self.refresh_rows()
+
+    def _marker_seek(self, it, sec):
+        if it is None:
+            return
+        outs = [o for o in self.outs if o.src is None and o.eng.cur is it]
+        if outs:
+            for o in outs:
+                o.eng.seek(sec)
+            return
+        if self.pv_item is it and self.stack.currentIndex() == 2:
+            self.pv_eng.seek(sec)
+            return
+        r = next((k for k, x in enumerate(self.items) if x is it), -1)
+        if r >= 0:
+            if self.sel != r:
+                self._select(r)
+            elif getattr(self, "_ip_loaded_item", None) is not it:
+                self._ip_load(r)
+        self.ip_eng.seek(sec)
+
+    def marker_jump(self, card, direction):
+        it = card.eng.cur
+        marks = it.get("marks") or [] if it else []
+        if not marks:
+            self.status(self.T("mk_none"))
+            return
+        pos = float(card.eng._pos[0] or 0.0)
+        times = [float(m.get("t") or 0.0) for m in marks]
+        if direction < 0:
+            candidates = [t for t in times if t < pos - 0.6]
+            target = candidates[-1] if candidates else times[0]
+        else:
+            candidates = [t for t in times if t > pos + 0.05]
+            if not candidates:
+                return
+            target = candidates[0]
+        card.eng.seek(target)
+
+    def _marker_menu(self, it, tl, e):
+        if not it or it.get("is_group") or it.get("is_countdown") or it.get("is_slideshow") or is_live_item(it):
+            return
+        secs = float(tl.dur or it.get("dur") or 0.0)
+        if secs <= 0:
+            return
+        t = max(0.0, min(secs, tl.time_at(e.pos().x())))
+        marks = P.marks_clean(it.get("marks"))
+        near = min(((abs(tl._x(mk["t"]) - e.pos().x()), k, mk) for k, mk in enumerate(marks)), default=None)
+        if near is not None and near[0] > 8:
+            near = None
+        m = QMenu(self)
+
+        def updated(new_marks, new_loop=_KEEP):
+            it["marks"] = P.marks_clean(new_marks)
+            if new_loop is not _KEEP:
+                it["mkloop"] = new_loop
+            it["mkloop"] = P.mkloop_clean(it.get("mkloop"), it["marks"])
+            self.mark_dirty()
+            self._timeline_refresh_for_item(it)
+
+        def add():
+            txt, ok = QInputDialog.getText(self, self.T("mk_title"), self.T("mk_prompt"))
+            if not ok:
+                return
+            mid = max([x["id"] for x in marks] + [0]) + 1
+            updated(marks + [{"id": mid, "t": round(t, 3), "text": txt[:200]}])
+
+        if near is not None:
+            _dist, k, mk = near
+            m.addAction(self.T("mk_go").format(n=k + 1), lambda: self._marker_seek(it, mk["t"]))
+
+            def edit():
+                txt, ok = QInputDialog.getText(self, self.T("mk_title"), self.T("mk_prompt"), text=mk["text"])
+                if ok:
+                    new = [dict(x) for x in marks]
+                    new[k]["text"] = txt[:200]
+                    updated(new)
+            m.addAction(self.T("mk_edit").format(n=k + 1), edit)
+            m.addAction(self.T("mk_del").format(n=k + 1), lambda: updated([x for j, x in enumerate(marks) if j != k]))
+            m.addSeparator()
+        m.addAction(self.T("mk_add").format(t=fmt_t(t)), add)
+        if marks:
+            m.addSeparator()
+            jumps = m.addMenu(self.T("mk_title"))
+            for k, mk in enumerate(marks):
+                label = f"◆ {k + 1} · {fmt_t(mk['t'])}" + (f" · {mk['text'][:60]}" if mk["text"] else "")
+                jumps.addAction(label, lambda _=False, sec=mk["t"]: self._marker_seek(it, sec))
+            loop_menu = m.addMenu(self.T("col_mkloop") + "…")
+            loop_now = P.mkloop_clean(it.get("mkloop"), marks)
+            off = loop_menu.addAction(self.T("mk_loop_off"))
+            off.setCheckable(True)
+            off.setChecked(not loop_now)
+            off.triggered.connect(lambda: updated(marks, None))
+            if len(marks) < 2:
+                hint = loop_menu.addAction(self.T("mk_loop_hint"))
+                hint.setEnabled(False)
+            else:
+                for i in range(len(marks)):
+                    for j in range(i + 1, len(marks)):
+                        a, b = marks[i], marks[j]
+                        act = loop_menu.addAction(self.T("mk_loop_set").format(a=i + 1, b=j + 1) +
+                                                  f"  ({fmt_t(a['t'])} → {fmt_t(b['t'])})")
+                        act.setCheckable(True)
+                        act.setChecked(loop_now is not None and set(loop_now) == {a["id"], b["id"]})
+                        act.triggered.connect(lambda _=False, v=[a["id"], b["id"]]: updated(marks, v))
+            m.addAction(self.T("mk_clear"), lambda: updated([], None))
+        m.exec(e.globalPos())
+
+    def _mk_loop_tick_all(self):
+        for o in list(self.outs):
+            if o.src is None:
+                self._mk_loop_tick(o)
+
+    def _mk_loop_tick(self, card):
+        """Apply an item's marker loop to its on-air mpv player; clear it before the next item inherits the player."""
+        eng = card.eng
+        it = eng.cur
+        pl = eng.m if (it is not None and eng.synth is None and eng.cd_item is None and not is_live_item(it)
+                       and not it.get("is_countdown") and not it.get("is_slideshow")) else None
+        want = P.mkloop_times(it) if pl is not None else None
+        key = (id(pl) if pl is not None else None, it.get("id") if it is not None else None, want,
+               getattr(eng, "_marker_loop_epoch", 0))
+        if getattr(card, "_mkl_key", None) == key:
+            return
+        old = getattr(card, "_mkl_pl", None)
+        if old is not None and (old is not pl or want is None):
+            try:
+                old.ab_loop_a = "no"
+                old.ab_loop_b = "no"
+            except Exception:
+                pass
+        card._mkl_key, card._mkl_pl = key, None
+        if pl is None or want is None:
+            return
+        try:
+            pl.ab_loop_a = f"{want[0]:.3f}"
+            pl.ab_loop_b = f"{want[1]:.3f}"
+            card._mkl_pl = pl
+            try:
+                pos = float(pl.time_pos or 0.0)
+            except Exception:
+                pos = float(eng._pos[0] or 0.0)
+            if pos > want[1] + 0.2:
+                eng.seek(want[0])
+        except Exception as exc:
+            P.diag_log(f"qt marker loop {card.name.text()}: {exc}")
 
     def toggle_shuffle(self):
         """Shuffle, per output (the classic window): each output on / off, with all its items or only its selected items."""
@@ -16671,8 +17061,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self._view_conn = True
         self.table.setHorizontalHeaderLabels([""] + [self.T("col_" + c) for c, _w in TCOLS])
         self.ip_view.note = self.T("ip_placeholder")
-        self.decks.setText(self.T("opt_engine"))
-        self.pp_decks.setText(self.T("opt_engine"))
         for o in self.outs:
             o.retranslate()
         self._set_view(self.view_cb.currentIndex(), save=False)
@@ -16685,6 +17073,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         for tl in self.findChildren(Timeline):
             tl.theme = th
             tl.update()
+        if hasattr(self, "ps_src_in_btn"):
+            self._ps_src_tab(self.ps_src_mode)
 
     def toggle_theme(self):
         self.theme = "light" if self.theme == "dark" else "dark"
@@ -17168,6 +17558,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self._start(o, it)
 
     def _start(self, o, it):
+        o.eng._clear_ab_loop()
         if not self.history or self.history[-1] != it["id"]:
             self.history.append(it["id"])
             del self.history[:-200]
@@ -17669,7 +18060,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         for w in self.pp_extra + [self.pp_bar2]:
             w.setVisible(pp)
         self.pp_hint.setVisible(pp or ps or ly)
-        self.pp_hint.setText(self.T("pp_hint" if pp else ("ps_hint" if ps else "ly_hint")))
+        hint_key = "pp_hint" if pp else ("ps_hint" if ps else "ly_hint")
+        hint = self.T(hint_key)
+        if ps:
+            if self.lang == "pt":
+                hint = hint.replace("com o direito,", "com Ctrl+arrasto (ou o botão direito),")
+            else:
+                hint = hint.replace("with the right button", "with Ctrl+drag (or the right button)")
+        self.pp_hint.setText(hint)
         self.pp_hint.setWordWrap(True)
         self.up_btn.setVisible(not ly)
         self.down_btn.setVisible(not ly)
@@ -17700,6 +18098,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         it = self.items[r]
         self.pv_item = it
+        self.pv_tl.set(0.0, 0.0, markers=(it.get("marks") or []), mkloop=it.get("mkloop"))
         self.pv_name.setText(self.item_name(it))
         if it.get("is_countdown"):
             self.load_countdown(self.pv_eng, it, 2)
@@ -18287,7 +18686,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                              "pos_txt": fmt_t(pos), "rem_txt": "-" + fmt_t(rem), "dur_txt": fmt_t(dur),
                              "volume": o.vol.value(), "mute": o.mute.isChecked(), "rec": o.rec is not None,
                              "rec_time": int(o.rec.elapsed()) if o.rec is not None else 0, "ndi": o.ndi_sender is not None,
-                             "engine": "dual", "vu": [round(float(x), 3) for x in o.vol.lv[:2]], "vcam": o.vcam is not None,
+                             "engine": "qt", "vu": [round(float(x), 3) for x in o.vol.lv[:2]], "vcam": o.vcam is not None,
                              "pips": {str(k): next((j + 1 for j, x in enumerate(self.items) if x is pit), 0)
                                       for k, pit in o.eng.pip_items().items()},
                              "pct": round(100.0 * pos / dur, 1) if dur > 0 else 0.0,
@@ -18671,6 +19070,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         self.web_stop()
         self.sync_stop(quiet=True)
+        self._mkl_tm.stop()
         self.co_close()
         self.vc_close()
         for o in self.outs:

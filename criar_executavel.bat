@@ -123,7 +123,7 @@ echo [INFO] A compilar com o PyInstaller (pode demorar alguns minutos)...
 echo.
 
 set OPT=
-for %%M in (NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL pyvirtualcam pycaw comtypes psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard cv2 cv2_enumerate_cameras webview clr_loader pythonnet bottle proxy_tools) do (
+for %%M in (PySide6 shiboken6 NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL pyvirtualcam pycaw comtypes psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard cv2 cv2_enumerate_cameras webview clr_loader pythonnet bottle proxy_tools) do (
   python -c "import %%M" >nul 2>&1 && set OPT=!OPT! --collect-all %%M
 )
 :: (cffi: usado pelo cryptography e pelo pylibsrtp do WebRTC; o PyInstaller nem sempre o apanha sozinho)

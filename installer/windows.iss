@@ -1,5 +1,5 @@
 ; Multi-Monitor Player — Windows installer (Inno Setup 6), built by .github/workflows/build.yml from the same files as the
-; portable zip. Defines given by the workflow: AppVer (e.g. "Beta V0.40"), Build (e.g. "5.38.238"), SrcDir (the PyInstaller
+; portable zip. Defines given by the workflow: AppVer (e.g. "Beta V0.68"), Build (e.g. "5.38.266"), SrcDir (the PyInstaller
 ; folder), IconFile, OutDir, OutName.
 ; «Update app» inside the app keeps working on installed copies: it copies the new portable files over this folder (asking
 ; for administrator rights when the folder is in Program Files).
@@ -57,7 +57,7 @@ Source: "{#SrcDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cre
 [Icons]
 Name: "{autoprograms}\Multi-Monitor Player"; Filename: "{app}\Multi-Monitor Player.exe"
 Name: "{autodesktop}\Multi-Monitor Player"; Filename: "{app}\Multi-Monitor Player.exe"; Tasks: desktopicon
-Name: "{autoprograms}\Multi-Monitor Player (Qt6 beta)"; Filename: "{app}\Multi-Monitor Player.exe"; Parameters: "--qt"
+Name: "{autoprograms}\Multi-Monitor Player (Classic Tk)"; Filename: "{app}\Multi-Monitor Player.exe"; Parameters: "--classic"
 
 [Run]
 Filename: "{app}\Multi-Monitor Player.exe"; Description: "{cm:LaunchProgram,Multi-Monitor Player}"; Flags: nowait postinstall skipifsilent runasoriginaluser

@@ -1,6 +1,8 @@
-# Obrigatórias / Required
+# Obrigatórias para a interface Qt por defeito / Required for the default Qt interface
 python-mpv
 screeninfo
+PySide6-Essentials==6.7.3
+# Tkinter is also needed by the shared source engine / O motor partilhado também precisa do Tkinter (módulo do Python, não pip)
 # Opcionais (a app oferece instalá-las no arranque) / Optional (the app offers to install them on start-up)
 numpy
 pillow
@@ -21,4 +23,3 @@ pedalboard
 pyvirtualcam
 pycaw
 pywebview
-PySide6-Essentials

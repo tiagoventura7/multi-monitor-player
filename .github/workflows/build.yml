@@ -233,16 +233,35 @@ jobs:
       - name: PyInstaller (.app)
         run: |
           OPT=()
-          for m in PySide6 shiboken6 NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard webview bottle proxy_tools; do
+          # PyInstaller's built-in PySide6 hooks collect the imported Qt modules, shiboken and platform plugins.
+          # Do not --collect-all the entire PySide6 distribution on macOS: that also bundles unrelated Qt modules/plugins.
+          for m in NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard webview bottle proxy_tools; do
             python -c "import $m" 2>/dev/null && OPT+=(--collect-all "$m") || echo "(sem $m)"
           done
           BIN=()
           for f in build_libs/*.dylib; do BIN+=(--add-binary "$f:."); done
           [ -f icon.icns ] && ICON=(--icon icon.icns) || ICON=()
+          LOG="$RUNNER_TEMP/pyinstaller-macos.log"
+          set +e
           python -m PyInstaller --noconfirm --clean --windowed --onedir --name "$APP_NAME" \
             --osx-bundle-identifier pt.tiagoventura.multimonitorplayer \
             "${BIN[@]}" --add-binary "ffmpeg:." --add-binary "ffprobe:." --add-binary "yt-dlp:." \
-            --hidden-import mpv --collect-all yt_dlp "${OPT[@]}" "${ICON[@]}" player.py
+            --hidden-import mpv --collect-all yt_dlp "${OPT[@]}" "${ICON[@]}" player.py >"$LOG" 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "PyInstaller failed; last log lines:"
+            tail -n 80 "$LOG"
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              echo "::error title=PyInstaller output::$line"
+            done < <(tail -n 40 "$LOG")
+            exit "$rc"
+          fi
+          cat "$LOG"
+      - name: Configure and sign macOS app
+        run: |
           PLIST="dist/$APP_NAME.app/Contents/Info.plist"
           for kv in "NSCameraUsageDescription:Entradas de câmara" "NSMicrophoneUsageDescription:Entradas de microfone / áudio" \
                     "NSLocalNetworkUsageDescription:NDI, Companion, streaming e sincronização na rede local" \
@@ -391,7 +410,7 @@ jobs:
   # ------------------------------------------------------------------------------------------------------------------------
   release:
     needs: [version, windows, macos, linux]
-    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

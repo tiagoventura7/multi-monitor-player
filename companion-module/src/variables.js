@@ -16,7 +16,7 @@ function defs(self) {
 		{ variableId: 'selected_name', name: 'Selected item name' },
 		{ variableId: 'mute_all', name: 'General mute (on / off)' },
 		{ variableId: 'blackout', name: 'Blackout (on / off)' },
-		{ variableId: 'release', name: 'Player release (e.g. Beta V0.70)' },
+		{ variableId: 'release', name: 'Player release (e.g. Beta V0.71)' },
 		{ variableId: 'countdown', name: 'First countdown: time shown' },
 		{ variableId: 'countdown_state', name: 'First countdown: Running / Paused / Done' },
 	]

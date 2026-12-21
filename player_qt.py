@@ -11,6 +11,7 @@ The former Tk interface is retained as an explicit compatibility fallback (`pyth
     python player_qt.py [show.mmp]     # Qt6 entry point
 """
 import ctypes
+import copy
 import json
 import math
 import locale
@@ -30,7 +31,7 @@ try:
 except ImportError:                                           # (NDI output, recording and camera need it)
     np = None
 
-from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF
+from PySide6.QtCore import Qt, Signal, QObject, QTimer, QRectF, QRect, QSize, QPointF, QEvent
 from PySide6.QtGui import (QFontMetricsF, QVector4D, QMatrix4x4, QAction, QColor, QGuiApplication, QIcon, QKeySequence, QOffscreenSurface, QOpenGLContext, QPainter,
                            QPixmap, QShortcut, QImage, QPen, QFont)
 from PySide6.QtWidgets import (QPlainTextEdit, QLayout, QAbstractItemView, QDialog, QDoubleSpinBox, QTabWidget, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
@@ -2300,12 +2301,32 @@ class AboutDialog(QDialog):
         hl.setReadOnly(True)
         hl.setStyleSheet(f"background:{th['PANEL']}; font-size:9pt; border:none; padding:8px;")
         tabs.addTab(hl, T("ur_help"))
-        log = list(getattr(win, "_act_log", None) or [])
-        ht = QPlainTextEdit("\n".join(f"{t_}   {x_}" for t_, x_ in reversed(log)) if log else T("ur_empty"))
-        ht.setReadOnly(True)
-        ht.setLineWrapMode(QPlainTextEdit.NoWrap)
-        ht.setStyleSheet(f"background:{th['PANEL']}; font-size:9pt; border:none; padding:8px;")
-        tabs.addTab(ht, T("ur_hist"))
+        history_page = QWidget()
+        history_layout = QVBoxLayout(history_page)
+        history_layout.setContentsMargins(6, 6, 6, 6)
+        history_bar = QHBoxLayout()
+        history_hint = QLabel(T("ur_hint"))
+        history_hint.setWordWrap(True)
+        history_hint.setProperty("kind", "hint")
+        history_bar.addWidget(history_hint, 1)
+        self.hist_copy_btn = QPushButton(T("ur_copy"))
+        self.hist_copy_btn.clicked.connect(self._copy_history)
+        history_bar.addWidget(self.hist_copy_btn)
+        self.hist_redo_btn = QPushButton(T("ur_redo") + "  (Ctrl+Shift+Z)")
+        self.hist_redo_btn.clicked.connect(win.redo)
+        history_bar.addWidget(self.hist_redo_btn)
+        self.hist_undo_btn = QPushButton(T("ur_undo") + "  (Ctrl+Z)")
+        self.hist_undo_btn.clicked.connect(win.undo)
+        history_bar.addWidget(self.hist_undo_btn)
+        history_layout.addLayout(history_bar)
+        self.hist_text = QPlainTextEdit()
+        self.hist_text.setReadOnly(True)
+        self.hist_text.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.hist_text.setStyleSheet(f"background:{th['PANEL']}; font-size:9pt; border:none; padding:8px;")
+        history_layout.addWidget(self.hist_text, 1)
+        self._hist_seen = None
+        self._history_fill()
+        tabs.addTab(history_page, T("ur_hist"))
         tabs.setMinimumHeight(220)
         v.addWidget(tabs, 1)
         if not P.HW_CHECK:
@@ -2329,6 +2350,24 @@ class AboutDialog(QDialog):
     def _tick(self):
         if len(self._hw_seen) != len(P.HW_CHECK):
             self.hw_fill()
+        self._history_fill()
+
+    def _history_fill(self):
+        log = tuple(getattr(self.win, "_act_log", None) or [])
+        if log != self._hist_seen:
+            self._hist_seen = log
+            self.hist_text.setPlainText("\n".join(f"{t_}   {x_}" for t_, x_ in reversed(log)) if log else self.win.T("ur_empty"))
+        self.hist_undo_btn.setEnabled(bool(getattr(self.win, "_ur_undo", None)))
+        self.hist_redo_btn.setEnabled(bool(getattr(self.win, "_ur_redo", None)))
+
+    def _copy_history(self):
+        log = getattr(self.win, "_act_log", None) or []
+        QApplication.clipboard().setText("\n".join(f"{t_}  {x_}" for t_, x_ in log))
+
+    def closeEvent(self, e):
+        if hasattr(self, "tm"):
+            self.tm.stop()
+        super().closeEvent(e)
 
     # ---- updates
     def upd_pre(self):
@@ -15696,9 +15735,18 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             except Exception:
                 pass
         self.start_api()
-        self._snap = QTimer(self)
-        self._snap.timeout.connect(self._api_snapshot)
-        self._snap.start(250)
+        self._api_snap_tm = QTimer(self)
+        self._api_snap_tm.timeout.connect(self._api_snapshot)
+        self._api_snap_tm.start(250)
+        self._act_log, self._ur_undo, self._ur_redo = [], [], []
+        self._ur_base = self._ur_take()
+        self._ur_history_ready = True
+        self._ur_tm = QTimer(self)
+        self._ur_tm.timeout.connect(self._ur_tick)
+        self._ur_tm.start(400)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
 
     # ---- text
     def t(self, key, **kw):
@@ -16568,7 +16616,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         h.addLayout(left)
         sc = self.ly_scroll = QScrollArea()
         sc.setWidgetResizable(True)
-        sc.viewport().installEventFilter(self)
         self.ly_box = QWidget()
         self.ly_lay = QVBoxLayout(self.ly_box)
         self.ly_lay.setContentsMargins(0, 0, 0, 0)
@@ -17775,6 +17822,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if spec is not None and not spec.get("num"):
             self.mark_dirty()
         self.refresh_rows()
+        if getattr(self, "_ur_history_ready", False):
+            self._log_action(self.T("ur_out_add").format(name=card.name.text()))
         return card
 
     def remove_output(self, card):
@@ -17841,9 +17890,31 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self.hsplit.setSizes([left, W - left] + ([0] * (len(sz) - 2)))
 
     def eventFilter(self, obj, ev):
-        if ev.type() == ev.Type.Resize and getattr(self, "ly_scroll", None) is not None and obj is self.ly_scroll.viewport():
-            for g in getattr(self, "ly_grids", []):
-                g.sync()
+        if ev.type() == QEvent.Type.KeyPress and not self.kb_locked:
+            focus = QApplication.focusWidget()
+            if not (isinstance(focus, (QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox)) or
+                    (isinstance(focus, QComboBox) and focus.isEditable())):
+                mods = ev.modifiers()
+                primary = "Cmd" if mods & Qt.MetaModifier else "Ctrl" if mods & Qt.ControlModifier else None
+                if primary and not (mods & Qt.AltModifier) and not (mods & Qt.GroupSwitchModifier):
+                    shift = bool(mods & Qt.ShiftModifier)
+                    candidates = set()
+                    if ev.key() == Qt.Key_Z:
+                        candidates = ({f"{primary}+Shift+Z", f"Shift+{primary}+Z"} if shift else {f"{primary}+Z"})
+                        action = self.redo if shift else self.undo
+                    elif ev.key() == Qt.Key_Y and not shift:
+                        candidates = {f"{primary}+Y"}
+                        action = self.redo
+                    else:
+                        action = None
+                    custom = any(combo in candidates for combos in getattr(self, "shortcuts", {}).values() for combo in combos)
+                    if action is not None and not custom:
+                        action()
+                        ev.accept()
+                        return True
+        if ev.type() == QEvent.Type.Resize and getattr(self, "ly_scroll", None) is not None and obj is self.ly_scroll.viewport():
+            for grid in getattr(self, "ly_grids", []):
+                grid.sync()
         return False
 
     def out_by_num(self, num):
@@ -17861,6 +17932,299 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             w.show()
             wins.append(w)
         QTimer.singleShot(2500, lambda: [w.close() for w in wins])
+
+    # ---- item-list undo / redo and the session action history
+    UR_KEYS = ("path", "name", "output", "also", "next", "repeat", "fade_in", "fade_out", "fade_in_on", "fade_out_on", "mute",
+               "gain_db", "eq", "agc", "vst", "ms", "f1", "fl", "wn", "sim", "in", "out", "aspect", "xf", "sched", "sched_on",
+               "sched_dow", "pip", "is_group", "group", "collapsed", "cap", "ss", "cd", "ytdl_format", "yt_hw", "hw", "yt_audio",
+               "marks", "mkloop", "stems", "stems_fmt", "rep_n", "yt_sub", "opacity")
+    UR_NAMES = {
+        "pt": {"name": "nome", "output": "output", "also": "também em", "next": "next", "repeat": "loop", "mute": "mute",
+               "gain_db": "volume", "eq": "EQ", "agc": "AGC", "vst": "VST", "in": "IN", "out": "OUT", "aspect": "aspeto",
+               "xf": "transformação", "sched": "horário", "sched_on": "horário", "sched_dow": "dias", "pip": "PiP",
+               "group": "grupo", "collapsed": "grupo", "cap": "captura", "ss": "slideshow", "cd": "countdown",
+               "ytdl_format": "qualidade", "fade_in": "fade in", "fade_out": "fade out", "fade_in_on": "fade in",
+               "fade_out_on": "fade out", "sim": "simultâneo", "hw": "aceleração", "yt_hw": "aceleração", "path": "ficheiro",
+               "marks": "marcadores", "mkloop": "loop entre marcadores"},
+        "en": {"name": "name", "also": "also on", "repeat": "loop", "gain_db": "volume", "aspect": "aspect",
+               "xf": "transform", "sched": "schedule", "sched_on": "schedule", "sched_dow": "days", "group": "group",
+               "collapsed": "group", "cap": "capture", "ytdl_format": "quality", "sim": "simultaneous",
+               "hw": "acceleration", "yt_hw": "acceleration", "path": "file", "marks": "markers",
+               "mkloop": "loop between markers"},
+    }
+
+    def _log_action(self, text):
+        log = self.__dict__.setdefault("_act_log", [])
+        log.append((time.strftime("%H:%M:%S"), str(text)))
+        if len(log) > 3000:
+            del log[:500]
+
+    @staticmethod
+    def _ur_val(item, key):
+        value = item.get(key)
+        if key == "cd" and isinstance(value, dict):
+            value = {k: v for k, v in value.items() if k not in ("running", "acc", "t0") and not str(k).startswith("_")}
+        return value
+
+    @staticmethod
+    def _ur_copy(value):
+        try:
+            return copy.deepcopy(value)
+        except Exception:
+            return value
+
+    def _ur_take(self):
+        """Capture item order, copyable item data, and signatures of the user-editable fields."""
+        order, data, sig = [], {}, {}
+        for item in self.items:
+            iid = item["id"]
+            order.append(iid)
+            data[iid] = {key: self._ur_copy(value) for key, value in item.items() if not str(key).startswith("_")}
+            try:
+                sig[iid] = json.dumps({key: self._ur_val(item, key) for key in self.UR_KEYS}, sort_keys=True, default=str)
+            except Exception:
+                sig[iid] = str(id(item))
+        return order, data, sig
+
+    def _ur_name(self, item):
+        name = item.get("name") or os.path.basename(str(item.get("path") or "")) or "?"
+        return name if len(name) <= 40 else name[:39] + "…"
+
+    def _ur_describe(self, old, new):
+        old_order, old_data, old_sig = old
+        new_order, new_data, new_sig = new
+        added = [iid for iid in new_order if iid not in old_sig]
+        removed = [iid for iid in old_order if iid not in new_sig]
+        def names(ids, data):
+            return ", ".join(self._ur_name(data[iid]) for iid in ids[:3]) + (f" (+{len(ids) - 3})" if len(ids) > 3 else "")
+        if added:
+            return self.T("ur_added").format(names=names(added, new_data)), ("add", tuple(added)), False
+        if removed:
+            return self.T("ur_removed").format(names=names(removed, old_data)), ("rem", tuple(removed)), False
+        changed, labels, background_only = [], [], True
+        for iid in new_order:
+            if old_sig.get(iid) == new_sig.get(iid):
+                continue
+            changed.append(iid)
+            for key in self.UR_KEYS:
+                before, after = self._ur_val(old_data[iid], key), self._ur_val(new_data[iid], key)
+                if before != after:
+                    if not (key == "name" and not before):
+                        background_only = False
+                    label = self.UR_NAMES.get(self.lang, {}).get(key) or self.UR_NAMES["pt"].get(key, key)
+                    if label not in labels:
+                        labels.append(label)
+        if changed:
+            text = self.T("ur_changed").format(names=names(changed, new_data), keys=", ".join(labels[:4]))
+            return text, ("chg", tuple(changed), tuple(labels)), background_only
+        if old_order != new_order:
+            return self.T("ur_moved"), ("mov",), False
+        return "", None, True
+
+    def _ur_sig(self):
+        order, sig = [], {}
+        for item in self.items:
+            order.append(item["id"])
+            try:
+                sig[item["id"]] = json.dumps({key: self._ur_val(item, key) for key in self.UR_KEYS}, sort_keys=True, default=str)
+            except Exception:
+                sig[item["id"]] = str(id(item))
+        return order, sig
+
+    def _ur_check(self):
+        if getattr(self, "_ur_applying", False):
+            return
+        base = getattr(self, "_ur_base", None)
+        if base is None:
+            self._ur_base = self._ur_take()
+            return
+        order, sig = self._ur_sig()
+        if base[0] == order and base[2] == sig:
+            return
+        new = self._ur_take()
+        text, key, background_only = self._ur_describe(base, new)
+        self._ur_base = new
+        if background_only or key is None:
+            return
+        undo = self._ur_undo
+        now = time.monotonic()
+        if undo and undo[-1]["key"] == key and now - undo[-1]["t"] < 1.2 and key[0] == "chg":
+            undo[-1]["t"] = now
+            undo[-1]["text"] = text
+        else:
+            undo.append({"state": base, "text": text, "key": key, "t": now})
+            if len(undo) > 100:
+                del undo[0]
+            self._log_action(text)
+        self._ur_redo.clear()
+
+    def _ur_tick(self):
+        try:
+            self._ur_check()
+        except Exception as exc:
+            if not self.__dict__.get("_ur_err"):
+                self._ur_err = True
+                P.diag_log(f"qt undo: {exc}")
+
+    def _ur_sync_item(self, item, keys):
+        """Reapply live effects without restarting playback for cosmetic or transport-only edits."""
+        source_keys = {"path", "cap", "cd", "ss", "stems", "stems_fmt", "ytdl_format", "yt_audio", "yt_sub"}
+        if keys & source_keys:
+            self._reload_item_instances(item)
+            return
+        engines = self._engines_for_item(item)
+        if "name" in keys:
+            for output in self.outs:
+                if output.eng.cur is item:
+                    output.title.setText(self.item_name(item))
+        if "aspect" in keys:
+            for engine in engines:
+                engine.aspect = item.get("aspect") or "fit"
+                engine._refresh()
+        if "xf" in keys:
+            for engine in engines:
+                self.apply_item_xf(engine, None if item.get("is_countdown") else item)
+        if "opacity" in keys:
+            alpha = max(0.0, min(1.0, int(item.get("opacity", 100)) / 100.0))
+            for engine in engines:
+                effective = alpha
+                for output in self.outs:
+                    for number, pip in output.eng.pips.items():
+                        if pip.get("item") is item and pip.get("eng") is engine:
+                            effective *= float(output.pip_cfg[number - 1].get("opacity", 1.0))
+                engine.item_alpha = effective
+                engine._refresh()
+        if "mute" in keys:
+            for output in self.outs:
+                if output.src is not None:
+                    continue
+                if output.eng.cur is item:
+                    try:
+                        output.eng.m.mute = bool(item.get("mute") or output.mute.isChecked())
+                    except Exception:
+                        pass
+                for number, pip in output.eng.pips.items():
+                    if pip.get("item") is item:
+                        try:
+                            pip["eng"].m.mute = bool(item.get("mute") or output.mute.isChecked() or
+                                                       output.pip_cfg[number - 1].get("mute"))
+                        except Exception:
+                            pass
+        if "hw" in keys or "yt_hw" in keys:
+            on = bool(item.get("yt_hw")) if item.get("is_youtube") else item.get("hw", True) is not False
+            for engine in engines:
+                try:
+                    preview = (engine is self.pv_eng or engine is self.ip_eng or
+                               any(engine is pip["eng"] for output in self.outs for pip in output.eng.pips.values()) or
+                               any(engine is ent.get("eng") for ent in (getattr(self, "co_engs", {}) or {}).values()))
+                    engine.m.hwdec = ("auto-safe" if preview else P.OUT_HWDEC) if on else "no"
+                except Exception:
+                    pass
+        if keys & {"repeat", "rep_n", "marks", "mkloop"}:
+            loop = P.loop_file_val(item, bool(P.mkloop_times(item)))
+            for engine in engines:
+                try:
+                    engine.m.loop_file = loop
+                except Exception:
+                    pass
+            self._mk_loop_tick_all()
+        if keys & {"in", "out"}:
+            tin, tout = float(item.get("in") or 0.0), item.get("out")
+            for engine in engines:
+                try:
+                    engine.m.start = str(tin) if tin > 0 else "none"
+                    engine.m.end = str(float(tout)) if tout else "none"
+                except Exception:
+                    pass
+        if keys & {"marks", "mkloop", "in", "out"}:
+            self._timeline_refresh_for_item(item)
+
+    def _ur_apply(self, state):
+        order, data, target_sig = state
+        selected = self.items[self.sel] if 0 <= self.sel < len(self.items) else None
+        selected_id = selected.get("id") if selected is not None else None
+        old_sel = self.sel
+        current_sig = self._ur_sig()[1]
+        current = {item["id"]: item for item in self.items}
+        removed_ids = set(current) - set(data)
+        self._ur_applying = True
+        try:
+            if removed_ids:
+                self._remove_ids(removed_ids)
+            new_items, changed_keys = [], {}
+            for iid in order:
+                saved = data[iid]
+                item = current.get(iid)
+                if item is None:
+                    item = {key: self._ur_copy(value) for key, value in saved.items()}
+                else:
+                    if current_sig.get(iid) != target_sig.get(iid):
+                        changed_keys[iid] = {key for key in self.UR_KEYS
+                                             if self._ur_val(item, key) != self._ur_val(saved, key)}
+                    for key in self.UR_KEYS:
+                        if key not in saved:
+                            item.pop(key, None)
+                        elif key == "cd" and isinstance(saved.get(key), dict) and isinstance(item.get(key), dict):
+                            live = item.get(key) or {}
+                            restored = self._ur_copy(saved[key])
+                            for runtime_key in ("running", "acc", "t0"):
+                                if runtime_key in live:
+                                    restored[runtime_key] = self._ur_copy(live[runtime_key])
+                            for runtime_key, value in live.items():
+                                if str(runtime_key).startswith("_"):
+                                    restored[runtime_key] = self._ur_copy(value)
+                            item[key] = restored
+                        else:
+                            item[key] = self._ur_copy(saved[key])
+                new_items.append(item)
+            self.items = new_items
+            if selected_id is not None:
+                self.sel = next((i for i, item in enumerate(new_items) if item.get("id") == selected_id), -1)
+            else:
+                self.sel = min(max(old_sel, 0), len(new_items) - 1) if new_items else -1
+            self.mark_dirty()
+            for iid, keys in changed_keys.items():
+                item = next((item for item in new_items if item.get("id") == iid), None)
+                if item is not None:
+                    try:
+                        self._ur_sync_item(item, keys)
+                    except Exception as exc:
+                        P.diag_log(f"qt undo sync {iid}: {exc}")
+            self.refresh_rows()
+            if self.sel >= 0:
+                if self.stack.currentIndex() == 2:
+                    self._preview(self.sel)
+                self._ip_load(self.sel)
+            QTimer.singleShot(500, self._feeds_gc)
+            self._ur_base = self._ur_take()
+        finally:
+            self._ur_applying = False
+
+    def undo(self):
+        self._ur_check()
+        undo = self._ur_undo
+        if not undo:
+            self.status(self.T("ur_none_undo"))
+            return
+        step = undo.pop()
+        current = self._ur_take()
+        self._ur_apply(step["state"])
+        self._ur_redo.append({"state": current, "text": step["text"], "key": step["key"], "t": 0.0})
+        self._log_action(self.T("ur_do_undo").format(what=step["text"]))
+        self.status(self.T("st_undone").format(what=step["text"]))
+
+    def redo(self):
+        self._ur_check()
+        redo = self._ur_redo
+        if not redo:
+            self.status(self.T("ur_none_redo"))
+            return
+        step = redo.pop()
+        current = self._ur_take()
+        self._ur_apply(step["state"])
+        self._ur_undo.append({"state": current, "text": step["text"], "key": step["key"], "t": 0.0})
+        self._log_action(self.T("ur_do_redo").format(what=step["text"]))
+        self.status(self.T("st_redone").format(what=step["text"]))
 
     # ---- items
     def _new_item(self, path, **kw):
@@ -18369,6 +18733,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if o.src is not None and out is None:
             self.status(self.T("st_split_blocked").format(name=o.name.text()))
             return
+        if not self.__dict__.get("_partner", False) and getattr(self, "_ur_history_ready", False):
+            self._log_action(self.T("ur_play").format(name=self._ur_name(it), out=f" · {o.name.text()}"))
         pip_number = int(it.get("pip") or 0)
         if 1 <= pip_number <= 4 and not self.__dict__.get("_partner", False):
             self.pip_play(o, it, pip_number)
@@ -18625,6 +18991,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
     def stop_output(self, card):
         self._pip_close_main(card)
         cur = card.eng.cur
+        if cur is not None and getattr(self, "_ur_history_ready", False) and not getattr(self, "_ur_applying", False):
+            self._log_action(self.T("ur_stop").format(out=card.name.text()))
         cd = (cur or {}).get("cd") if (cur or {}).get("is_countdown") else None
         if cd and cd.get("auto_start") and cd.get("on_play") == "resume" and cd.get("running"):
             self.cd_toggle(cur)                         # («On Play: Resume»: the count pauses with the output's Stop)
@@ -18908,6 +19276,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     def _set_view(self, k, save=True):
         key = VIEWS[k] if 0 <= k < len(VIEWS) else "details"
+        old_key = getattr(self, "_ur_view_key", None)
         page = {"details": 0, "thumbs": 0, "icons": 1, "pp": 2, "presets": 3, "layers": 4}[key]
         self.stack.setCurrentIndex(page)
         from PySide6.QtWidgets import QSizePolicy
@@ -18961,6 +19330,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self.pv_item = None
             QTimer.singleShot(500, self._feeds_gc)
         self.refresh_rows()
+        self._ur_view_key = key
+        if save and old_key is not None and key != old_key and getattr(self, "_ur_history_ready", False):
+            label = self.T("view_" + key)
+            self._log_action(self.T("ur_view").format(v=label))
 
     def _preview(self, r):
         if not (0 <= r < len(self.items)):
@@ -21240,6 +21613,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         self.load_data(d, path)
         save_cfg({"qt_last_show": path})
+        if getattr(self, "_ur_history_ready", False):
+            self._log_action(self.T("ur_pl_open").format(p=os.path.basename(str(path))))
         self.status(self.t("st_opened", f=os.path.basename(path)))
 
     def load_data(self, d, path):
@@ -21338,6 +21713,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.show_path, self.dirty = path, False
         save_cfg({"qt_last_show": path})
         self._title()
+        if getattr(self, "_ur_history_ready", False):
+            self._log_action(self.T("ur_pl_save").format(p=os.path.basename(str(path))))
         self.status(self.t("st_saved", f=os.path.basename(path)))
         return True
 

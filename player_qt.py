@@ -75,6 +75,11 @@ QS = {
         "blackout": "Blackout", "mute_all": "Mudo geral", "todo": "Esta função não está disponível na interface Qt6.",
         "view_classic": "Esta vista não está disponível na interface Qt6.",
         "classic_only": "Este tipo de item ainda não é suportado.",
+        "qt_splash_checking": "a verificar…", "qt_splash_close": "Clique para fechar",
+        "qt_splash_off": "Não mostrar ao abrir", "qt_gl_title": "Cenas animadas do countdown indisponíveis",
+        "qt_gl_head": "O motor Qt continua disponível, mas este computador não consegue abrir o contexto OpenGL necessário para as cenas Countdown Arena. Os countdowns usam o desenho clássico.",
+        "qt_gl_reason": "Motivo: {err}", "qt_gl_tip": "Atualizar o driver gráfico pode resolver.",
+        "qt_gl_dont": "Não mostrar outra vez",
         "missing": "Ficheiro em falta", "split_of": "Split Output {n}", "drop": "Larga aqui ficheiros para os importar",
     },
     "en": {
@@ -106,6 +111,11 @@ QS = {
         "blackout": "Blackout", "mute_all": "Mute all", "todo": "This feature is unavailable in the Qt6 interface.",
         "view_classic": "This view is unavailable in the Qt6 interface.",
         "classic_only": "This item type is not supported.",
+        "qt_splash_checking": "checking…", "qt_splash_close": "Click to close",
+        "qt_splash_off": "Do not show at startup", "qt_gl_title": "Animated countdown scenes unavailable",
+        "qt_gl_head": "The Qt player can continue running, but this computer cannot open the OpenGL context required by Countdown Arena scenes. Countdowns will use the classic drawing instead.",
+        "qt_gl_reason": "Reason: {err}", "qt_gl_tip": "Updating the graphics driver may fix this.",
+        "qt_gl_dont": "Don't show again",
         "missing": "Missing file", "split_of": "Split Output {n}", "drop": "Drop files here to import them",
     },
 }
@@ -914,7 +924,9 @@ def draw_countdown(it, W=1280, H=720):
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
     k = H / 1080.0 * float(cd.get("scale") or 100) / 100.0
-    cx, cy = W / 2 + float(cd.get("dx") or 0) * W / 100, H / 2 + float(cd.get("dy") or 0) * H / 100
+    # dx / dy are stored in 1280x720 design pixels (the classic countdown panel uses those same units).
+    cx = W / 2 + float(cd.get("dx") or 0) * W / 1280.0
+    cy = H / 2 + float(cd.get("dy") or 0) * H / 720.0
     warn = float(cd.get("warn") or 0)
     col = QColor(cd.get("counter_color") or "#FFFFFF")
     if done and cd.get("zero_red", True):
@@ -1539,6 +1551,144 @@ class MultiviewWindow(QWidget):
         e.accept()
 
 
+def draw_countdown_preview(it, win, W=320, H=180):
+    """Paint the compact layout preview using the classic panel's 320×180 design coordinates."""
+    cd = it.get("cd") or {}
+    image = QImage(W, H, QImage.Format_ARGB32)
+    image.fill(QColor(cd.get("bg_color") or "#000000"))
+    p = QPainter(image)
+    p.setRenderHint(QPainter.Antialiasing)
+    cx = (640.0 + float(cd.get("dx") or 0)) / 1280.0 * W
+    cy = (360.0 + float(cd.get("dy") or 0)) / 720.0 * H
+    scale = float(cd.get("scale") or 100.0) / 100.0
+    if cd.get("bar", "none") != "none":
+        thick = 22.0 / 720.0 * H
+        bars = {"top": QRectF(0, 0, W, thick), "bottom": QRectF(0, H - thick, W, thick),
+                "left": QRectF(0, 0, thick, H), "right": QRectF(W - thick, 0, thick, H)}
+        rect = bars.get(cd.get("bar"))
+        if rect is not None:
+            p.fillRect(rect, QColor("#78C850"))
+    if cd.get("ring"):
+        radius = 250.0 * scale * float(cd.get("ring_size") or 100.0) / 100.0 / 1280.0 * W
+        width = max(1.0, float(cd.get("ring_width") or 38.0) * scale / 1280.0 * W)
+        radius = max(1.0, radius - width / 2)
+        rect = QRectF(cx - radius, cy - radius, 2 * radius, 2 * radius)
+        pen = QPen(QColor(cd.get("ring_track") or "#3C3C3C"), width)
+        pen.setCapStyle(Qt.FlatCap)
+        p.setPen(pen)
+        p.drawEllipse(rect)
+        pen.setColor(QColor("#78C850") if cd.get("ring_auto", True) else QColor(cd.get("ring_color") or "#50C878"))
+        p.setPen(pen)
+        span = -270 if cd.get("ring_dir", "cw") == "cw" else 270
+        p.drawArc(rect, 90 * 16, span * 16)
+    counter = QFont(cd.get("counter_font") or P.UI_FONT)
+    counter.setPixelSize(max(6, int(150 * scale / 720.0 * H * 0.55)))
+    counter.setBold(True)
+    p.setFont(counter)
+    p.setPen(QColor(cd.get("counter_color") or "#FFFFFF"))
+    p.drawText(QRectF(0, cy - 40, W, 80).translated(cx - W / 2, 0), Qt.AlignCenter, "00:00")
+    if cd.get("end_text"):
+        end_font = QFont(cd.get("text_font") or P.UI_FONT)
+        end_font.setPixelSize(max(5, int(7 * float(cd.get("end_tsize", 100.0) or 100.0) / 100.0)))
+        end_font.setBold(True)
+        p.setFont(end_font)
+        p.setPen(QColor(cd.get("text_color") or "#B4B4B4"))
+        p.drawText(QPointF(float(cd.get("end_tx", 50.0)) / 100.0 * W,
+                           float(cd.get("end_ty", 50.0)) / 100.0 * H), str(cd["end_text"])[:30])
+    for message in cd.get("msgs") or ():
+        text = (message.get("text") or "").strip()
+        if text and message.get("min"):
+            msg_font = QFont(P.UI_FONT)
+            msg_font.setPixelSize(max(5, int(6 * float(message.get("size", 100.0) or 100.0) / 100.0)))
+            msg_font.setBold(True)
+            p.setFont(msg_font)
+            p.setPen(QColor("#FFBE00"))
+            p.drawText(QPointF(float(message.get("x", 50.0)) / 100.0 * W,
+                               float(message.get("y", 96.0)) / 100.0 * H), text[:30])
+    theme = cd.get("theme")
+    theme_key = "cd_th_" + theme if theme and theme in P.CD_THEMES else "cd_th_custom"
+    p.setFont(QFont(P.UI_FONT, 7))
+    p.setPen(QColor("#FFFFFF"))
+    p.drawText(QRectF(0, 0, W - 4, 14), Qt.AlignRight | Qt.AlignTop, win.T(theme_key))
+    p.end()
+    return image
+
+
+class CountdownPreview(QWidget):
+    """A 320×180 countdown preview, matching the classic panel: click or drag to position the counter."""
+
+    def __init__(self, win, it):
+        super().__init__()
+        self.win, self.it = win, it
+        self.setFixedSize(320, 180)
+        self.setCursor(Qt.CrossCursor)
+        self.setToolTip(win.T("cd_pos_x") + " / " + win.T("cd_pos_y"))
+        self._dragging = False
+        cd = it.get("cd") or {}
+        cda_fail = getattr(P, "CDA_FAIL", {}) or {}
+        self._scene = (cd.get("tp") is None and P.cda_scene(cd) is not None
+                       and not cda_fail.get("msg"))
+        if self._scene:
+            win._cd_preview_ids.add(it.get("id"))
+            self.source = win.feeds.start(it)
+        else:
+            self.source = None
+        self._tm = QTimer(self)
+        self._tm.timeout.connect(self.update)
+        self._tm.start(150)
+
+    def _frame(self):
+        src = self.source
+        frame = getattr(src, "bgr", None) if src is not None and getattr(src, "state", "") == "live" else None
+        if frame is not None:
+            try:
+                h, w = frame.shape[:2]
+                return QImage(frame.data, w, h, int(frame.strides[0]), QImage.Format_BGR888).copy()
+            except Exception:
+                pass
+        # The panel keeps the classic compact drawing when its animated scene has not produced a frame yet.
+        return draw_countdown_preview(self.it, self.win, self.width(), self.height())
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("black"))
+        image = self._frame()
+        target = QRectF(0, 0, self.width(), self.height())
+        p.drawImage(target, image)
+        p.setPen(QPen(QColor("#777777"), 1))
+        p.drawRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1))
+        p.end()
+
+    def _place(self, e):
+        cd = self.it.setdefault("cd", P.cd_default())
+        values = {"dx": round(max(-640.0, min(640.0, (e.position().x() / self.width() - 0.5) * 1280.0))),
+                  "dy": round(max(-360.0, min(360.0, (e.position().y() / self.height() - 0.5) * 720.0)))}
+        normalized = False
+        for key, value in values.items():
+            spin = self.win.lay_sp[key]
+            if spin.value() == value:
+                if float(cd.get(key) or 0.0) != float(value):
+                    cd[key] = float(value)
+                    normalized = True
+            else:
+                spin.setValue(value)       # valueChanged writes the item and marks the show dirty
+        if normalized:
+            self.win.changed()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._dragging = True
+            self._place(e)
+
+    def mouseMoveEvent(self, e):
+        if self._dragging and e.buttons() & Qt.LeftButton:
+            self._place(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._dragging = False
+
+
 class CountdownWindow(QDialog):
     """The countdown's settings window: the classic interface's panel, section by section (the same keys, the same values)."""
 
@@ -1938,6 +2088,12 @@ class CountdownWindow(QDialog):
         # ---- layout
         g = group(T("cd_sec_layout"))
         self.lay_sp = {}
+        ph = QHBoxLayout()
+        ph.addStretch(1)
+        self.preview = CountdownPreview(win, it)
+        ph.addWidget(self.preview)
+        ph.addStretch(1)
+        g.addLayout(ph)
         for key, label, lo, hi in (("scale", "cd_scale", 20, 300), ("dx", "cd_pos_x", -640, 640), ("dy", "cd_pos_y", -360, 360)):
             h = QHBoxLayout()
             g.addLayout(h)
@@ -2027,7 +2183,11 @@ class CountdownWindow(QDialog):
 
     def closeEvent(self, e):
         self.tm.stop()
-        self.win.cd_wins.pop(self.it.get("id"), None)
+        self.preview._tm.stop()
+        iid = self.it.get("id")
+        self.win.cd_wins.pop(iid, None)
+        self.win._cd_preview_ids.discard(iid)
+        QTimer.singleShot(500, self.win._feeds_gc)
         super().closeEvent(e)
 
 
@@ -15137,12 +15297,320 @@ class WebDialog(QDialog):
         super().closeEvent(e)
 
 
+def probe_countdown_gl():
+    """Check the same OpenGL core profiles that P.CdaSource tries for animated Countdown Arena scenes."""
+    try:
+        if not P.GLEngine.available():
+            return False, str(P.GLEngine.state or "GLFW / OpenGL unavailable")
+        glfw, gl = P._glfw, P._gl
+        if glfw is None or gl is None:
+            return False, "GLFW / PyOpenGL unavailable"
+        reason = "No OpenGL 3.3 core context"
+        for major, minor in ((4, 1), (3, 3)):
+            context = None
+            try:
+                glfw.default_window_hints()
+                glfw.window_hint(glfw.VISIBLE, False)
+                if hasattr(glfw, "FOCUS_ON_SHOW"):
+                    glfw.window_hint(glfw.FOCUS_ON_SHOW, False)
+                glfw.window_hint(glfw.CONTEXT_VERSION_MAJOR, major)
+                glfw.window_hint(glfw.CONTEXT_VERSION_MINOR, minor)
+                glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
+                glfw.window_hint(glfw.OPENGL_FORWARD_COMPAT, True)
+                context = glfw.create_window(64, 64, "Countdown probe", None, None)
+                if context:
+                    glfw.make_context_current(context)
+                    if gl.glGetString(gl.GL_VERSION):
+                        return True, ""
+                reason = P.GL_FAIL.get("glfw") or reason
+            except Exception as exc:
+                reason = str(exc)[:300] or reason
+            finally:
+                try:
+                    glfw.make_context_current(None)
+                except Exception:
+                    pass
+                if context:
+                    try:
+                        glfw.destroy_window(context)
+                    except Exception:
+                        pass
+        return False, reason
+    except Exception as exc:
+        return False, str(exc)[:300]
+    finally:
+        try:
+            if getattr(P, "_glfw", None) is not None:
+                P._glfw.default_window_hints()
+                P._glfw.make_context_current(None)
+        except Exception:
+            pass
+
+
+class StartupHardwareDialog(QDialog):
+    """Qt counterpart of the classic hardware splash, fed by player.py's hardware probe."""
+
+    def __init__(self, win):
+        super().__init__(win, Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+        self.win = win
+        self.bad = False
+        self._auto_armed = False
+        self.setWindowTitle("Multi-Monitor Player")
+        self.setMinimumSize(560, 380)
+        self.resize(700, 590)
+        self.setStyleSheet("QDialog { background:#10161f; color:#e8eaed; }")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(18, 14, 18, 12)
+        title = QLabel("Multi-Monitor Player")
+        title.setStyleSheet("font-size:18pt; font-weight:bold; color:white;")
+        outer.addWidget(title)
+        version = QLabel(f"{P.APP_VERSION}  ·  build {P.APP_BUILD}  ·  {win.t('qt_splash_checking')}")
+        version.setStyleSheet("color:#7fa7d8;")
+        outer.addWidget(version)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        grid = QGridLayout(body)
+        grid.setContentsMargins(2, 8, 2, 4)
+        grid.setColumnStretch(2, 1)
+        outer.addWidget(scroll, 1)
+        scroll.setWidget(body)
+        self.rows = {}
+        translate = lambda pt, en: pt if win.lang == "pt" else en
+        self.keys = [key for key, _label in P.hw_check_rows(translate)]
+        for row, (key, label) in enumerate(P.hw_check_rows(translate)):
+            icon = QLabel("…")
+            icon.setFixedWidth(22)
+            icon.setStyleSheet("color:#7fa7d8; font-weight:bold;")
+            name = QLabel(label)
+            name.setStyleSheet("color:#9db4cf;")
+            value = QLabel("")
+            value.setWordWrap(True)
+            grid.addWidget(icon, row, 0, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(name, row, 1, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(value, row, 2, Qt.AlignmentFlag.AlignTop)
+            self.rows[key] = (icon, value)
+        self.foot = QLabel(win.t("qt_splash_checking"))
+        self.foot.setStyleSheet("color:#7fa7d8;")
+        outer.addWidget(self.foot)
+        bottom = QHBoxLayout()
+        self.off = QCheckBox(win.t("qt_splash_off"))
+        self.off.toggled.connect(lambda on: save_cfg({"splash_off": bool(on)}))
+        bottom.addWidget(self.off)
+        bottom.addStretch(1)
+        close = QPushButton(win.T("btn_close"))
+        close.clicked.connect(self.accept)
+        bottom.addWidget(close)
+        outer.addLayout(bottom)
+        self.setWindowModality(Qt.NonModal)
+        self._poll_tm = QTimer(self)
+        self._poll_tm.timeout.connect(self._poll)
+        self._poll_tm.start(100)
+        self._close_tm = QTimer(self)
+        self._close_tm.setSingleShot(True)
+        self._close_tm.timeout.connect(self.accept)
+        self.finished.connect(self._finished)
+
+    def _finished(self, _result):
+        self._poll_tm.stop()
+        self._close_tm.stop()
+        P.SPLASH_OPEN[0] = False
+
+    def _poll(self):
+        colors = {"ok": "#3ccf6e", "warn": "#f0b429", "bad": "#ff5050", "wait": "#7fa7d8"}
+        marks = {"ok": "✓", "warn": "!", "bad": "✗", "wait": "…"}
+        for key, (icon, value) in self.rows.items():
+            result = P.HW_CHECK.get(key)
+            if result is None:
+                continue
+            text, state = result
+            icon.setText(marks.get(state, "…"))
+            icon.setStyleSheet(f"color:{colors.get(state, colors['wait'])}; font-weight:bold;")
+            value.setText(text)
+            value.setStyleSheet(f"color:{'white' if state == 'ok' else colors.get(state, colors['wait'])};")
+            self.bad |= state == "bad"
+        if not self._auto_armed and all(key in P.HW_CHECK for key in self.keys):
+            self._auto_armed = True
+            self.foot.setText(self.win.t("qt_splash_close"))
+            self._close_tm.start(15000 if self.bad else 8000)
+
+    def closeEvent(self, e):
+        self._poll_tm.stop()
+        self._close_tm.stop()
+        P.SPLASH_OPEN[0] = False
+        super().closeEvent(e)
+
+
+class StartupWelcomeDialog(QDialog):
+    """The startup choices from the classic UI, using Qt's existing show actions."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.choice = None
+        cfg = load_cfg()
+        self.last = cfg.get("qt_last_show") or cfg.get("last_playlist") or ""
+        self.setWindowTitle(win.T("welcome_title"))
+        self.setWindowModality(Qt.ApplicationModal)
+        self.setFixedSize(440, 280)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(24, 22, 24, 18)
+        title = QLabel(win.T("welcome_title"))
+        title.setAlignment(Qt.AlignCenter)
+        title.setStyleSheet("font-size:15pt; font-weight:bold;")
+        v.addWidget(title)
+        v.addStretch(1)
+        for text, action, primary in ((win.T("welcome_new"), "new", True),
+                                      (win.T("welcome_load"), "load", False),
+                                      (win.T("welcome_last"), "last", False)):
+            b = QPushButton(text)
+            b.setMinimumWidth(230)
+            b.setProperty("kind", "accent" if primary else "")
+            b.setEnabled(action != "last" or bool(self.last and os.path.isfile(self.last)))
+            b.clicked.connect(lambda _checked=False, a=action: self._choose(a))
+            v.addWidget(b, 0, Qt.AlignHCenter)
+        v.addStretch(1)
+
+    def _choose(self, action):
+        self.choice = action
+        self.accept()
+
+
+class StartupSetupDialog(QDialog):
+    """Run queued first-start Windows setup jobs after explaining the single elevation prompt."""
+
+    def __init__(self, win, jobs):
+        super().__init__(win)
+        self.win, self.jobs = win, list(jobs)
+        self.kinds = [job[0] for job in self.jobs]
+        self.threads = []
+        self.setWindowTitle(win.T("fs_title"))
+        self.setMinimumWidth(560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(18, 16, 18, 14)
+        head = QLabel(win.T("fs_head"))
+        head.setWordWrap(True)
+        head.setStyleSheet("font-weight:bold;")
+        v.addWidget(head)
+        for kind in ("vcam", "fw"):
+            if kind in self.kinds:
+                label = QLabel("•  " + win.T("fs_" + kind))
+                label.setWordWrap(True)
+                v.addWidget(label)
+        note = QLabel(win.T("fs_uac"))
+        note.setWordWrap(True)
+        note.setProperty("kind", "hint")
+        v.addWidget(note)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        v.addWidget(self.status)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.later = QPushButton(win.T("fs_later"))
+        self.later.clicked.connect(self.reject)
+        buttons.addWidget(self.later)
+        self.go = QPushButton(win.T("fs_go"))
+        self.go.setProperty("kind", "accent")
+        self.go.clicked.connect(self._start)
+        buttons.addWidget(self.go)
+        v.addLayout(buttons)
+        self._watch_tm = QTimer(self)
+        self._watch_tm.timeout.connect(self._watch)
+        self._close_tm = QTimer(self)
+        self._close_tm.setSingleShot(True)
+        self._close_tm.timeout.connect(self.accept)
+
+    def _start(self):
+        self.go.setEnabled(False)
+        self.later.setEnabled(False)
+        self.status.setText(self.win.T("fs_working"))
+        for kind in ("fw", "vcam"):
+            for job_kind, name, fn in self.jobs:
+                if job_kind != kind:
+                    continue
+
+                def run(f=fn, n=name):
+                    try:
+                        f()
+                    except Exception as exc:
+                        P.diag_log(f"first-start setup {n}: {exc}")
+                thread = threading.Thread(target=run, daemon=True, name=name)
+                thread.start()
+                self.threads.append(thread)
+        self._watch_tm.start(400)
+
+    def _watch(self):
+        if any(thread.is_alive() for thread in self.threads):
+            return
+        self._watch_tm.stop()
+        ok = "vcam" not in self.kinds or bool(getattr(P, "_mmpvcam_registered", lambda: False)())
+        self.status.setText(self.win.T("fs_done" if ok else "fs_warn"))
+        self.status.setStyleSheet(f"color:{'#2fbf71' if ok else P.THEMES[self.win.theme]['RED']};")
+        self._close_tm.start(2500 if ok else 6000)
+
+    def closeEvent(self, e):
+        self._watch_tm.stop()
+        self._close_tm.stop()
+        super().closeEvent(e)
+
+
+class StartupGLDialog(QDialog):
+    """Explain the Qt countdown fallback when the machine cannot create the scene renderer's GL core context."""
+
+    def __init__(self, win, reason):
+        super().__init__(win)
+        self.setWindowTitle(win.t("qt_gl_title"))
+        self.setMinimumWidth(560)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        head = QLabel(win.t("qt_gl_head"))
+        head.setWordWrap(True)
+        v.addWidget(head)
+        why = QLabel(win.t("qt_gl_reason", err=reason or "OpenGL 3.3 core context unavailable"))
+        why.setWordWrap(True)
+        why.setProperty("kind", "hint")
+        v.addWidget(why)
+        tip = QLabel(win.t("qt_gl_tip"))
+        tip.setWordWrap(True)
+        tip.setProperty("kind", "hint")
+        v.addWidget(tip)
+        row = QHBoxLayout()
+        self.off = QCheckBox(win.t("qt_gl_dont"))
+        self.off.toggled.connect(lambda on: save_cfg({"qt_gl_off": bool(on)}))
+        row.addWidget(self.off)
+        row.addStretch(1)
+        close = QPushButton(win.T("btn_close"))
+        close.setProperty("kind", "accent")
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        v.addLayout(row)
+
+
 class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompter, Composite, MoreImports, VideoCall, InputTransform):
     api_kick = Signal()
     ui_call = Signal(object)
 
-    def __init__(self, show=None):
+    def __init__(self, show=None, startup_splash=None):
         super().__init__()
+        self._startup_explicit_show = bool(show and os.path.isfile(show))
+        self._startup_splash_enabled = (not load_cfg().get("splash_off") and "--no-splash" not in sys.argv
+                                        if startup_splash is None else bool(startup_splash))
+        self._startup_started = False
+        self._startup_after_started = False
+        self._startup_setup_started = False
+        self._startup_gl_checked = False
+        self._startup_splash_dialog = None
+        self._startup_welcome_dialog = None
+        self._startup_setup_dialog = None
+        self._startup_gl_dialog = None
+        try:
+            P.SPLASH_OPEN[0] = self._startup_splash_enabled
+            P.HwSplash(None, visible=False)       # run the same hardware check even when the visible splash is disabled
+        except Exception as exc:
+            P.SPLASH_OPEN[0] = False
+            self._startup_splash_enabled = False
+            P.diag_log(f"qt hardware check: {exc}")
         self.co_init()
         OutputEngine.tp_res_fn = self.tp_res
         _c0 = load_cfg()
@@ -15163,6 +15631,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.tw.ready.connect(self._thumb_ready)
         self.feeds = Feeds(self)
         self.cd_wins, self._cd_prev = {}, {}
+        self._cd_preview_ids = set()
         self._cd_audio = self._cd_run = self._cd_run_path = None
         self._cd_tm = QTimer(self)
         self._cd_tm.timeout.connect(self._cd_watch)
@@ -15209,11 +15678,12 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._build()
         self.apply_theme()
         self.retranslate()
-        start = show or cfg.get("qt_last_show") or ""
-        if start and os.path.isfile(start):
-            self.open_show(start)
+        if self._startup_explicit_show:
+            self.open_show(show)
         else:
             self.add_output()
+            self.dirty = False                 # the initial empty show is a clean state; Welcome offers Last / Open explicitly
+            self._title()
         self.status(self.t("phase"))
         self._res = QTimer(self)
         self._res.timeout.connect(self._res_tick)
@@ -15256,6 +15726,115 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
     def T(self, key):
         v = P.STR.get(self.lang, P.STR["pt"]).get(key) or P.STR["pt"].get(key) or key
         return v
+
+    # ---- startup parity with the classic player
+    def _startup_begin(self):
+        if self._startup_started:
+            return
+        self._startup_started = True
+        if self._startup_splash_enabled:
+            try:
+                self._startup_splash_dialog = StartupHardwareDialog(self)
+                self._startup_splash_dialog.finished.connect(self._startup_splash_finished)
+                self._startup_splash_dialog.show()
+                self._startup_splash_dialog.raise_()
+            except Exception as exc:
+                P.SPLASH_OPEN[0] = False
+                P.diag_log(f"qt hardware splash: {exc}")
+        else:
+            P.SPLASH_OPEN[0] = False
+        QTimer.singleShot(100, self._startup_ready)
+
+    def _startup_splash_finished(self, _result=0):
+        P.SPLASH_OPEN[0] = False
+        QTimer.singleShot(0, self._startup_ready)
+
+    def _startup_ready(self):
+        if P.SPLASH_OPEN[0]:
+            QTimer.singleShot(200, self._startup_ready)
+            return
+        if self._startup_explicit_show:
+            self._startup_after_welcome()
+            return
+        if self._startup_welcome_dialog is not None:
+            return
+        dialog = StartupWelcomeDialog(self)
+        self._startup_welcome_dialog = dialog
+        dialog.finished.connect(self._startup_welcome_finished)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _startup_welcome_finished(self, _result=0):
+        dialog = self._startup_welcome_dialog
+        self._startup_welcome_dialog = None
+        if dialog is None or not self.isVisible():
+            return
+        choice = dialog.choice or "new"        # closing the welcome window has the same effect as New
+        if choice == "load":
+            self.ask_open()
+        elif choice == "last":
+            path = dialog.last
+            if path and os.path.isfile(path):
+                self.open_show(path)
+        self._startup_after_welcome()
+
+    def _startup_after_welcome(self):
+        if self._startup_after_started:
+            return
+        self._startup_after_started = True
+        QTimer.singleShot(100, self._startup_other_copy_check)
+
+    def _startup_other_copy_check(self):
+        if P.SPLASH_OPEN[0] or self._startup_welcome_dialog is not None:
+            QTimer.singleShot(250, self._startup_other_copy_check)
+            return
+        if not getattr(P, "_LOG", {}).get("other_instance"):
+            self._startup_first_setup()
+            return
+        answer = QMessageBox.question(
+            self, self.T("dup_title"), self.T("dup_q"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            P.diag_log("another copy was already open: Qt copy closes (user's choice)")
+            self.close()
+            return
+        self._startup_first_setup()
+
+    def _startup_first_setup(self):
+        if self._startup_setup_started:
+            return
+        self._startup_setup_started = True
+        state = getattr(P, "_FIRST_SETUP", None)
+        jobs = list(state.get("jobs") or []) if isinstance(state, dict) else []
+        if not jobs:
+            self._startup_probe_gl()
+            return
+        state["jobs"] = []
+        dialog = StartupSetupDialog(self, jobs)
+        self._startup_setup_dialog = dialog
+        dialog.finished.connect(lambda _result: self._startup_probe_gl())
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _startup_probe_gl(self):
+        if self._startup_gl_checked:
+            return
+        self._startup_gl_checked = True
+        ok, reason = probe_countdown_gl()
+        if ok:
+            P.diag_log("qt countdown scenes: OpenGL core context available")
+            return
+        P.diag_log(f"qt countdown scenes unavailable: {reason}")
+        if load_cfg().get("qt_gl_off"):
+            return
+        dialog = StartupGLDialog(self, reason)
+        self._startup_gl_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _decorate(self, b, text, kind):
         th = P.THEMES[self.theme]
@@ -15931,8 +16510,13 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if it is None:
             return
         if row == "main":
+            if not o.on_btn.isChecked():
+                o.on_btn.setChecked(True)              # classic play turns an off output on before starting its main item
             self.play_item(it, out=o)
         else:
+            if not o.on_btn.isChecked():
+                self.status(self.T("ly_out_off").format(name=o.name.text()))
+                return
             self.pip_play(o, it, row)
         QTimer.singleShot(300, self._ly_redraw)
 
@@ -15958,9 +16542,17 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     def ly_play_col(self, o, c):
         cells = self.ly(o)["cells"]
-        for r, row in enumerate(LY_ROWS):
-            iid = cells.get(f"{r},{c}")
-            if iid:
+        main = cells.get(f"0,{c}")
+        pips = [(row, cells.get(f"{r},{c}")) for r, row in enumerate(LY_ROWS)
+                if row != "main" and cells.get(f"{r},{c}")]
+        was_off = not o.on_btn.isChecked()
+        if main:
+            self.ly_play(o, "main", main)
+        if was_off and main:
+            # Give a newly enabled output time to initialize before starting its PiPs (classic behavior: 900 ms).
+            QTimer.singleShot(900, lambda pairs=pips, out=o: [self.ly_play(out, row, iid) for row, iid in pairs])
+        else:
+            for row, iid in pips:
                 self.ly_play(o, row, iid)
 
     def _ly_build_page(self):
@@ -16205,27 +16797,42 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._ps_redraw()
 
     def ps_apply(self, o, target):
-        """An output's PROGRAM becomes `target` (picture + PiP layers): only what changes is touched."""
+        """Apply PROGRAM while retaining a live PiP's slot when the target contains that same item."""
         main = self.item_by_id(target.get("main"))
         if (o.eng.cur.get("id") if o.eng.cur else None) != target.get("main"):
             if main is None:
                 self.stop_output(o)
             else:
                 self.play_item(main, out=o)
-        want = {}
-        for n, l_ in enumerate(target.get("layers") or [], start=1):
-            if self.item_by_id(l_["item"]) is not None and n <= PS_MAX_LAYERS:
-                want[n] = l_
-        for n in list(o.eng.pip_items()):
-            if n not in want:
-                o.eng.pip_stop(n)
-        for n, l_ in want.items():
-            have = o.eng.pip_items().get(n)
-            if have is not None and have.get("id") == l_["item"]:
-                o.eng.pips[n]["rect"] = tuple(l_["rect"])
-                o.eng._refresh()
+
+        have = {n: it.get("id") for n, it in o.eng.pip_items().items()}
+        free = set(range(1, PS_MAX_LAYERS + 1))
+        plan = []
+        for layer in (target.get("layers") or [])[:PS_MAX_LAYERS]:
+            iid = layer.get("item")
+            if self.item_by_id(iid) is None:
+                continue
+            slot = next((n for n, current_id in have.items() if current_id == iid and n in free), None)
+            if slot is None:
+                plan.append((None, layer, False))
             else:
-                self.pip_play(o, self.item_by_id(l_["item"]), n, rect=l_["rect"])
+                free.discard(slot)
+                plan.append((slot, layer, True))
+
+        # Stop only PiPs that are not reused by the target. Reassign the remaining layers to the first free slots.
+        for n in have:
+            if n in free:
+                self.pip_stop(o, n, fade=False)
+        for slot, layer, same_item in plan:
+            if same_item:
+                o.eng.pips[slot]["rect"] = tuple(float(v) for v in layer["rect"])
+                o.eng._refresh()
+                continue
+            slot = min(free) if free else None
+            if slot is None:
+                break
+            free.discard(slot)
+            self.pip_play(o, self.item_by_id(layer["item"]), slot, rect=layer["rect"])
         self.refresh_rows()
 
     def ps_take(self):
@@ -17290,22 +17897,28 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if files:
             self.add_files(files)
 
-    def delete_selected(self):
-        view = self.stack.currentIndex()
-        if view == 0:
-            rows = {cell.row() for cell in self.table.selectedIndexes()}
-        elif view == 1:
-            rows = {self.icons.row(item) for item in self.icons.selectedItems()}
-        elif view == 2:
-            rows = {self.pv_list.row(item) for item in self.pv_list.selectedItems()}
-        elif view == 3 and getattr(self, "ps_src_mode", "in") == "in":
-            rows = {int(item.data(Qt.UserRole)) for item in self.ps_src.selectedItems()
-                    if item.data(Qt.UserRole) is not None}
-        elif view == 4:
-            rows = {int(item.data(Qt.UserRole)) for item in self.ly_src.selectedItems()
-                    if item.data(Qt.UserRole) is not None}
+    def delete_selected(self, item_ids=None):
+        # A context menu can briefly take focus from the view. Use the IDs captured when the menu was built,
+        # rather than depending on Qt's live selection still being present after the action is triggered.
+        if item_ids is not None:
+            wanted = set(item_ids)
+            rows = {r for r, it in enumerate(self.items) if it.get("id") in wanted}
         else:
-            rows = set()
+            view = self.stack.currentIndex()
+            if view == 0:
+                rows = {cell.row() for cell in self.table.selectedIndexes()}
+            elif view == 1:
+                rows = {self.icons.row(item) for item in self.icons.selectedItems()}
+            elif view == 2:
+                rows = {self.pv_list.row(item) for item in self.pv_list.selectedItems()}
+            elif view == 3 and getattr(self, "ps_src_mode", "in") == "in":
+                rows = {int(item.data(Qt.UserRole)) for item in self.ps_src.selectedItems()
+                        if item.data(Qt.UserRole) is not None}
+            elif view == 4:
+                rows = {int(item.data(Qt.UserRole)) for item in self.ly_src.selectedItems()
+                        if item.data(Qt.UserRole) is not None}
+            else:
+                rows = set()
         rows = sorted(r for r in rows if 0 <= r < len(self.items))
         if not rows:
             return
@@ -17363,6 +17976,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         old_selected = self.items[self.sel] if 0 <= self.sel < len(self.items) else None
         old_rows = sorted(rows or (k for k, it in enumerate(self.items) if it.get("id") in ids))
+        for iid in ids:
+            dialog = self.cd_wins.get(iid)
+            if dialog is not None:
+                dialog.close()                       # a removed countdown must not leave its settings window or preview feed behind
         self._stop_removed(ids)
         self.items = [it for it in self.items if it.get("id") not in ids]
         relinked = 0
@@ -17852,9 +18469,19 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     def load_countdown(self, eng, it, slot=0):
         cd = it.setdefault("cd", P.cd_default())
-        if cd.get("tp") is None and P.cda_scene(cd) is not None:                 # a scene of the Countdown Arena plugin: rendered by CdaSource
+        cda_fail = getattr(P, "CDA_FAIL", {}) or {}
+        if cd.get("tp") is None and P.cda_scene(cd) is not None and not cda_fail.get("msg"):  # rendered by CdaSource
+            listener = self.feeds.start(it)
+            if listener is None or getattr(listener, "state", "") == "error":
+                # As in the classic player, a missing GLFW / OpenGL scene renderer falls back to the standard countdown.
+                eng.start_countdown(it, self.T)
+                return
             eng._end_cd()
-            self._live_on(eng, it, slot)
+            if not self.feeds.load(eng, it, slot):
+                if getattr(listener, "state", "") == "error":
+                    eng.start_countdown(it, self.T)
+                else:
+                    eng.start_synth(lambda n=self.item_name(it): waiting_picture(self.t("feed_wait"), n), fps=1)
         else:
             eng.start_countdown(it, self.T)
 
@@ -17893,6 +18520,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 continue
             if P.cap_is_direct(it) and not any(eng is composite for composite in composite_engs):
                 continue                    # direct camera playback does not use the shared feed
+            if (it.get("is_countdown") and P.cda_scene(it.get("cd") or {}) is not None
+                    and ls is not None and getattr(ls, "state", "") == "error"):
+                eng.start_countdown(it, self.T)              # scene failure: classic countdown fallback, never a permanent error card
+                continue
             if ls is None:
                 eng.start_synth(lambda m=self.t("feed_none"), n=self.item_name(it): waiting_picture(m, n), fps=1)
                 continue
@@ -17985,6 +18616,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         ip_loaded = getattr(self, "_ip_loaded_item", None)
         if ip_loaded is not None and ip_loaded.get("is_countdown") and P.cda_scene(ip_loaded.get("cd") or {}) is not None:
             keep.add(ip_loaded.get("id"))                # countdown-plugin scenes use a live feed in the item inspector
+        keep.update(self._cd_preview_ids)                   # an open countdown settings panel previews its animated scene
         keep.update(ent.get("ref") for ent in (getattr(self, "co_engs", {}) or {}).values() if ent.get("ref"))
         keep |= {it.get("id") for it in self.items if (it.get("cap") or {}).get("kind") in ("web", "spotify")}   # (a web page / call keeps running)
         keep.update((self.__dict__.get("_isf_dialogs") or {}).keys())
@@ -18377,7 +19009,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         a.setEnabled(bool(playing))
         m.addAction("⧉  " + self.T("ctx_duplicate"), self.duplicate_selected)
         m.addAction("✎  " + self.T("ctx_rename"), lambda: self.rename(r))
-        m.addAction("✕  " + self.T("ctx_remove"), self.delete_selected)
+        remove_ids = tuple(x["id"] for x in chosen)
+        m.addAction("✕  " + self.T("ctx_remove"), lambda _checked=False, ids=remove_ids: self.delete_selected(ids))
         m.addAction(self.T("btn_clear"), self.clear_list_ask)
         m.addSeparator()
 
@@ -20790,8 +21423,11 @@ def main():
     locale.setlocale(locale.LC_NUMERIC, "C")         # (libmpv needs it; Qt sets the user's locale)
     P.setup_diagnostics()
     P.diag_log("qt: interface start")
-    w = MainWindow(sys.argv[1] if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]) else None)
+    show = next((arg for arg in sys.argv[1:] if not arg.startswith("--") and os.path.isfile(arg)), None)
+    splash = not load_cfg().get("splash_off") and "--no-splash" not in sys.argv
+    w = MainWindow(show, startup_splash=splash)
     w.show()
+    QTimer.singleShot(0, w._startup_begin)
     sys.exit(app.exec())
 
 

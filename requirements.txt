@@ -1,6 +1,7 @@
-# Obrigatórias para a interface Qt por defeito / Required for the default Qt interface
+# Dependências base do motor e da interface Tk predefinida / Core engine and default Tk interface dependencies
 python-mpv
 screeninfo
+# Qt6 experimental interface only (run with python player.py --qt)
 PySide6-Essentials==6.7.3
 # Tkinter is also needed by the shared source engine / O motor partilhado também precisa do Tkinter (módulo do Python, não pip)
 # Opcionais (a app oferece instalá-las no arranque) / Optional (the app offers to install them on start-up)

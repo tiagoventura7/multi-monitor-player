@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Multi-Monitor Player — primary Qt6 interface (PySide6).
+Multi-Monitor Player — experimental Qt6 interface (PySide6), under active migration.
 
-The Qt interface shares the media engine, show format (.mmp), and feature modules with player.py. Each output renders its
-mpv player through the render API into an OpenGL texture; monitors, fullscreen windows and output taps reuse that picture.
-The former Tk interface is retained as an explicit compatibility fallback (`python player.py --classic`).
+The stable Tk interface is the default (`python player.py [show.mmp]`). Run the Qt6 migration explicitly with
+`python player.py --qt [show.mmp]`; the same engine, show format (.mmp), and feature modules are shared by both interfaces.
+Each Qt output renders its mpv player through the render API into an OpenGL texture; monitors and fullscreen windows reuse it.
 
-    python player.py [show.mmp]       # Qt6, default
-    python player.py --classic         # legacy Tk interface
-    python player_qt.py [show.mmp]     # Qt6 entry point
+    python player.py [show.mmp]       # stable Tk interface
+    python player.py --qt [show.mmp]   # Qt6 migration build
+    python player_qt.py [show.mmp]     # direct Qt6 entry point (PySide6 must be installed)
 """
 import ctypes
 import copy

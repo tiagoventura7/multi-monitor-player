@@ -6,9 +6,9 @@
 
 A media player for Windows, macOS and Linux built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
 
-Current version: **Beta V0.26** (each release also shows its internal build number, e.g. build v5.38.224).
+Current version: **Beta V0.73** (build v5.38.271).
 
-The interface is available in Portuguese and English (switch live, remembered between sessions).
+The stable Tk desktop interface is the default while the Qt 6 interface is being migrated. In Qt6, the preview monitor, output countdown and start-up hardware check may be unreliable; use Tk for the stable path. Test the Qt6 interface with `python player.py --qt`; both interfaces share the media engine and `.mmp` show format and are available in Portuguese and English.
 
 ### Features
 
@@ -20,6 +20,7 @@ The interface is available in Portuguese and English (switch live, remembered be
 - **NDI output** for every output and **NDI input** with live preview.
 - **Main/Backup synchronisation** between two computers, with file copy and automatic failover.
 - **Preview/Program view** (vMix / OBS style) with CUT, mini-windows, drag to reorder and rubber-band selection.
+- **Output Presets**: build Preview layouts from playlist items and existing outputs, then send them to Program with TAKE.
 - **Live captures through Media Foundation** (cameras, capture cards) with low latency, shared by every window (Windows).
 - **Screen and window capture** with low latency (Windows; GDI capture fed through the same low-latency path).
 - **ISF (Interactive Shader Format) input**: GLSL visual effects rendered on the graphics card, with a dedicated panel.
@@ -27,7 +28,7 @@ The interface is available in Portuguese and English (switch live, remembered be
 - **DMX / Art-Net pixel mapping**, including moving heads (Ayrton Diablo modes).
 - **Triggers**: vMix-style automations (When → State → Action: time, date, interval, app start, items, outputs, live inputs; play, stop, outputs, recording, Live Stream, NDI, Multiview, run a program, HTTP…), saved with the show or as a list of their own.
 - **Stems input**: several files of any kind (video, audio, pictures) on coloured lanes, each starting when you choose, played together as one item.
-- **Markers with comments** on the items' waveforms, jump between them, and **Loop between markers**; waveforms with a minutes:seconds ruler.
+- **Timeline markers with comments**: add them on Preview or output timelines, jump between them and loop between two. The selected-item preview shows a waveform for local files with audio.
 - **Google account** sign-in (YouTube and **Google Drive** input: play from the cloud or download).
 - Recording, virtual camera ("MMP - Virtual Camera", Windows), video call, undo / redo with action history, web control and a Bitfocus Companion API.
 - Background helper processes (ffmpeg, yt-dlp…) are closed together with the app.
@@ -51,7 +52,9 @@ Ready-to-run builds are compiled automatically by GitHub Actions for every new b
 ### Requirements (running from source)
 
 - Windows, macOS 11+ or Linux
-- Python 3.12
+- Python 3.12 with its **Tkinter module** (the default stable interface)
+- **PySide6 6.7.3** for the experimental Qt6 interface (`python player.py --qt`). It is listed in `requirements.txt`; the default Tk interface does not use it, and the app can offer to install it if needed.
+- On Linux, the Qt6 test path also needs Qt's native X11/GL libraries; the Debian/Ubuntu `.deb` declares those system dependencies, so it is the simplest option.
 - **libmpv**: on Windows put `mpv-2.dll` (or `libmpv-2.dll`) next to `player.py` (https://mpv.io/installation/); on Linux install `libmpv2` (or `libmpv1`); on macOS install mpv/IINA (Homebrew `brew install mpv` also works).
 - **ffmpeg**: next to `player.py` or on your `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
 - For NDI: the NDI runtime from NDI/Vizrt (https://ndi.video/tools/). `ndi-python` is optional: without it the app uses the runtime's own library directly.
@@ -64,7 +67,8 @@ Ready-to-run builds are compiled automatically by GitHub Actions for every new b
 git clone https://github.com/tiagoventura7/multi-monitor-player.git
 cd multi-monitor-player
 pip install -r requirements.txt
-python player.py
+python player.py          # stable Tk interface (default)
+python player.py --qt     # experimental Qt6 migration interface
 ```
 
 To build a standalone `.exe` on Windows, run `criar_executavel.bat` (PyInstaller). The macOS and Linux packages are built by the workflow in `.github/workflows/build.yml`.
@@ -91,9 +95,9 @@ Created by Tiago Ventura.
 
 Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
 
-Versão atual: **Beta V0.26** (cada release indica também o número de build interno, p. ex. build v5.38.224).
+Versão atual: **Beta V0.73** (build v5.38.271).
 
-A interface está disponível em português e inglês (muda-se em qualquer momento e fica guardada entre sessões).
+A interface Tk estável é a principal enquanto a interface Qt 6 continua em migração. No Qt6, o monitor de pré-visualização, a contagem decrescente nos outputs e a verificação de hardware ao arrancar podem não funcionar de forma fiável; usa Tk para uma utilização estável. Para testar o Qt6, executa `python player.py --qt`; as duas interfaces partilham o motor multimédia e o formato de shows `.mmp` e estão disponíveis em português e inglês.
 
 ### Funcionalidades
 
@@ -105,6 +109,7 @@ A interface está disponível em português e inglês (muda-se em qualquer momen
 - **Saída NDI** de cada output e **entrada NDI** com pré-visualização.
 - **Sincronização Main/Backup** entre dois computadores, com cópia de ficheiros e failover automático.
 - **Vista Preview/Program** (estilo vMix / OBS) com CUT, mini-janelas, arrastar para reordenar e seleção por retângulo.
+- **Presets por output**: compõe layouts de Preview com itens da lista e outputs existentes e envia-os para Program com TAKE.
 - **Capturas em direto via Media Foundation** (câmaras, placas de captura) com baixa latência, partilhadas por todas as janelas (Windows).
 - **Captura de ecrã e de janela** com baixa latência (Windows; captura GDI pelo mesmo caminho de baixa latência).
 - **Input ISF (Interactive Shader Format)**: efeitos visuais GLSL desenhados pela placa gráfica, com painel próprio.
@@ -112,7 +117,7 @@ A interface está disponível em português e inglês (muda-se em qualquer momen
 - **Pixel mapping DMX / Art-Net**, incluindo robots (modos Ayrton Diablo).
 - **Triggers**: automações estilo vMix (Quando → Estado → Ação: hora, data, intervalo, arranque, itens, outputs, inputs em direto; reproduzir, parar, outputs, gravação, Live Stream, NDI, Multiview, executar um programa, HTTP…), guardados com o show ou numa lista à parte.
 - **Input Stems**: vários ficheiros de qualquer tipo (vídeo, áudio, imagem) em linhas coloridas, cada um a começar quando quiseres, tocados juntos como um só item.
-- **Marcadores com comentários** na waveform dos itens, saltar entre eles e **Loop entre marcadores**; waveforms com régua de minutos e segundos.
+- **Marcadores na linha do tempo, com comentários**: adiciona-os no Preview ou nos outputs, salta entre eles e faz loop entre dois. A pré-visualização do item mostra uma waveform para ficheiros locais com áudio.
 - Sessão com a **Conta Google** (YouTube e input **Google Drive**: reproduzir da nuvem ou transferir).
 - Gravação, câmara virtual ("MMP - Virtual Camera", Windows), videochamada, anular / refazer com histórico de ações, controlo web e API para Bitfocus Companion.
 - Os processos auxiliares (ffmpeg, yt-dlp…) fecham juntamente com a app.
@@ -136,7 +141,9 @@ As versões prontas a usar são compiladas automaticamente pelo GitHub Actions e
 ### Requisitos (a partir do código)
 
 - Windows, macOS 11+ ou Linux
-- Python 3.12
+- Python 3.12 com o módulo **Tkinter** (a interface estável predefinida)
+- **PySide6 6.7.3** para a interface Qt6 experimental (`python player.py --qt`). Está incluído em `requirements.txt`; a interface Tk predefinida não o usa e a app pode oferecer-se para o instalar se for preciso.
+- No Linux, o teste Qt6 também precisa das bibliotecas nativas de Qt para X11/GL; o `.deb` de Debian/Ubuntu declara essas dependências do sistema, por isso é a opção mais simples.
 - **libmpv**: no Windows coloca `mpv-2.dll` (ou `libmpv-2.dll`) na mesma pasta que `player.py` (https://mpv.io/installation/); no Linux instala `libmpv2` (ou `libmpv1`); no macOS instala o mpv/IINA (também serve `brew install mpv`).
 - **ffmpeg**: na mesma pasta que `player.py` ou no `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
 - Para NDI: o runtime NDI da NDI/Vizrt (https://ndi.video/tools/). O `ndi-python` é opcional: sem ele a app usa diretamente a biblioteca do runtime.
@@ -149,7 +156,8 @@ As versões prontas a usar são compiladas automaticamente pelo GitHub Actions e
 git clone https://github.com/tiagoventura7/multi-monitor-player.git
 cd multi-monitor-player
 pip install -r requirements.txt
-python player.py
+python player.py          # interface Tk estável (predefinida)
+python player.py --qt     # interface Qt6 experimental em migração
 ```
 
 Para criar um `.exe` independente no Windows, executa `criar_executavel.bat` (PyInstaller). Os pacotes de macOS e Linux são criados pelo workflow `.github/workflows/build.yml`.

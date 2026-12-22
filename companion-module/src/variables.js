@@ -16,7 +16,7 @@ function defs(self) {
 		{ variableId: 'selected_name', name: 'Selected item name' },
 		{ variableId: 'mute_all', name: 'General mute (on / off)' },
 		{ variableId: 'blackout', name: 'Blackout (on / off)' },
-		{ variableId: 'release', name: 'Player release (e.g. Beta V0.39)' },
+		{ variableId: 'release', name: 'Player release (e.g. Beta V0.72)' },
 		{ variableId: 'countdown', name: 'First countdown: time shown' },
 		{ variableId: 'countdown_state', name: 'First countdown: Running / Paused / Done' },
 	]
@@ -34,7 +34,7 @@ function defs(self) {
 			{ variableId: `out${n}_mute`, name: `Output ${n}: mute (on / off)` },
 			{ variableId: `out${n}_on`, name: `Output ${n}: window on (on / off)` },
 			{ variableId: `out${n}_rec`, name: `Output ${n}: recording time (or empty)` },
-			{ variableId: `out${n}_engine`, name: `Output ${n}: video engine (dual / classic)` },
+			{ variableId: `out${n}_engine`, name: `Output ${n}: video engine (Qt / dual / classic)` },
 			{ variableId: `out${n}_loop`, name: `Output ${n}: Loop of the item on air (on / off)` },
 			{ variableId: `out${n}_vcam`, name: `Output ${n}: virtual camera (on / off)` },
 			{ variableId: `out${n}_ndi`, name: `Output ${n}: NDI (on / off)` },

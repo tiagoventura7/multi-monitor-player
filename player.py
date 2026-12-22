@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.266)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.271)
 ------------------------------------------------------------------
-- Control interface on one screen (Tkinter, very light); two independent fullscreen
-  outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
+- Tk control interface is the default while the Qt6 migration continues; try the Qt interface with --qt. Multiple independent
+  fullscreen outputs on other screens, each one rendered by libmpv.
 - Each output has its own screen picker, on/off button, monitor, progress bar,
   times (current / total / remaining) and play / pause / stop buttons.
 - A screen chosen for one output is disabled for the other.
@@ -615,6 +615,7 @@ locale.setlocale(locale.LC_NUMERIC, "C")  # required by libmpv
 # --- Dependencies: check at start, offer to install what is missing (pip) ------------------------------------------
 # (import name, pip name, required?, what it is for)
 _DEPS = [
+    ("PySide6", "PySide6-Essentials==6.7.3", True, "Qt6 desktop interface (OpenGL, Widgets)"),
     ("mpv", "python-mpv", True, "video / audio engine (also needs mpv-2.dll next to this file)"),
     ("screeninfo", "screeninfo", True, "screen list"),
     ("numpy", "numpy", False, "NDI output, crossfade, Virtual Camera"),
@@ -3460,7 +3461,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.266":
+            if fh.read().strip() == "v5.38.271":
                 return
     except OSError:
         pass
@@ -3469,7 +3470,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.266")
+                fh.write("v5.38.271")
         except OSError:
             pass
         try:
@@ -3509,6 +3510,10 @@ def _mac_tk_guard():
     works (python.org framework build, Homebrew with python-tk) or explain what to install."""
     if not IS_MAC or FROZEN or os.environ.get("MMP_REEXEC") or os.environ.get("MMP_TK_PROBE"):
         return
+    if any(arg in sys.argv for arg in ("--make-icon", "--prepare-libmpv", "--mmp-uninstall-cleanup", "--setup")):
+        return                                      # these utility commands do not open Tk windows
+    if "--qt" in sys.argv and "--classic" not in sys.argv and os.environ.get("PLAYER_AUTOINSTALL", "").lower() in ("yes", "no"):
+        return                                      # explicit Qt startup in these modes never opens the Tk dependency dialog
     exe = os.path.realpath(sys.executable)
     if not (exe.startswith("/Library/Developer/CommandLineTools") or exe.startswith("/usr/bin") or exe.startswith("/Applications/Xcode")):
         return
@@ -3617,7 +3622,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.266")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.271")}
     except OSError:
         skipped = set()
 
@@ -3632,7 +3637,10 @@ def _ensure_dependencies():
             return importlib.util.find_spec(name) is not None
         except Exception:
             return False
-    missing = [d for d in list(_DEPS) + list(_TOOLS) if not present(d[0]) and (d[2] or d[1] not in skipped)
+    deps = list(_DEPS)
+    if "--qt" not in sys.argv or "--classic" in sys.argv:
+        deps = [d for d in deps if d[0] != "PySide6"]
+    missing = [d for d in deps + list(_TOOLS) if not present(d[0]) and (d[2] or d[1] not in skipped)
                and not (IS_WIN and d[0] == "@vcam" and mode != "yes")]            # (Windows: the camera installs itself, see _vcam_auto_start)
     if IS_MAC and platform.machine() != "arm64":         # ndi-python has no package for Intel Macs (only Apple silicon, and an old one for Python 3.10)
         missing = [d for d in missing if d[0] != "NDIlib"]
@@ -3661,7 +3669,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.266\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.271\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3744,7 +3752,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.266\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.271\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4127,7 +4135,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.266 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.271 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18334,8 +18342,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.266"
-APP_VERSION = "Beta V0.68"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.271"
+APP_VERSION = "Beta V0.73"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18343,7 +18351,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.266» / «...-build-v5.38.266-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.271» / «...-build-v5.38.271-...» -> (5, 38, 270); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -58482,7 +58490,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.266", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.271", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -65798,15 +65806,15 @@ def zlib_crc(text):
 
 
 if __name__ == "__main__":
-    if "--qt" in sys.argv or "--tk" not in sys.argv and qt6_only():                          # the new Qt6 interface (player_qt.py), on this same engine
-        if "--qt" in sys.argv:
-            sys.argv.remove("--qt")
+    if ("--qt" in sys.argv or qt6_only()) and "--classic" not in sys.argv and "--tk" not in sys.argv:   # Qt6 (player_qt.py), same engine
+        sys.argv[:] = [sys.argv[0]] + [a for a in sys.argv[1:] if a != "--qt"]
+        _dup_start_guard()
         sys.modules.setdefault("player", sys.modules["__main__"])
         import player_qt
         player_qt.main()
         sys.exit(0)
-    if "--tk" in sys.argv:
-        sys.argv.remove("--tk")
+    # Tk is the stable default during the Qt6 migration; --classic / --tk force it (also in the Qt6-only package).
+    sys.argv[:] = [sys.argv[0]] + [a for a in sys.argv[1:] if a not in ("--classic", "--qt", "--tk")]
     _dup_start_guard()
     setup_diagnostics()
     if IS_WIN:

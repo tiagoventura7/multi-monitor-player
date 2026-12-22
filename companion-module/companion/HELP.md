@@ -1,6 +1,6 @@
 ## Multi-Monitor Player
 
-Controls the **Multi-Monitor Player** (Windows multi-output media player) over its HTTP control API.
+Controls the **Multi-Monitor Player** (cross-platform multi-output media player) over its HTTP control API.
 
 ### What's new in 2.0.0
 - **Play** (resume a paused output / play its next item), **Play all**, **Stop all**
@@ -18,14 +18,14 @@ Controls the **Multi-Monitor Player** (Windows multi-output media player) over i
 - Select next / previous item (the arrow-key selection), separate from Play next / previous item
 - PiP 1–4: action, feedback, variables (`outN_pip1…4`) and preset buttons
 - Any Shortcuts-window action can be triggered from a button
-- `outN_engine` shows whether the output uses the dual-deck engine
+- `outN_engine` reports the renderer (`qt`, `dual`, or `classic`), depending on which interface owns the output
 
 ### Setup
 1. Start the Multi-Monitor Player (Beta V0.39 — build v5.38.237 — or newer). The control API starts with it on **port 47810**.
 2. In this connection set **Player IP** (`127.0.0.1` if Companion runs on the same computer) and **Port** (47810).
 3. If an API key is set in the player (`api_key` in its config), type the same key here.
 
-The player's Windows firewall must allow incoming connections on port 47810 when Companion runs on another computer.
+The host computer's firewall must allow incoming connections on port 47810 when Companion runs on another computer.
 
 ### Actions
 - Play item (number in the playlist) · Select item · GO (play the selected item)

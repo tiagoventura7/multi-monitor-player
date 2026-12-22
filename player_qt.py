@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (QRadioButton, QGroupBox, QTreeWidget, QTreeWidget
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QSpinBox, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
                                QScrollArea, QSlider, QSplitter, QTableWidget, QTableWidgetItem, QHeaderView,
-                               QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget, QSizePolicy)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLTexture, QOpenGLTextureBlitter
 
@@ -437,6 +437,11 @@ def qss(th):
     QRadioButton:disabled {{ color:{th['MUTED']}; }}
     QTableWidget {{ background:{th['TREE_BG']}; border:0; font-size:11pt; selection-background-color:{th['ROW_SELECTED']};
                     selection-color:{th['FG']}; outline:0; }}
+    QTabWidget::pane {{ background:{th['BG']}; border:1px solid {th['LINE']}; top:-1px; }}
+    QTabBar {{ qproperty-drawBase:0; }}
+    QTabBar::tab {{ background:{th['PANEL']}; color:{th['MUTED']}; padding:5px 14px; border:0; margin-right:1px; }}
+    QTabBar::tab:hover {{ background:{th['PICKER_ACTIVE']}; }}
+    QTabBar::tab:selected {{ background:{th['BG']}; color:{th['FG']}; border-top:2px solid {th['ACCENT']}; }}
     QHeaderView::section {{ background:{th['TREE_HEAD']}; color:{th['MUTED']}; border:0; padding:6px; font-weight:bold; font-size:9pt; }}
     QListWidget {{ background:{th['TREE_BG']}; border:0; outline:0; }}
     QScrollBar:vertical {{ background:{th['SCROLL_BG']}; width:12px; margin:0; }}
@@ -6756,8 +6761,16 @@ class OutputAudio:
             m.command("af", "set", (spec + "," if spec else "") + P.VU_AF)
             self._af_key = (id(m), fx, json.dumps(ar, sort_keys=True))
             m.audio_samplerate = int(ar.get("sr") or 0)
-            m.audio_format = {16: "s16", 24: "s24", 32: "s32"}.get(int(ar.get("bits") or 0), "no")
             m.volume_gain = 0.0
+            fmt = {16: "s16", 24: "s24", 32: "s32"}.get(int(ar.get("bits") or 0))
+            # (the device's own format: newer libmpv refuses «no» for audio-format -> try the forms it knows, quietly,
+            #  as the classic interface's safe setter; it was logged as «could not apply» on every start)
+            for v in ((fmt,) if fmt else ("no", "", "auto")):
+                try:
+                    m.audio_format = v
+                    break
+                except Exception:
+                    continue
         except Exception as exc:
             P.diag_log(f"audio routing {self.name.text()} (qt): could not apply ({exc})")
 
@@ -7107,7 +7120,8 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
         self.audio_lbl.setProperty("kind", "devbox")
         self.audio_lbl.setAlignment(Qt.AlignCenter)
         self.audio_lbl.setWordWrap(True)
-        self.audio_lbl.setFixedWidth(160)
+        self.audio_lbl.setMaximumWidth(188)          # like Tk: natural width, wraps only past the monitor width (PV_W - 12)
+        self.audio_lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)   # grows to its wrapped height (no clipped 2nd line)
         al.addWidget(self.audio_lbl, 0, Qt.AlignHCenter)
         mid.addWidget(self.arow)
         self.view = VideoView(self.eng, T("mon_title"))
@@ -7553,6 +7567,37 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
                                     P.THEMES[self.win.theme]["FG"]))
         self.on_btn.setText(P._ico_split(T("out_off" if self.on_btn.isChecked() else "out_on"))[1])
         self.fill_screens()
+        # (the texts made once when the card was built: language change -> the same texts as the classic interface)
+        try:
+            self.mute.setText(T("out_mute_lbl"))
+            for rk, key in (("ndi", "btn_ndi_opts"), ("tc", "btn_tc"), ("stats", "stats_btn"), ("mouse", "show_mouse"),
+                            ("rtmp", "btn_rtmp_out"), ("rec", "btn_rec")):
+                b = self.row_btns.get(rk)
+                if b is not None:
+                    b.setText(P._ico_split(T(key))[1] if P._ico_split(T(key))[0] else T(key))
+            for key, items in (("res_label", None), ("fps_label", None),
+                               ("depth_label", [T("depth_8"), T("depth_10")]),
+                               ("rs_label", [T("rs_" + k) for k, _s, _d in P.OUT_SCALERS])):
+                cb = self.combos.get(key)
+                if cb is None:
+                    continue
+                if items is None:                      # (editable: only the «Original» entry is a text)
+                    if cb.count():
+                        was = cb.currentIndex()
+                        cb.blockSignals(True)
+                        cb.setItemText(0, T("opt_original"))
+                        if was == 0:
+                            cb.setEditText(T("opt_original"))
+                        cb.blockSignals(False)
+                    continue
+                for i, txt in enumerate(items[:cb.count()]):
+                    cb.setItemText(i, txt)
+            for i, c in enumerate(P.XT_TYPES[:self.xtype.count()]):
+                self.xtype.setItemText(i, T("xt_" + c))
+            if self.src is None and hasattr(self, "ar_label"):
+                self.audio_lbl.setText(self.ar_label())
+        except Exception as exc:
+            P.diag_log(f"qt card retranslate: {exc}")
 
     def fill_screens(self):
         scs = QGuiApplication.screens()
@@ -18741,6 +18786,8 @@ class NetMixin:
 
     def _sync_style(self):
         s = self._sy()
+        if hasattr(self, "show_path"):
+            self._title()                              # (the title shows [MAIN] / [BACKUP], as the classic interface)
         th = P.THEMES[self.theme]
         bg = {"main": th["RED"], "backup": th["GREEN"]}.get(s["role"])
         self.sync_btn.setStyleSheet(f"background:{bg}; color:white;" if bg else "")
@@ -19765,6 +19812,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         lb = getattr(self, "_toast", None)
         if lb is None:
             lb = self._toast = QLabel(self)
+            lb.setAttribute(Qt.WA_TransparentForMouseEvents, True)      # (never in the way of a click on the buttons under it)
             lb.setStyleSheet(f"background:{P.THEMES[self.theme]['PANEL']}; color:{P.THEMES[self.theme]['FG']};"
                              f" border:1px solid {P.THEMES[self.theme]['LINE']}; padding:4px 10px;")
             self._toast_t = QTimer(self)
@@ -19772,7 +19820,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self._toast_t.timeout.connect(lb.hide)
         lb.setText(str(msg))
         lb.adjustSize()
-        lb.move(12, self.height() - lb.height() - 12)
+        lb.setMaximumWidth(max(200, self.width() // 2))
+        lb.adjustSize()
+        # (bottom centre: between the list's transport buttons and the outputs' Play / Stop, not over them)
+        lb.move(max(12, (self.width() - lb.width()) // 2), self.height() - lb.height() - 12)
         lb.raise_()
         lb.show()
         self._toast_t.start(4000)
@@ -21774,6 +21825,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
     def _set_lang(self, code):
         if code != self.lang:
+            old = self.lang
             self.lang = code
             save_cfg({"lang": self.lang})
             try:
@@ -21781,6 +21833,80 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             except Exception:
                 pass
             self.retranslate()
+            self._retranslate_all(old, code)
+
+    def _retranslate_all(self, old, new):
+        """Language change: every text still in the old language anywhere in the app's open windows (buttons, labels, boxes,
+        group titles, tabs, list entries, window titles) becomes the new language's text for the same key - as the classic
+        interface, where a language change rebuilds the whole window. Texts made once while building a panel were left in
+        the language the app started with."""
+        from PySide6.QtWidgets import QAbstractButton
+        rev = {}
+        for src in (QS.get(old, {}), P.STR.get(old, {})):
+            for k, v in src.items():
+                if not isinstance(v, str) or not v.strip() or "{" in v:
+                    continue
+                for form in (v, P._ico_split(v)[1], v.rstrip("…").rstrip(), v.rstrip(":")):
+                    if form and form.strip() and form not in rev:
+                        rev[form] = k
+
+        def conv(text):
+            if not text:
+                return None
+            for lead in ("", "✓  ", "     ", "● "):
+                if lead and not text.startswith(lead):
+                    continue
+                body = text[len(lead):]
+                k = rev.get(body)
+                if k is None:
+                    continue
+                nv = QS.get(new, {}).get(k) or P.STR.get(new, {}).get(k)
+                ov = QS.get(old, {}).get(k) or P.STR.get(old, {}).get(k)
+                if not nv or nv == ov:
+                    return None
+                if body == ov:
+                    out = nv
+                elif body == P._ico_split(ov)[1]:
+                    out = P._ico_split(nv)[1] if P._ico_split(nv)[0] else nv
+                elif body == ov.rstrip("…").rstrip():
+                    out = nv.rstrip("…").rstrip()
+                else:
+                    out = nv.rstrip(":")
+                return lead + out
+            return None
+        for w in QApplication.allWidgets():
+            try:
+                if isinstance(w, (QAbstractButton, QLabel)):
+                    t = conv(w.text())
+                    if t is not None:
+                        w.setText(t)
+                elif isinstance(w, QGroupBox):
+                    t = conv(w.title())
+                    if t is not None:
+                        w.setTitle(t)
+                elif isinstance(w, QComboBox):
+                    for i in range(w.count()):
+                        t = conv(w.itemText(i))
+                        if t is not None:
+                            w.setItemText(i, t)
+                elif isinstance(w, QTabWidget):
+                    for i in range(w.count()):
+                        t = conv(w.tabText(i))
+                        if t is not None:
+                            w.setTabText(i, t)
+                if w.isWindow() and w is not self:
+                    t = conv(w.windowTitle())
+                    if t is not None:
+                        w.setWindowTitle(t)
+                tip = w.toolTip()
+                if tip:
+                    t = conv(tip)
+                    if t is not None:
+                        w.setToolTip(t)
+            except RuntimeError:
+                pass
+            except Exception as exc:
+                P.diag_log(f"qt retranslate: {exc}")
 
     def _about(self):
         AboutDialog(self).exec()
@@ -21842,6 +21968,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.pip_play(output, it, number)
 
     def _cell_clicked(self, r, c):
+        self._select(r)                                # (the same cell again: currentCellChanged does not fire)
         if 0 <= r < len(self.items) and c == 0 and self.wave_eligible(self.items[r]):
             self.wave_toggle(self.items[r])            # (the arrow: the item's waveform under its row)
             return
@@ -21961,6 +22088,12 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.ip_view.note = self.T("ip_placeholder")
         for o in self.outs:
             o.retranslate()
+        if getattr(self, "pg_chks", None):              # (Preview/Program: the PROGRAM output's boxes under the list)
+            for c, key in zip(self.pg_chks, ("btn_ndi_out", None, None, "btn_tc", "stats_btn")):
+                if key:
+                    txt = ("📊 " if key == "stats_btn" else "") + self.T(key)
+                    ic_, rest = P._ico_split(txt)
+                    c.setText(rest if ic_ else txt)
         self._set_view(self.view_cb.currentIndex(), save=False)
         self.refresh_rows()
         self._title()
@@ -21984,8 +22117,12 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._set_lang("en" if self.lang == "pt" else "pt")
 
     def _title(self):
+        # (the classic interface's title: «Multi-Monitor Player — show.mmp  [MAIN]»)
         f = os.path.basename(self.show_path) if self.show_path else ""
-        self.setWindowTitle(f"{self.t('title')} — {P.APP_VERSION}" + (f" — {f}" if f else "") + (" *" if self.dirty else ""))
+        sync = getattr(self, "sync", None)
+        role = sync.get("role", "off") if isinstance(sync, dict) else "off"
+        tag = {"main": "  [MAIN]", "backup": "  [BACKUP]"}.get(role, "")
+        self.setWindowTitle(self.T("app_title") + (f" — {f}" if f else "") + tag)
 
     def mark_dirty(self):
         self.dirty = True
@@ -23544,7 +23681,9 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
     def _select(self, r):
         if r is None or r < 0:
             return
-        changed = r != self.sel
+        # (also when the row number is the same but the info panel shows another item / nothing: an item just added is
+        #  row 0 = the old selection, and clicking it never filled the panel under the preview)
+        changed = r != self.sel or (0 <= r < len(self.items) and getattr(self, "_ip_loaded_item", None) is not self.items[r])
         self.sel = r
         if changed:
             if self.stack.currentIndex() == 2:
@@ -23887,7 +24026,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         add_flag("col_f1", "f1")
         add_flag("col_fl", "fl")
 
-        for key, label in (("fade_in", "fade_in"), ("fade_out", "fade_out")):
+        for key, label in (("fade_in", "col_fade_in"), ("fade_out", "col_fade_out")):
             active = all(bool(x.get(key + "_on")) for x in media)
             duration = float(media[0].get(key) or 0) / 1000.0
             sub = menu.addMenu(self.T(label))
@@ -26053,6 +26192,37 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 _QT_TR = []
 
 
+class _OnScreen(QObject):
+    """Every dialog / tool window opens inside the screen's free area (above the Windows taskbar), as the classic interface's
+    windows: one taller than the screen is shortened (its contents scroll) and one past an edge is moved back in."""
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.Show and isinstance(obj, QDialog) and obj.isWindow():
+            QTimer.singleShot(0, lambda o=obj: keep_on_screen(o))
+        return False
+
+
+def keep_on_screen(w):
+    try:
+        scr = w.screen() or QGuiApplication.primaryScreen()
+        if scr is None or not w.isVisible() or w.isMaximized() or w.isFullScreen():
+            return
+        ag = scr.availableGeometry()
+        fg = w.frameGeometry()
+        extra_h, extra_w = fg.height() - w.height(), fg.width() - w.width()
+        if fg.height() > ag.height():
+            w.resize(w.width(), max(w.minimumHeight(), ag.height() - extra_h))
+        if fg.width() > ag.width():
+            w.resize(max(w.minimumWidth(), ag.width() - extra_w), w.height())
+        fg = w.frameGeometry()
+        x = min(max(fg.x(), ag.left()), ag.right() + 1 - fg.width())
+        y = min(max(fg.y(), ag.top()), ag.bottom() + 1 - fg.height())
+        if (x, y) != (fg.x(), fg.y()):
+            w.move(x + (w.x() - fg.x()), y + (w.y() - fg.y()))
+    except Exception as exc:
+        P.diag_log(f"qt keep_on_screen: {exc}")
+
+
 def qt_translate(lang):
     """Qt's own texts (Yes / No / Cancel, the file windows, the copy / paste menus) in the app's language, as the classic
     interface's native windows: Qt's translation files for that language (pt: Portugal's, else Brazil's)."""
@@ -26075,6 +26245,8 @@ def qt_translate(lang):
 
 def main():
     app = QApplication.instance() or QApplication(sys.argv)
+    app._on_screen = _OnScreen(app)
+    app.installEventFilter(app._on_screen)          # dialogs never open under the taskbar / past the screen's edge
     locale.setlocale(locale.LC_NUMERIC, "C")         # (libmpv needs it; Qt sets the user's locale)
     try:
         P._dup_start_guard()

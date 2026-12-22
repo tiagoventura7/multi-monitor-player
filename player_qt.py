@@ -172,14 +172,14 @@ def res_combo(value, on_apply, T=None):
     cb.setEditable(True)
     cb.addItems(list(P.INPUT_RESOLUTIONS))
     cb.setInsertPolicy(QComboBox.NoInsert)
-    cb.setCurrentText(P.ss_clean_res(value) or P.INPUT_RES_DEFAULT)
+    cb.setCurrentText(P.input_res_clean(value) or P.INPUT_RES_DEFAULT)
     cb.setFixedWidth(110)
     if T is not None:
         cb.setToolTip(T("res_typed_tip"))
     cur = {"v": cb.currentText()}
 
     def apply(*_a):
-        r = P.ss_clean_res(cb.currentText())
+        r = P.input_res_clean(cb.currentText())
         if r is None:
             cb.setCurrentText(cur["v"])
             return
@@ -10667,7 +10667,7 @@ class SpecialItems:
         cfg = it.get("ss") or {}
         fx = (cfg.get("fx") or {}).get(view["path"])
         try:
-            w, h = (int(v) for v in (cfg.get("res") or "1280x720").split("x"))
+            w, h = P.input_res_wh(cfg.get("res"))
         except ValueError:
             w, h = 1280, 720
         f = P.ssfx_filters(fx, w, h) if fx else []

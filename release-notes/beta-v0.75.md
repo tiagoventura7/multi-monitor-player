@@ -17,7 +17,7 @@ Ajustes pedidos para as duas interfaces (clássica e Qt6). A interface clássica
 
 **Countdown, Teleponto, ISF e Slideshow**
 - Cada um tem agora um campo Resolução com resoluções predefinidas (1920x1080, 1280x720, 2560x1440, 3840x2160, 854x480, 1080x1920, 720x1280, 1080x1080, 1024x1024).
-- Também se pode escrever outra resolução (largura x altura) e carregar em Enter. Uma resolução inválida é recusada.
+- A resolução é totalmente personalizável, como nos outputs: escreve-se qualquer largura x altura (por exemplo 1366x768, 1000x1000, 2048x858 ou 1080x1350, de 1 a 16384) e carrega-se em Enter, e fica guardada tal como foi escrita. Um texto que não seja largura x altura é recusado.
 - 1920x1080 é a resolução predefinida dos novos itens.
 
 **Interface Qt6**
@@ -40,7 +40,7 @@ Requested adjustments for both interfaces (classic and Qt6). The classic interfa
 
 **Countdown, Teleprompter, ISF and Slideshow**
 - Each now has a Resolution box with preset resolutions (1920x1080, 1280x720, 2560x1440, 3840x2160, 854x480, 1080x1920, 720x1280, 1080x1080, 1024x1024).
-- Another resolution can also be typed (width x height), followed by Enter. An invalid resolution is refused.
+- The resolution is fully customisable, as for the outputs: type any width x height (for example 1366x768, 1000x1000, 2048x858 or 1080x1350, from 1 to 16384) and press Enter, and it is kept exactly as typed. A text that is not width x height is refused.
 - 1920x1080 is the default resolution for new items.
 
 **Qt6 interface**

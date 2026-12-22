@@ -7374,11 +7374,24 @@ INPUT_RES_DEFAULT = "1920x1080"
 ISF_SIZES = INPUT_RESOLUTIONS
 
 
+INPUT_RES_MAX = 16384
+
+
+def input_res_clean(v):
+    """A generated input's resolution as typed, fully free like an output's: any width x height ('1920 x 1080', '1000×1000',
+    '1366X768'...) -> '1920x1080', exactly as written (1 to 16384 each); None when it is not a WxH."""
+    c = parse_canvas(v) if isinstance(v, str) else None
+    if not c or not (1 <= c[0] <= INPUT_RES_MAX and 1 <= c[1] <= INPUT_RES_MAX):
+        return None
+    return f"{c[0]}x{c[1]}"
+
+
 def input_res_wh(v, default=INPUT_RES_DEFAULT):
-    """A generated input's picture size as (w, h): 'WxH' cleaned (even numbers, 64..7680), else the default."""
-    r = ss_clean_res(v) or default
+    """The size the input's picture is DRAWN at: its resolution, made even (4:2:0 video needs it; 1081 -> 1080) and at least
+    16 - the resolution itself stays as typed."""
+    r = input_res_clean(v) or default
     w, h = (int(x) for x in r.split("x"))
-    return w, h
+    return max(16, w - (w & 1)), max(16, h - (h & 1))
 ISF_FPS = ("30", "25", "50", "60", "24")
 ISF_LIBRARY = {
 "Plasma": r'''/*{
@@ -7842,7 +7855,7 @@ def cap_clean(raw):
         c["params"] = isf_params_clean(raw.get("params"))
         if not c["src"] and c["lib"]:
             c["src"] = ISF_LIBRARY[c["lib"]]
-        c["size"] = ss_clean_res(c.get("size")) or INPUT_RES_DEFAULT      # (a size from the list or typed in: any WxH)
+        c["size"] = input_res_clean(c.get("size")) or INPUT_RES_DEFAULT   # (a size from the list or typed in: any WxH)
         if c["fps"] not in ISF_FPS:
             c["fps"] = "30"
     if c["kind"] == "web":                                              # «Browser»: page address, own browser profile, sound source
@@ -10641,7 +10654,7 @@ class IsfSource(MFCaptureSource):
         super().__init__(cap, on_change)
         self.cap = cap
         try:
-            self.W, self.H = (max(16, min(7680, int(x)) & ~1) for x in str(cap.get("size") or "1280x720").lower().split("x"))
+            self.W, self.H = input_res_wh(cap.get("size"))      # (any size typed in; drawn at even numbers)
         except ValueError:
             self.W, self.H = 1280, 720
         self.fps = float(cap.get("fps") or 30) or 30.0
@@ -27401,7 +27414,7 @@ def ss_clean_cfg(raw):
     num("fit_total", 0, 86400)
     if raw.get("trans_type") in SS_TRANSITIONS:
         cfg["trans_type"] = raw["trans_type"]
-    cfg["res"] = ss_clean_res(raw.get("res")) or cfg["res"]
+    cfg["res"] = input_res_clean(raw.get("res")) or cfg["res"]
     if isinstance(raw.get("conv_on"), bool):
         cfg["conv_on"] = raw["conv_on"]
     for key, lo, hi in (("conv_vbr", 0, 200000), ("conv_abr", 32, 640), ("conv_asr", 8000, 192000)):
@@ -27749,7 +27762,7 @@ class SsListView:
 
 def ss_convert_cmd(ffmpeg, plan, cfg, wav, out):
     """ffmpeg command that renders the whole slideshow (the plan: order, clip lengths, transition) to one MP4."""
-    w, h = (int(v) for v in cfg["res"].split("x"))
+    w, h = input_res_wh(cfg["res"])
     fps, t, ttype = float(cfg["conv_fps"]), plan["trans"], cfg["trans_type"]
     clips, media, kinds = plan["clips"], plan["media"], plan["kinds"]
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
@@ -27863,7 +27876,7 @@ def ss_transition_key(a, b, ttype, t, res):
 
 def ss_render_transition(ffmpeg, a, b, ttype, t, res, out):
     """One short clip (about a second): the end of slide a cross-faded into the start of slide b. True when made."""
-    w, h = (int(v) for v in res.split("x"))
+    w, h = input_res_wh(res)
 
     def inp(s, tail):
         if s["kind"] == "image":
@@ -28203,7 +28216,7 @@ def cd_clean(raw):
                     v = m.get(key)
                     if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
                         cd["msgs"][i][key] = float(v)
-    cd["res"] = ss_clean_res(raw.get("res")) or INPUT_RES_DEFAULT
+    cd["res"] = input_res_clean(raw.get("res")) or INPUT_RES_DEFAULT
     return cd
 
 
@@ -44070,7 +44083,7 @@ class App:
             self.status_t("isf_saved", p=f)
 
         def on_size(_e=None):
-            typed = ss_clean_res(size_var.get())
+            typed = input_res_clean(size_var.get())
             if typed is None:                              # (not a WxH: back to the size it has)
                 size_var.set(it["cap"].get("size") or INPUT_RES_DEFAULT)
                 return
@@ -45049,7 +45062,7 @@ class App:
     def _ss_fx_set(self, player, fx, res):
         """Per-file slideshow effects as a labelled filter IN FRONT of the output's own chain (canvas / transforms stay as they are)."""
         try:
-            w, h = (int(v) for v in (res or "1280x720").split("x"))
+            w, h = input_res_wh(res)
         except ValueError:
             w, h = 1280, 720
         f = ssfx_filters(fx, w, h)
@@ -63115,12 +63128,12 @@ class App:
     def _res_box(self, parent, value, on_apply, width=11):
         """A resolution box for the generated inputs: the usual sizes in the list, or any WxH typed in (Enter / leaving the box
         applies it; an invalid text goes back to the current size). on_apply(«WxH») is called only on a real change."""
-        var = tk.StringVar(value=ss_clean_res(value) or INPUT_RES_DEFAULT)
+        var = tk.StringVar(value=input_res_clean(value) or INPUT_RES_DEFAULT)
         cb = ttk.Combobox(parent, textvariable=var, values=list(INPUT_RESOLUTIONS), state="normal", width=width)
         cur = {"v": var.get()}
 
         def apply(_e=None):
-            r = ss_clean_res(var.get())
+            r = input_res_clean(var.get())
             if r is None:
                 var.set(cur["v"])
                 self.status_t("res_bad", THEMES[self.theme_name]["RED"])

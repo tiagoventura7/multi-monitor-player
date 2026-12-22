@@ -8,7 +8,7 @@ A media player for Windows, macOS and Linux built for shows, events and AV insta
 
 Current version: **Beta V0.75** (build v5.38.273).
 
-The stable Tk desktop interface is the default while the Qt 6 interface is being migrated. In Qt6, the preview monitor, output countdown and start-up hardware check may be unreliable; use Tk for the stable path. Test the Qt6 interface with `python player.py --qt`; both interfaces share the media engine and `.mmp` show format and are available in Portuguese and English.
+The stable Tk desktop interface is the default while the Qt 6 interface is being migrated. In Qt6, the preview monitor, output countdown and start-up hardware check may be unreliable; use Tk for the stable path. The Windows «…-qt6.zip» package starts in Qt6; both interfaces share the media engine and `.mmp` show format and are available in Portuguese and English.
 
 ### Features
 
@@ -49,31 +49,9 @@ Ready-to-run builds are compiled automatically by GitHub Actions for every new b
 - **macOS**: the apps are not signed with an Apple developer account. The first time, right-click the app → Open. On macOS 11–13 drag & drop of files is not available and video call may not work.
 - **Linux**: install with `sudo apt install ./file.deb` — this also installs libmpv and ffmpeg from the system.
 
-### Requirements (running from source)
+### Source code
 
-- Windows, macOS 11+ or Linux
-- Python 3.12 with its **Tkinter module** (the default stable interface)
-- **PySide6 6.7.3** for the experimental Qt6 interface (`python player.py --qt`). It is listed in `requirements.txt`; the default Tk interface does not use it, and the app can offer to install it if needed.
-- On Linux, the Qt6 test path also needs Qt's native X11/GL libraries; the Debian/Ubuntu `.deb` declares those system dependencies, so it is the simplest option.
-- **libmpv**: on Windows put `mpv-2.dll` (or `libmpv-2.dll`) next to `player.py` (https://mpv.io/installation/); on Linux install `libmpv2` (or `libmpv1`); on macOS install mpv/IINA (Homebrew `brew install mpv` also works).
-- **ffmpeg**: next to `player.py` or on your `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
-- For NDI: the NDI runtime from NDI/Vizrt (https://ndi.video/tools/). `ndi-python` is optional: without it the app uses the runtime's own library directly.
-- **NDI on older Intel Macs with macOS 11 Big Sur**: the current NDI installers no longer support them. Install **[libNDI 5.5.3 for Mac](https://github.com/tiagoventura7/multi-monitor-player/raw/main/extras/macos/libNDI_5.5.3_for_Mac.pkg)** (`extras/macos/libNDI_5.5.3_for_Mac.pkg`) for NDI to work; then restart the app (About should show «NDI: runtime installed · libndi.dylib (ctypes)»).
-- For current YouTube support: Deno or Node.js installed.
-
-### Installation (from source)
-
-```
-git clone https://github.com/tiagoventura7/multi-monitor-player.git
-cd multi-monitor-player
-pip install -r requirements.txt
-python player.py          # stable Tk interface (default)
-python player.py --qt     # experimental Qt6 migration interface
-```
-
-To build a standalone `.exe` on Windows, run `criar_executavel.bat` (PyInstaller). The macOS and Linux packages are built by the workflow in `.github/workflows/build.yml`.
-
-On start-up the app checks for missing Python libraries and offers to install them. The `PLAYER_AUTOINSTALL` environment variable accepts `yes` (install without asking) or `no` (never ask).
+The app's source code is not public. Use the builds published under **Releases** (Windows installer or portable, macOS .dmg, Linux .deb).
 
 ### Status
 
@@ -97,7 +75,7 @@ Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, evento
 
 Versão atual: **Beta V0.75** (build v5.38.273).
 
-A interface Tk estável é a principal enquanto a interface Qt 6 continua em migração. No Qt6, o monitor de pré-visualização, a contagem decrescente nos outputs e a verificação de hardware ao arrancar podem não funcionar de forma fiável; usa Tk para uma utilização estável. Para testar o Qt6, executa `python player.py --qt`; as duas interfaces partilham o motor multimédia e o formato de shows `.mmp` e estão disponíveis em português e inglês.
+A interface Tk estável é a principal enquanto a interface Qt 6 continua em migração. No Qt6, o monitor de pré-visualização, a contagem decrescente nos outputs e a verificação de hardware ao arrancar podem não funcionar de forma fiável; usa Tk para uma utilização estável. O pacote Windows «…-qt6.zip» arranca em Qt6; as duas interfaces partilham o motor multimédia e o formato de shows `.mmp` e estão disponíveis em português e inglês.
 
 ### Funcionalidades
 
@@ -138,31 +116,9 @@ As versões prontas a usar são compiladas automaticamente pelo GitHub Actions e
 - **macOS**: as apps não estão assinadas com conta de programador Apple. Da primeira vez, botão direito na app → Abrir. No macOS 11–13 o arrastar e largar de ficheiros não está disponível e a videochamada pode não funcionar.
 - **Linux**: instala com `sudo apt install ./ficheiro.deb` — instala também a libmpv e o ffmpeg do sistema.
 
-### Requisitos (a partir do código)
+### Código-fonte
 
-- Windows, macOS 11+ ou Linux
-- Python 3.12 com o módulo **Tkinter** (a interface estável predefinida)
-- **PySide6 6.7.3** para a interface Qt6 experimental (`python player.py --qt`). Está incluído em `requirements.txt`; a interface Tk predefinida não o usa e a app pode oferecer-se para o instalar se for preciso.
-- No Linux, o teste Qt6 também precisa das bibliotecas nativas de Qt para X11/GL; o `.deb` de Debian/Ubuntu declara essas dependências do sistema, por isso é a opção mais simples.
-- **libmpv**: no Windows coloca `mpv-2.dll` (ou `libmpv-2.dll`) na mesma pasta que `player.py` (https://mpv.io/installation/); no Linux instala `libmpv2` (ou `libmpv1`); no macOS instala o mpv/IINA (também serve `brew install mpv`).
-- **ffmpeg**: na mesma pasta que `player.py` ou no `PATH` (https://ffmpeg.org/download.html; `apt install ffmpeg` / `brew install ffmpeg`).
-- Para NDI: o runtime NDI da NDI/Vizrt (https://ndi.video/tools/). O `ndi-python` é opcional: sem ele a app usa diretamente a biblioteca do runtime.
-- **NDI em Macs Intel mais antigos com macOS 11 Big Sur**: os instaladores atuais do NDI já não os suportam. Para o NDI funcionar instala o **[libNDI 5.5.3 para Mac](https://github.com/tiagoventura7/multi-monitor-player/raw/main/extras/macos/libNDI_5.5.3_for_Mac.pkg)** (`extras/macos/libNDI_5.5.3_for_Mac.pkg`) e reinicia a app (o «Sobre» deve mostrar «NDI: runtime instalado · libndi.dylib (ctypes)»).
-- Para o YouTube atual: Deno ou Node.js instalados.
-
-### Instalação (a partir do código)
-
-```
-git clone https://github.com/tiagoventura7/multi-monitor-player.git
-cd multi-monitor-player
-pip install -r requirements.txt
-python player.py          # interface Tk estável (predefinida)
-python player.py --qt     # interface Qt6 experimental em migração
-```
-
-Para criar um `.exe` independente no Windows, executa `criar_executavel.bat` (PyInstaller). Os pacotes de macOS e Linux são criados pelo workflow `.github/workflows/build.yml`.
-
-No arranque, a app verifica as bibliotecas Python em falta e oferece instalá-las. A variável de ambiente `PLAYER_AUTOINSTALL` aceita `yes` (instala sem perguntar) ou `no` (nunca pergunta).
+O código-fonte da app não é público. Usa as versões publicadas em **Releases** (instalador ou portátil para Windows, .dmg para macOS e .deb para Linux).
 
 ### Estado
 

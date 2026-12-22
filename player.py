@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.272)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.273)
 ------------------------------------------------------------------
 - Tk control interface is the default while the Qt6 migration continues; try the Qt interface with --qt. Multiple independent
   fullscreen outputs on other screens, each one rendered by libmpv.
@@ -3461,7 +3461,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.272":
+            if fh.read().strip() == "v5.38.273":
                 return
     except OSError:
         pass
@@ -3470,7 +3470,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.272")
+                fh.write("v5.38.273")
         except OSError:
             pass
         try:
@@ -3622,7 +3622,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.272")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.273")}
     except OSError:
         skipped = set()
 
@@ -3669,7 +3669,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.272\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.273\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3752,7 +3752,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.272\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.273\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4135,7 +4135,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.272 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.273 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -7367,7 +7367,18 @@ class RtmpListener:
 # ---- Capture inputs: cameras / capture cards / microphones (DirectShow), screen and window (GDI) through ffmpeg ------------
 CAP_KINDS = ("video", "audio", "screen", "window", "lavfi", "spotify", "web", "stream", "isf")      # web: «Browser» input (any web page)
 WEB_SIZES = ("1280x720", "1920x1080", "854x480", "720x1280", "1080x1920")
-ISF_SIZES = ("1280x720", "1920x1080", "3840x2160", "854x480", "1080x1920", "720x1280", "1024x1024")
+# the generated inputs (countdown, teleprompter, ISF, slideshow): their picture size - one of these, or any WxH typed in
+INPUT_RESOLUTIONS = ("1920x1080", "1280x720", "2560x1440", "3840x2160", "854x480", "1080x1920", "720x1280", "1080x1080",
+                     "1024x1024")
+INPUT_RES_DEFAULT = "1920x1080"
+ISF_SIZES = INPUT_RESOLUTIONS
+
+
+def input_res_wh(v, default=INPUT_RES_DEFAULT):
+    """A generated input's picture size as (w, h): 'WxH' cleaned (even numbers, 64..7680), else the default."""
+    r = ss_clean_res(v) or default
+    w, h = (int(x) for x in r.split("x"))
+    return w, h
 ISF_FPS = ("30", "25", "50", "60", "24")
 ISF_LIBRARY = {
 "Plasma": r'''/*{
@@ -7831,8 +7842,7 @@ def cap_clean(raw):
         c["params"] = isf_params_clean(raw.get("params"))
         if not c["src"] and c["lib"]:
             c["src"] = ISF_LIBRARY[c["lib"]]
-        if c["size"] not in ISF_SIZES:
-            c["size"] = "1280x720"
+        c["size"] = ss_clean_res(c.get("size")) or INPUT_RES_DEFAULT      # (a size from the list or typed in: any WxH)
         if c["fps"] not in ISF_FPS:
             c["fps"] = "30"
     if c["kind"] == "web":                                              # «Browser»: page address, own browser profile, sound source
@@ -12778,7 +12788,8 @@ class CdaSource(MFCaptureSource):
     def __init__(self, app, item):
         super().__init__({"device": ""}, lambda _s: None)
         self.app, self.item = app, item
-        self.W, self.H, self.fps = 1920, 1080, 30.0
+        self.W, self.H = input_res_wh((item.get("cd") or {}).get("res"))     # (the countdown's resolution, 1920x1080 by default)
+        self.fps = 30.0
         self.w, self.h = self.W, self.H
         self.win, self.glsl = None, "410"
         self._zero_t0, self._msg = None, ("", 0.0)
@@ -18342,8 +18353,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.272"
-APP_VERSION = "Beta V0.74"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.273"
+APP_VERSION = "Beta V0.75"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18351,7 +18362,7 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.272» / «...-build-v5.38.272-...» -> (5, 38, 270); (0, 0, 0) when there is none."""
+    """«v5.38.273» / «...-build-v5.38.273-...» -> (5, 38, 270); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
 
@@ -20399,6 +20410,10 @@ STR["en"].update({
     "st_installing_x": "Installing {name}…", "nx_ytnext": "YouTube suggestion",
     "st_yt_sugg": "Up next: YouTube's suggestion for «{name}» added to the list", "st_yt_sugg_none": "YouTube: no suggestion found", "xf_pv_none": "(no picture from the output: turn it on and play an item)",
 })
+STR["pt"].update({"in_res": "Resolução:", "res_typed_tip": "Escolhe uma resolução da lista ou escreve outra (largura x altura, ex.: 1920x1080) e carrega em Enter",
+                  "res_bad": "Resolução inválida: usa largura x altura (ex.: 1920x1080)"})
+STR["en"].update({"in_res": "Resolution:", "res_typed_tip": "Pick a resolution from the list or type another one (width x height, e.g. 1920x1080) and press Enter",
+                  "res_bad": "Invalid resolution: use width x height (e.g. 1920x1080)"})
 
 
 def loop_file_val(it, marked=False):
@@ -27247,7 +27262,7 @@ class Output:
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".oga", ".wma", ".aif", ".aiff"}
 VIDEO_EXT = MEDIA_EXT - IMAGE_EXT - AUDIO_EXT - {".gif"}
 SS_TRANSITIONS = ["fade", "dissolve", "wipeleft", "wiperight", "slideleft", "slideright", "circleopen", "none"]
-SS_RESOLUTIONS = ["1280x720", "1920x1080", "2560x1440", "3840x2160", "1080x1920", "1080x1080"]      # suggestions: any WxH can be typed
+SS_RESOLUTIONS = list(INPUT_RESOLUTIONS)      # suggestions: any WxH can be typed
 SS_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"]
 
 
@@ -27261,7 +27276,7 @@ def ss_clean_res(v):
 
 def ss_default_cfg():
     return {"media": [], "audio": [], "shuffle": False, "img_dur": 5.0, "trans_time": 1.0, "trans_type": "fade",
-            "fit_total": 0.0, "fit_audio": False, "loop_audio": True, "res": "1280x720", "loop": True, "autostart": True,
+            "fit_total": 0.0, "fit_audio": False, "loop_audio": True, "res": INPUT_RES_DEFAULT, "loop": True, "autostart": True,
             "conv_on": False, "conv_vbr": 0, "conv_fps": 25.0, "conv_abr": 192, "conv_asr": 48000, "conv_preset": "veryfast",
             "fx": {}}
 
@@ -27494,6 +27509,125 @@ def ss_mix_audio(ffmpeg, files, out_wav, cancel=None):
 
 
 SS_THUMB = (96, 54)
+
+
+ANIM_FRAMES, ANIM_SIZE, ANIM_FPS = 24, (192, 108), 4.0     # animated thumbnails (Layers view): pictures, their size, their rate
+
+
+def video_strip(ffmpeg, path, cache_dir, n=ANIM_FRAMES, size=ANIM_SIZE, t0=0.0, t1=None):
+    """An animated thumbnail of a video: n small pictures spread over it (from t0 to t1 when the item is trimmed), side by side
+    in one cached PNG - shown one after the other, they play the video in miniature without a player. None when not made."""
+    import hashlib
+    try:
+        from PIL import Image
+        st = os.stat(path)
+        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{n}|{size}|{t0:.2f}|{t1}|strip1".encode()).hexdigest()[:20]
+        folder = os.path.join(cache_dir, "thumbs")
+        os.makedirs(folder, exist_ok=True)
+        out = os.path.join(folder, key + "_strip.png")
+        if os.path.isfile(out) and os.path.getsize(out) > 100:
+            return out
+        if not ffmpeg:
+            return None
+        dur = probe_duration(ffprobe_path(ffmpeg), path, ffmpeg)
+        end = min(dur, float(t1)) if (t1 and dur) else dur
+        start = max(0.0, min(float(t0 or 0.0), max(0.0, end - 0.5)))
+        span = max(0.0, end - start)
+        if span <= 0.2:
+            return None
+        w, h = size
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"
+        flags = 0x08000000 if sys.platform == "win32" else 0
+        strip = Image.new("RGB", (w * n, h), (0, 0, 0))
+        got = 0
+        for k in range(n):
+            at = start + span * (k + 0.5) / n
+            try:
+                r = subprocess.run([ffmpeg, "-v", "error", "-ss", f"{at:.3f}", "-i", path, "-frames:v", "1", "-an", "-vf", vf,
+                                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=20, creationflags=flags)
+            except Exception:
+                continue
+            if len(r.stdout or b"") >= w * h * 3:
+                strip.paste(Image.frombytes("RGB", (w, h), r.stdout[:w * h * 3]), (k * w, 0))
+                got += 1
+        if got < 2:
+            return None
+        strip.save(out + ".tmp.png")
+        os.replace(out + ".tmp.png", out)
+        return out
+    except Exception as exc:
+        diag_log(f"animated thumbnail {os.path.basename(str(path))}: {exc}")
+        return None
+
+
+def slideshow_strip(ffmpeg, media, cache_dir, n=ANIM_FRAMES, size=ANIM_SIZE):
+    """A slideshow's animated thumbnail: its slides (pictures; a video: a picture from it) one after the other, as one PNG."""
+    import hashlib
+    try:
+        from PIL import Image, ImageOps
+        files = [m for m in (media or []) if os.path.isfile(m)][:n]
+        if not files:
+            return None
+        sig = "|".join(f"{m}:{os.stat(m).st_mtime_ns}" for m in files)
+        key = hashlib.sha1(f"{sig}|{size}|ssstrip1".encode()).hexdigest()[:20]
+        folder = os.path.join(cache_dir, "thumbs")
+        os.makedirs(folder, exist_ok=True)
+        out = os.path.join(folder, key + "_strip.png")
+        if os.path.isfile(out) and os.path.getsize(out) > 100:
+            return out
+        w, h = size
+        strip = Image.new("RGB", (w * len(files), h), (0, 0, 0))
+        for k, m in enumerate(files):
+            src = m if os.path.splitext(m)[1].lower() in IMAGE_EXT else ss_thumb(ffmpeg, m, cache_dir, size=size)
+            if not src:
+                continue
+            try:
+                with Image.open(src) as im:
+                    im = ImageOps.exif_transpose(im).convert("RGB")
+                    im.thumbnail((w, h))
+                    strip.paste(im, (k * w + (w - im.width) // 2, (h - im.height) // 2))
+            except Exception:
+                continue
+        strip.save(out + ".tmp.png")
+        os.replace(out + ".tmp.png", out)
+        return out
+    except Exception as exc:
+        diag_log(f"slideshow animated thumbnail: {exc}")
+        return None
+
+
+def strip_frames(png, size=ANIM_SIZE):
+    """The pictures of an animated thumbnail's PNG (PIL images, left to right)."""
+    from PIL import Image
+    with Image.open(png) as im:
+        im = im.convert("RGB")
+        w, h = size
+        return [im.crop((k * w, 0, (k + 1) * w, h)) for k in range(max(1, im.width // w))]
+
+
+def item_strip_src(it):
+    """What an item's animated thumbnail is made from: ("video", path, t0, t1) / ("ss", media) / None (no animation:
+    pictures, sound, live inputs - those have their own running picture)."""
+    if not it or it.get("is_group"):
+        return None
+    if it.get("is_slideshow"):
+        media = [m for m in ((it.get("ss") or {}).get("media") or []) if isinstance(m, str)]
+        return ("ss", tuple(media)) if len(media) > 1 else None
+    path = str(it.get("path") or "")
+    ext = os.path.splitext(path)[1].lower()
+    if ext in VIDEO_EXT and ext != ".gif" and os.path.isfile(path) and not it.get("is_youtube"):
+        t0 = float(it.get("in") or 0.0) if isinstance(it.get("in"), (int, float)) else 0.0
+        t1 = float(it["out"]) if isinstance(it.get("out"), (int, float)) and it["out"] else None
+        return ("video", path, round(t0, 2), None if t1 is None else round(t1, 2))
+    return None
+
+
+def make_item_strip(ffmpeg, src, cache_dir):
+    if src is None:
+        return None
+    if src[0] == "video":
+        return video_strip(ffmpeg, src[1], cache_dir, t0=src[2], t1=src[3])
+    return slideshow_strip(ffmpeg, list(src[1]), cache_dir)
 
 
 def ss_thumb(ffmpeg, path, cache_dir, size=None, pad=True):
@@ -27968,7 +28102,7 @@ def cd_default():
             "theme": "classic", "tension": False, "tension_s": 10.0, "end_logo": "", "end_video": "",
             "end_tx": 50.0, "end_ty": 50.0, "end_ty50": True, "end_tsize": 100.0, "logo_x": 50.0, "logo_y": 50.0, "logo_size": 100.0,
             "video_x": 50.0, "video_y": 50.0, "video_size": 100.0,
-            "msgs": [{"min": 0.0, "text": "", "x": 50.0, "y": 96.0, "size": 100.0} for _ in range(3)]}
+            "msgs": [{"min": 0.0, "text": "", "x": 50.0, "y": 96.0, "size": 100.0} for _ in range(3)], "res": INPUT_RES_DEFAULT}
 
 
 CD_RING_FILLS = ("auto", "drain", "fill")
@@ -28069,6 +28203,7 @@ def cd_clean(raw):
                     v = m.get(key)
                     if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
                         cd["msgs"][i][key] = float(v)
+    cd["res"] = ss_clean_res(raw.get("res")) or INPUT_RES_DEFAULT
     return cd
 
 
@@ -37638,6 +37773,7 @@ class App:
         if str(self.out_panel) not in [str(p) for p in hp.panes()]:
             hp.add(self.out_panel, weight=0)
         self.root.update_idletasks()
+        self._ly_sync_playing()                          # (what the outputs already play: in its slots)
         self._ly_draw_src()
         self._ly_draw()
         if not self.__dict__.get("_ly_loop"):
@@ -37665,10 +37801,127 @@ class App:
             return it["id"] if it is not None else None
         return (getattr(o, "pip_items", None) or {}).get(row)
 
+    def _ly_sync_playing(self):
+        """What the outputs already play fills its layer's slots: an item playing on a layer (played from the list, another view,
+        Companion…) that is in none of that layer's slots goes into its first empty slot (a new column when they are all
+        taken) - the grid shows everything on air, as the clips launched from it."""
+        changed = False
+        for o in self.outs:
+            st = self._ly(o)
+            cells = st["cells"]
+            for r, row in enumerate(self.LY_ROWS):
+                iid = self._ly_playing(o, row)
+                if iid is None or self._find(iid) is None:
+                    continue
+                if any(k.split(",")[0] == str(r) and v == iid for k, v in cells.items()):
+                    continue
+                free = next((c for c in range(st["cols"]) if f"{r},{c}" not in cells), None)
+                if free is None:
+                    if st["cols"] >= 64:
+                        continue
+                    free = st["cols"]
+                    st["cols"] += 1
+                cells[f"{r},{free}"] = iid
+                changed = True
+        return changed
+
+    def _ly_anim_photo(self, it, w, h):
+        """Layers view: the item's thumbnail that PLAYS - live inputs their running picture (as in every view), a video its
+        animated thumbnail (pictures spread over it, shown one after the other), a slideshow its slides; else the still one."""
+        if self._live_capable(it):
+            return self._thumb_photo(it, w, h)
+        src = item_strip_src(it)
+        frames = self._strip_frames(src) if src is not None else None
+        if not frames:
+            return self._thumb_photo(it, w, h)
+        from PIL import Image, ImageTk
+        ap = self.__dict__.setdefault("_ly_anim", {})
+        key = (it["id"], int(w), int(h))
+        ent = ap.get(key)
+        if ent is None or ent["src"] != src:
+            fr = []
+            for f in frames:
+                im = f.copy()
+                im.thumbnail((w, h))
+                bg = Image.new("RGB", (w, h), (0, 0, 0))
+                bg.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+                fr.append(bg)
+            ent = ap[key] = {"ph": ImageTk.PhotoImage(fr[0]), "src": src, "fr": fr, "k": 0}
+        if not self.__dict__.get("_ly_anim_on"):
+            self._ly_anim_on = True
+            self.root.after(int(1000 / ANIM_FPS), self._ly_anim_tick)
+        return ent["ph"]
+
+    def _strip_frames(self, src):
+        """The pictures of an animated thumbnail (made once, in the background, cached on disk); None while being made."""
+        cache = self.__dict__.setdefault("_strips", {})
+        ent = cache.get(src)
+        if ent is None:
+            cache[src] = "busy"
+            q = self.__dict__.get("_strip_q")
+            if q is None:
+                q = self._strip_q = queue.Queue()
+                ff, cdir = self._ffmpeg_path(), os.path.join(self._app_dir(), "player_cache")
+
+                def worker():
+                    while True:
+                        k = q.get()
+                        if k is None:
+                            return
+                        try:
+                            png = make_item_strip(ff, k, cdir)
+                            fr = strip_frames(png) if png else []
+                        except Exception:
+                            fr = []
+                        self._uiq.put(lambda k=k, fr=fr: (cache.__setitem__(k, fr), self._ly_redraw_soon()))
+                threading.Thread(target=worker, daemon=True, name="anim-thumbs").start()
+            q.put(src)
+            return None
+        return ent if isinstance(ent, list) and ent else None
+
+    def _ly_redraw_soon(self):
+        if self.__dict__.get("view_mode") == "layers" and not self.__dict__.get("_ly_drag"):
+            self._ly_draw_src()
+            self._ly_draw()
+
+    def _ly_anim_tick(self):
+        """4 times a second: the animated thumbnails of the Layers view show their next picture (a clip on air: the picture
+        of where its output is in it)."""
+        ap = self.__dict__.get("_ly_anim") or {}
+        if self.__dict__.get("view_mode") != "layers" or not ap:
+            self._ly_anim_on = False
+            return
+        ids = {it["id"]: it for it in self.items}
+        k_now = int(time.monotonic() * ANIM_FPS)
+        on_air = {}
+        for o in self.outs:
+            it = self._cur_item(o) if o.m is not None else None
+            if it is not None:
+                try:
+                    pos, dur = float(o.m.time_pos or 0.0), float(o.m.duration or 0.0)
+                    if dur > 0:
+                        on_air[it["id"]] = max(0.0, min(0.999, pos / dur))
+                except Exception:
+                    pass
+        for key, ent in list(ap.items()):
+            if key[0] not in ids:
+                ap.pop(key, None)
+                continue
+            n = len(ent["fr"])
+            k = int(on_air[key[0]] * n) if key[0] in on_air else k_now % n
+            if k != ent["k"]:
+                ent["k"] = k
+                try:
+                    ent["ph"].paste(ent["fr"][k])
+                except Exception:
+                    ap.pop(key, None)
+        self.root.after(int(1000 / ANIM_FPS), self._ly_anim_tick)
+
     def _ly_tick(self):
         if self.__dict__.get("view_mode") != "layers":
             self._ly_loop = False
             return
+        self._ly_sync_playing()
         sig = (tuple((o.num, o.name, self._out_color(o), tuple(self._ly_playing(o, r) for r in self.LY_ROWS)) for o in self.outs),
                tuple(it["id"] for it in self.items), json.dumps(self.__dict__.get("ly_data") or {}, sort_keys=True))
         if sig != self.__dict__.get("_ly_sig") and not self.__dict__.get("_ly_drag"):
@@ -37691,7 +37944,7 @@ class App:
             if it.get("is_group"):
                 continue
             cv.create_rectangle(6, y - 2, 10 + tw, y + th + 2, outline=theme["LINE"])
-            ph = self._thumb_photo(it, tw, th)
+            ph = self._ly_anim_photo(it, tw, th)
             if ph is not None:
                 keep.append(ph)
                 cv.create_image(8, y, image=ph, anchor="nw")
@@ -37778,7 +38031,7 @@ class App:
                             lf = self._ly_name_font = tkfont.Font(family=UI_FONT, size=8)
                         lh = lf.metrics("linespace")
                         th = max(20, CH - lh - 8)
-                        ph = self._thumb_photo(it, CW - 4, th)
+                        ph = self._ly_anim_photo(it, CW - 4, th)
                         g.create_rectangle(x0, y, x0 + CW, y + CH, fill="#000000", outline="")
                         if ph is not None:
                             keep.append(ph)
@@ -38752,7 +39005,10 @@ class App:
         hint = ttk.Label(pb, text=self.t("pp_hint"), style="Hint.TLabel")
         hint.pack(fill="x", padx=10)
         # the PROGRAM output's options that the other views show on the right of its monitor: at the bottom, centred
-        self.pp_bottom = ttk.Frame(pb, style="Panel.TFrame", padding=(8, 6, 8, 6))
+        # (the computer's resources - CPU · GPU · RAM · network · disk - right under the PROGRAM output's options)
+        self.pp_resbar = self._res_bar_make(pb, style="Panel.TFrame")
+        self.pp_resbar.pack(side="bottom", fill="x", padx=8, pady=(0, 4))
+        self.pp_bottom = ttk.Frame(pb, style="Panel.TFrame", padding=(8, 6, 8, 2))
         self.pp_bottom.pack(side="bottom", fill="x")
         self.pp_bottom_in = None
         self.pp_v = ttk.PanedWindow(pb, orient="vertical")
@@ -43510,7 +43766,7 @@ class App:
     def add_isf(self):
         """Import > ISF: a new effect input (starts with the library's «Plasma»); its panel opens right away."""
         name = next(iter(ISF_LIBRARY))
-        it = self._cap_add_item({"kind": "isf", "lib": name, "src": ISF_LIBRARY[name], "size": "1280x720", "fps": "30"},
+        it = self._cap_add_item({"kind": "isf", "lib": name, "src": ISF_LIBRARY[name], "size": INPUT_RES_DEFAULT, "fps": "30"},
                                 name=f"ISF · {name}")
         if it is not None:
             self._rtmp_start(it)
@@ -43549,8 +43805,10 @@ class App:
         ttk.Label(top, text=self.t("isf_size")).grid(row=1, column=0, sticky="w", padx=(0, 6), pady=2)
         sf = ttk.Frame(top)
         sf.grid(row=1, column=1, columnspan=2, sticky="w", pady=2)
-        size_var, fps_var = tk.StringVar(value=cap.get("size") or "1280x720"), tk.StringVar(value=cap.get("fps") or "30")
-        size_cb = ttk.Combobox(sf, textvariable=size_var, values=ISF_SIZES, state="readonly", width=11)
+        size_var, fps_var = tk.StringVar(value=cap.get("size") or INPUT_RES_DEFAULT), tk.StringVar(value=cap.get("fps") or "30")
+        # (one of the sizes, or any WxH typed in: Enter / leaving the box applies it)
+        size_cb = ttk.Combobox(sf, textvariable=size_var, values=ISF_SIZES, state="normal", width=11)
+        self._tip(size_cb, "res_typed_tip")
         size_cb.pack(side="left")
         ttk.Label(sf, text=self.t("web_fps")).pack(side="left", padx=(12, 4))
         fps_cb = ttk.Combobox(sf, textvariable=fps_var, values=ISF_FPS, state="readonly", width=5)
@@ -43812,7 +44070,12 @@ class App:
             self.status_t("isf_saved", p=f)
 
         def on_size(_e=None):
-            new = cap_clean(dict(it["cap"], size=size_var.get(), fps=fps_var.get()))
+            typed = ss_clean_res(size_var.get())
+            if typed is None:                              # (not a WxH: back to the size it has)
+                size_var.set(it["cap"].get("size") or INPUT_RES_DEFAULT)
+                return
+            size_var.set(typed)
+            new = cap_clean(dict(it["cap"], size=typed, fps=fps_var.get()))
             if new is None or (new["size"], new["fps"]) == (it["cap"].get("size"), it["cap"].get("fps")):
                 return
             s_ = live()
@@ -43842,6 +44105,8 @@ class App:
 
         lib_cb.bind("<<ComboboxSelected>>", on_lib)
         size_cb.bind("<<ComboboxSelected>>", on_size)
+        size_cb.bind("<Return>", on_size)
+        size_cb.bind("<FocusOut>", on_size)
         fps_cb.bind("<<ComboboxSelected>>", on_size)
         ttk.Button(bf, text=self.t("isf_open"), takefocus=False, command=open_file).pack(side="left", padx=(6, 0))
         ttk.Button(bf, text=self.t("isf_code"), takefocus=False, command=edit_code).pack(side="left", padx=(6, 0))
@@ -44720,7 +44985,7 @@ class App:
             messagebox.showerror(self.t("btn_slideshow"), self.t("rtmp_no_ffmpeg"), parent=self.root)
             return
         it = self._new_item("slideshow://pending")
-        it.update(is_slideshow=True, ss=dict(ss_default_cfg(), res=self._out_res_text(self._out_of(it))), name=self._next_name("Slideshow"))
+        it.update(is_slideshow=True, ss=ss_default_cfg(), name=self._next_name("Slideshow"))     # (1920x1080 by default)
         self.items.append(it)
         self.tree.insert("", "end", iid=it["id"], values=self._row(it))
         self.sel, self.anchor = [it["id"]], it["id"]
@@ -45063,7 +45328,7 @@ class App:
         field(2, 0, "ss_trans_time", v_tt)
         ttk.Label(opts, text=self.t("ss_res")).grid(row=0, column=2, sticky="w", padx=(0, 6))
         out_res = self._out_res_text(self._out_of(it))
-        ttk.Combobox(opts, textvariable=v_res, values=[out_res] + [r for r in SS_RESOLUTIONS if r != out_res], state="normal",
+        ttk.Combobox(opts, textvariable=v_res, values=SS_RESOLUTIONS + ([out_res] if out_res not in SS_RESOLUTIONS else []), state="normal",
                      width=10).grid(row=0, column=3, sticky="w")
         ttk.Label(opts, text=self.t("ss_trans_type")).grid(row=3, column=0, sticky="w", padx=(0, 6), pady=2)
         cb_type = ttk.Combobox(opts, textvariable=v_type, values=list(names.values()), state="readonly", width=14)
@@ -45766,7 +46031,16 @@ class App:
         out_var.set(cur_label())
         ttk.Label(body, text=self.t("tp_output")).grid(row=0, column=0, sticky="w", pady=2)
         cb = ttk.Combobox(body, textvariable=out_var, values=list(names), state="readonly")
-        cb.grid(row=0, column=1, columnspan=3, sticky="ew", pady=2)
+        cb.grid(row=0, column=1, sticky="ew", pady=2)
+        # (the teleprompter's resolution: one of the usual sizes or any WxH typed in; 1920x1080 by default)
+        ttk.Label(body, text=self.t("in_res")).grid(row=0, column=2, sticky="e", padx=(8, 4))
+
+        def set_res(r):
+            it["cd"]["res"] = r
+            it["_cd_stamp"] = None
+            self._cd_reopen(it)
+            self._tp_redraw(it)
+        self._res_box(body, it["cd"].get("res"), set_res).grid(row=0, column=3, sticky="w", pady=2)
 
         def asp():
             o = self._out_of(it)
@@ -46027,15 +46301,16 @@ class App:
                     except Exception:
                         player.command("loadfile", f"tcp://127.0.0.1:{src.full_port}", "replace", opts)
                 return
+        RW, RH = input_res_wh(cd.get("res"))                   # (the countdown's resolution: 1920x1080 by default)
         if media == "video" and (abs(cd.get("video_size", 100.0) - 100.0) > 0.1 or abs(cd.get("video_x", 50.0) - 50.0) > 0.1
                                  or abs(cd.get("video_y", 50.0) - 50.0) > 0.1):
             # the video at its own place and size (% of the picture) on black
             sz = cd.get("video_size", 100.0) / 100.0
-            vw_, vh_ = max(16, int(1920 * sz) // 2 * 2), max(16, int(1080 * sz) // 2 * 2)
+            vw_, vh_ = max(16, int(RW * sz) // 2 * 2), max(16, int(RH * sz) // 2 * 2)
             px_, py_ = cd.get("video_x", 50.0) / 100.0, cd.get("video_y", 50.0) / 100.0
             try:
-                player.command("vf", "add", f"@cdlogo:lavfi=[scale=w='min({vw_},1920)':h='min({vh_},1080)':"
-                                            f"force_original_aspect_ratio=decrease,pad=1920:1080:"
+                player.command("vf", "add", f"@cdlogo:lavfi=[scale=w='min({vw_},{RW})':h='min({vh_},{RH})':"
+                                            f"force_original_aspect_ratio=decrease,pad={RW}:{RH}:"
                                             f"'max(0,min(ow-iw,{px_:.4f}*ow-iw/2))':'max(0,min(oh-ih,{py_:.4f}*oh-ih/2))':color=black]")
             except SHUTDOWN:
                 raise
@@ -46058,8 +46333,8 @@ class App:
             sz = cd.get("logo_size", 100.0) / 100.0                   # (% of its own size; never bigger than the picture)
             px_, py_ = cd.get("logo_x", 50.0) / 100.0, cd.get("logo_y", 50.0) / 100.0
             try:
-                player.command("vf", "add", f"@cdlogo:lavfi=[scale=w='min(iw*{sz:.4f},1920)':h='min(ih*{sz:.4f},1080)':"
-                                            f"force_original_aspect_ratio=decrease,pad=1920:1080:"
+                player.command("vf", "add", f"@cdlogo:lavfi=[scale=w='min(iw*{sz:.4f},{RW})':h='min(ih*{sz:.4f},{RH})':"
+                                            f"force_original_aspect_ratio=decrease,pad={RW}:{RH}:"
                                             f"'max(0,min(ow-iw,{px_:.4f}*ow-iw/2))':'max(0,min(oh-ih,{py_:.4f}*oh-ih/2))':color=black]")
             except SHUTDOWN:
                 raise
@@ -46078,7 +46353,8 @@ class App:
         elif self._is_gl_deck(player):
             # 2-deck engine: a deck draws (its picture AND the countdown drawn on it) only while it plays something - stopped,
             # it gave no picture at all and the output stayed black. A black picture (transparent: alpha 0) keeps it drawing.
-            src = "color=c=black@0.0:s=1920x1080:r=25,format=rgba" if cd.get("transparent") else "color=c=black:s=1920x1080:r=25"
+            src = (f"color=c=black@0.0:s={RW}x{RH}:r=25,format=rgba" if cd.get("transparent")
+                   else f"color=c=black:s={RW}x{RH}:r=25")
             self._setp(player, "aid", "no")
             self._setp(player, "loop_file", "inf")
             self._setp(player, "start", "none")
@@ -46126,6 +46402,13 @@ class App:
         """The running scene renderer of a countdown (started on first use), or None."""
         srcs = self.__dict__.setdefault("_cda", {})
         src = srcs.get(item["id"])
+        if src is not None and (src.W, src.H) != input_res_wh((item.get("cd") or {}).get("res")):
+            try:
+                src.stop()                                  # (another resolution chosen: the scene restarts at that size)
+            except Exception:
+                pass
+            srcs.pop(item["id"], None)
+            src = None
         if src is not None and (src.state == "error" or src._stop.is_set()):
             srcs.pop(item["id"], None)
             src = None
@@ -46389,6 +46672,13 @@ class App:
         v_theme = tk.StringVar(value=th_names.get(cd.get("theme", "custom"), th_names["custom"]))
         th_box = ttk.Combobox(thf, textvariable=v_theme, values=[th_names[k] for k in CD_THEMES], state="readonly", width=24)
         th_box.pack(side="left", padx=6)
+        # (the picture's resolution: one of the usual sizes or any WxH typed in; 1920x1080 by default)
+        ttk.Label(thf, text=self.t("in_res")).pack(side="left", padx=(12, 4))
+
+        def set_res(r):
+            cd["res"] = r
+            changed(reopen=True)
+        self._res_box(thf, cd.get("res"), set_res).pack(side="left")
         if cda_scene(cd) is not None:
             ttk.Label(body, text=self.t("cd_scene_hint"), style="Hint.TLabel", wraplength=480, justify="left").pack(fill="x")
 
@@ -58490,7 +58780,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.272", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.273", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -62821,6 +63111,28 @@ class App:
                 except Exception:
                     pass
             self._fix_panel_checks(c)
+
+    def _res_box(self, parent, value, on_apply, width=11):
+        """A resolution box for the generated inputs: the usual sizes in the list, or any WxH typed in (Enter / leaving the box
+        applies it; an invalid text goes back to the current size). on_apply(«WxH») is called only on a real change."""
+        var = tk.StringVar(value=ss_clean_res(value) or INPUT_RES_DEFAULT)
+        cb = ttk.Combobox(parent, textvariable=var, values=list(INPUT_RESOLUTIONS), state="normal", width=width)
+        cur = {"v": var.get()}
+
+        def apply(_e=None):
+            r = ss_clean_res(var.get())
+            if r is None:
+                var.set(cur["v"])
+                self.status_t("res_bad", THEMES[self.theme_name]["RED"])
+                return
+            var.set(r)
+            if r != cur["v"]:
+                cur["v"] = r
+                on_apply(r)
+        for seq in ("<<ComboboxSelected>>", "<Return>", "<KP_Enter>", "<FocusOut>"):
+            cb.bind(seq, apply, add="+")
+        self._tip(cb, "res_typed_tip")
+        return cb
 
     def _tip(self, widget, key):
         """Tooltip for an icon button: `key` is a text key (shown in the current language) or plain text."""

@@ -164,6 +164,36 @@ def save_cfg(upd):
 _MI = {}
 
 
+def res_combo(value, on_apply, T=None):
+    """A resolution box for the generated inputs (countdown, teleprompter, ISF, slideshow): the usual sizes in the list, or any
+    WxH typed in (Enter / leaving the box applies it; an invalid text goes back to the current size). on_apply(«WxH») is
+    called only on a real change - as the classic interface's box."""
+    cb = QComboBox()
+    cb.setEditable(True)
+    cb.addItems(list(P.INPUT_RESOLUTIONS))
+    cb.setInsertPolicy(QComboBox.NoInsert)
+    cb.setCurrentText(P.ss_clean_res(value) or P.INPUT_RES_DEFAULT)
+    cb.setFixedWidth(110)
+    if T is not None:
+        cb.setToolTip(T("res_typed_tip"))
+    cur = {"v": cb.currentText()}
+
+    def apply(*_a):
+        r = P.ss_clean_res(cb.currentText())
+        if r is None:
+            cb.setCurrentText(cur["v"])
+            return
+        if cb.currentText() != r:
+            cb.setCurrentText(r)
+        if r != cur["v"]:
+            cur["v"] = r
+            on_apply(r)
+    cb.activated.connect(apply)
+    cb.lineEdit().editingFinished.connect(apply)
+    cb.res_value = lambda: cur["v"]
+    return cb
+
+
 def mat_icon(name, color, size=16):
     key = (name, color, size)
     ic = _MI.get(key)
@@ -629,7 +659,9 @@ class OutputEngine(QObject):
             if bg and (media == "logo" or not cd.get("transparent")) and os.path.isfile(bg):
                 self.m.play(bg)
             else:
-                src = "color=c=black@0.0:s=1920x1080:r=25,format=rgba" if cd.get("transparent") else "color=c=black:s=1920x1080:r=25"
+                rw, rh = P.input_res_wh(cd.get("res"))         # (the countdown's resolution: 1920x1080 by default)
+                src = (f"color=c=black@0.0:s={rw}x{rh}:r=25,format=rgba" if cd.get("transparent")
+                       else f"color=c=black:s={rw}x{rh}:r=25")
                 self.m.play("av://lavfi:" + src)
         except Exception as exc:
             P.diag_log(f"qt countdown: {exc}")
@@ -1852,6 +1884,15 @@ class CountdownWindow(QDialog):
             self.th_box.setCurrentIndex(0)
         self.th_box.activated.connect(self.apply_theme)
         h.addWidget(self.th_box)
+        # (the picture's resolution: one of the usual sizes or any WxH typed in; 1920x1080 by default)
+        h.addSpacing(12)
+        h.addWidget(QLabel(T("in_res")))
+
+        def set_res(r):
+            cd["res"] = r
+            self.changed(True)
+        self.res_box = res_combo(cd.get("res"), set_res, T)
+        h.addWidget(self.res_box)
         h.addStretch(1)
         if P.cda_scene(cd) is not None:
             hl = QLabel(T("cd_scene_hint"))
@@ -6733,13 +6774,24 @@ class OutputAudio:
             P.diag_log(f"{self.name.text()}: VST plug-ins on -> PortAudio engine on «{pd}» (same speaker as {dev or 'auto'})")
         return pd
 
+    def set_audio_lbl(self, text):
+        """The «Audio Out» box: its whole text, wrapped at the monitor's width, as tall as its lines (as the classic box -
+        a 2nd / 3rd line was cut off)."""
+        lb = self.audio_lbl
+        lb.setText(text)
+        fm = lb.fontMetrics()
+        w = min(188, fm.horizontalAdvance(text) + 16)            # (one line when it fits, else the monitor's width)
+        lb.setFixedWidth(w)
+        r = fm.boundingRect(QRect(0, 0, w - 14, 2000), int(Qt.AlignCenter | Qt.TextWordWrap), text)
+        lb.setFixedHeight(r.height() + 6)
+
     def ar_label(self):
         return P.ar_summary(self.ar, self.win.T("ar_default_dev"))
 
     # ---- applying
     def audio_apply(self):
         """The output's routing (device, channels, matrix, rate, bits) + its effects to its player (or to PortAudio)."""
-        self.audio_lbl.setText(self.ar_label())
+        self.set_audio_lbl(self.ar_label())
         m = self.eng.m
         ar = self.ar
         if self.pa_dev():
@@ -7121,7 +7173,6 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
         self.audio_lbl.setAlignment(Qt.AlignCenter)
         self.audio_lbl.setWordWrap(True)
         self.audio_lbl.setMaximumWidth(188)          # like Tk: natural width, wraps only past the monitor width (PV_W - 12)
-        self.audio_lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)   # grows to its wrapped height (no clipped 2nd line)
         al.addWidget(self.audio_lbl, 0, Qt.AlignHCenter)
         mid.addWidget(self.arow)
         self.view = VideoView(self.eng, T("mon_title"))
@@ -7595,7 +7646,7 @@ class OutputCard(QFrame, OutputIO, OutputIO2, OutputAudio):
             for i, c in enumerate(P.XT_TYPES[:self.xtype.count()]):
                 self.xtype.setItemText(i, T("xt_" + c))
             if self.src is None and hasattr(self, "ar_label"):
-                self.audio_lbl.setText(self.ar_label())
+                self.set_audio_lbl(self.ar_label())
         except Exception as exc:
             P.diag_log(f"qt card retranslate: {exc}")
 
@@ -7938,28 +7989,45 @@ class SourceList(QListWidget):
         self.setSpacing(4)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
+    def _named(self, pm, it, w, h):
+        p = QPainter(pm)
+        p.fillRect(QRectF(0, h - 16, w, 16), QColor(0, 0, 0, 150))
+        p.setPen(QColor("white"))
+        f = QFont(P.UI_FONT)
+        f.setPointSize(8)
+        p.setFont(f)
+        p.drawText(QRectF(4, h - 16, w - 8, 16), Qt.AlignLeft | Qt.AlignVCenter, self.win.item_name(it)[:40])
+        p.end()
+        return pm
+
     def fill(self, items, picture):
         self.source_kind = "in"
         self.clear()
         w = max(120, self.viewport().width() - 16)
         h = int(w * 9 / 16)
         self.setIconSize(QSize(w, h))
+        self._rows, self._wh = [], (w, h)
         for k, it in enumerate(items):
             if it.get("is_group"):
                 continue
-            pm = picture(it, w, h)
-            p = QPainter(pm)
-            p.fillRect(QRectF(0, h - 16, w, 16), QColor(0, 0, 0, 150))
-            p.setPen(QColor("white"))
-            f = QFont(P.UI_FONT)
-            f.setPointSize(8)
-            p.setFont(f)
-            p.drawText(QRectF(4, h - 16, w - 8, 16), Qt.AlignLeft | Qt.AlignVCenter, self.win.item_name(it)[:40])
-            p.end()
+            pm = self._named(picture(it, w, h), it, w, h)
             wi = QListWidgetItem(QIcon(pm), "")
             wi.setData(Qt.UserRole, k)
             wi.setSizeHint(QSize(w + 4, h + 6))
             self.addItem(wi)
+            self._rows.append((wi, it))
+
+    def animate(self, picture, animated):
+        """The pictures that play (live inputs, videos, slideshows): their current picture (Layers view, 4 times a second)."""
+        if getattr(self, "source_kind", "in") != "in":
+            return
+        w, h = getattr(self, "_wh", (0, 0))
+        for wi, it in getattr(self, "_rows", []):
+            if animated(it):
+                try:
+                    wi.setIcon(QIcon(self._named(picture(it, w, h), it, w, h)))
+                except RuntimeError:
+                    return
 
     def fill_outputs(self, outs, picture):
         self.source_kind = "out"
@@ -8106,7 +8174,7 @@ class LayerGrid(QWidget):
                 iid = st["cells"].get(f"{r},{c}")
                 it = win.item_by_id(iid)
                 if it is not None:
-                    pm = win.picture(it, self.CW - 8, self.CH - 24)
+                    pm = win.picture_anim(it, self.CW - 8, self.CH - 24)       # (a clip that plays: its running picture)
                     p.drawPixmap(int(x + 4), int(y + 4), pm)
                     f2 = QFont(P.UI_FONT)
                     f2.setPointSize(8)
@@ -9808,7 +9876,8 @@ class SlideshowDialog(QDialog):
         self.res = QComboBox()
         self.res.setEditable(True)
         out_res = self._out_res()
-        self.res.addItems([out_res] + [r for r in P.SS_RESOLUTIONS if r != out_res])
+        self.res.addItems(list(P.SS_RESOLUTIONS) + ([out_res] if out_res not in P.SS_RESOLUTIONS else []))   # (1920x1080 first)
+        self.res.setToolTip(T("res_typed_tip"))
         self.res.setCurrentText(cfg["res"])
         g.addWidget(self.res, 0, 3)
 
@@ -10532,9 +10601,7 @@ class SpecialItems:
         while f"Slideshow {n}" in used:
             n += 1
         it = self._new_item("slideshow://pending", name=f"Slideshow {n}", is_slideshow=True)
-        o = self.out_by_num(it.get("output"))
-        W, H = o.out_size() if o is not None else (1280, 720)
-        it["ss"] = dict(P.ss_default_cfg(), res=f"{int(W)}x{int(H)}")
+        it["ss"] = P.ss_default_cfg()                  # (1920x1080 by default, as the other generated inputs)
         self._add_item(it)
         SlideshowDialog.open_for(self, it)
 
@@ -10768,7 +10835,17 @@ class TpDialog(QDialog):
         self.out_cb.addItems([f"{o.num} — {o.name.text()}" for o in self.outs])
         self.out_cb.setCurrentIndex(next((k for k, o in enumerate(self.outs) if o.num == it.get("output")), 0))
         self.out_cb.activated.connect(self.on_out)
-        g.addWidget(self.out_cb, 0, 1, 1, 3)
+        g.addWidget(self.out_cb, 0, 1)
+        # (the teleprompter's resolution: one of the usual sizes or any WxH typed in; 1920x1080 by default)
+        g.addWidget(QLabel(T("in_res")), 0, 2, Qt.AlignRight)
+
+        def set_res(r):
+            it["cd"]["res"] = r
+            win.cd_reopen(it)
+            win.mark_dirty()
+        self.res_box = res_combo(it["cd"].get("res"), set_res, T)
+        g.addWidget(self.res_box, 0, 3)
+        g.setColumnStretch(1, 1)
         v.addLayout(g)
         self.TW = 460
         self.txt = QPlainTextEdit()
@@ -16169,9 +16246,7 @@ class IsfPanel(QDialog):
         g.addLayout(bf, 0, 2)
         g.addWidget(QLabel(T("isf_size")), 1, 0)
         sf = QHBoxLayout()
-        self.size = QComboBox()
-        self.size.addItems(list(P.ISF_SIZES))
-        self.size.setCurrentText(cap.get("size") or "1280x720")
+        self.size = res_combo(cap.get("size"), lambda _r: self.on_size(), T)      # (a size from the list or typed in)
         sf.addWidget(self.size)
         sf.addWidget(QLabel(T("web_fps")))
         self.fps = QComboBox()
@@ -16180,7 +16255,6 @@ class IsfPanel(QDialog):
         sf.addWidget(self.fps)
         sf.addStretch(1)
         g.addLayout(sf, 1, 1, 1, 2)
-        self.size.activated.connect(lambda _i: self.on_size())
         self.fps.activated.connect(lambda _i: self.on_size())
         self.desc = QLabel("")
         self.desc.setProperty("kind", "hint")
@@ -16462,7 +16536,7 @@ class IsfPanel(QDialog):
 
     def on_size(self):
         it = self.it
-        new = P.cap_clean(dict(it["cap"], size=self.size.currentText(), fps=self.fps.currentText()))
+        new = P.cap_clean(dict(it["cap"], size=self.size.res_value(), fps=self.fps.currentText()))
         if new is None or (new["size"], new["fps"]) == (it["cap"].get("size"), it["cap"].get("fps")):
             return
         s_ = self.live()
@@ -16508,7 +16582,7 @@ class IsfMixin:
     def add_isf(self):
         """Import › ISF: a new effect input (the library's first effect); its panel opens right away (as the classic one)."""
         name = next(iter(P.ISF_LIBRARY))
-        it = self._add_cap({"kind": "isf", "lib": name, "src": P.ISF_LIBRARY[name], "size": "1280x720", "fps": "30"}, f"ISF · {name}")
+        it = self._add_cap({"kind": "isf", "lib": name, "src": P.ISF_LIBRARY[name], "size": P.INPUT_RES_DEFAULT, "fps": "30"}, f"ISF · {name}")
         if it is not None:
             self.feeds.start(it)
             self.open_isf_panel(it)
@@ -20481,6 +20555,17 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         bl.addWidget(self.pg_rec)
         bl.addStretch(1)
         pl.addWidget(bot)
+        # (the computer's resources - CPU · GPU · RAM · network · disk - right under the PROGRAM output's options)
+        rw = QWidget()
+        rw.setObjectName("panel")
+        rb = FlowLayout(rw, 10, 2, center=True)
+        self.pp_res = {}
+        for k in ("cpu", "gpu", "ram", "net", "disk"):
+            lb = QLabel(self.T("res_" + k) + " —")
+            lb.setToolTip(self.T("res_tip"))
+            rb.addWidget(lb)
+            self.pp_res[k] = lb
+        pl.addWidget(rw)
         return page
 
     def _pg_chk(self, k, on):
@@ -20631,6 +20716,140 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             p.drawPixmap((w - sc.width()) // 2, (h - sc.height()) // 2, sc)
             p.end()
         return pm
+
+    # ---- pictures that play (Layers view): live inputs, videos (animated thumbnails), slideshows
+    def anim_kind(self, it):
+        """"cd" countdown / teleprompter, "live" a running input, "strip" a video / slideshow (animated thumbnail), or None."""
+        if not it or it.get("is_group"):
+            return None
+        if it.get("is_countdown"):
+            return "cd"
+        cap = it.get("cap") or {}
+        if it.get("is_ndi") or (it.get("is_capture") and cap.get("kind") in ("isf", "video", "screen", "window")):
+            return "live"
+        return "strip" if P.item_strip_src(it) is not None else None
+
+    def _strip_images(self, src):
+        """The pictures of an animated thumbnail (made once in the background, cached on disk); None while being made."""
+        cache = self.__dict__.setdefault("_strips", {})
+        ent = cache.get(src)
+        if ent is None:
+            cache[src] = "busy"
+            ff, cdir = find_ffmpeg(), os.path.join(P.app_data_dir(), "player_cache")
+
+            def work():
+                imgs = []
+                try:
+                    png = P.make_item_strip(ff, src, cdir)
+                    if png:
+                        big = QImage(png)
+                        w, h = P.ANIM_SIZE
+                        imgs = [big.copy(k * w, 0, w, h) for k in range(max(1, big.width() // w))]
+                except Exception as exc:
+                    P.diag_log(f"qt animated thumbnail: {exc}")
+                self.ui_call.emit(lambda: (cache.__setitem__(src, imgs), self._ly_anim_tick(force=True)))
+            threading.Thread(target=work, daemon=True, name="anim-thumbs").start()
+            return None
+        return ent if isinstance(ent, list) and ent else None
+
+    def _live_image(self, it):
+        """A running input's current picture (QImage) or None (the classic interface's live thumbnails)."""
+        ls = self.feeds.ls.get(it.get("id"))
+        if ls is None and (it.get("is_ndi") or (it.get("cap") or {}).get("kind") == "isf"):
+            tried = self.__dict__.setdefault("_live_started", set())
+            if it["id"] not in tried:                  # (an ISF effect / NDI source shown here runs: started once, not in a loop)
+                tried.add(it["id"])
+                try:
+                    ls = self.feeds.start(it)
+                except Exception as exc:
+                    P.diag_log(f"qt live thumbnail {it.get('name')}: {exc}")
+        if ls is None:
+            return None
+        try:
+            pk = getattr(ls, "peek", None)              # (NDI: BGRA bytes)
+            if pk is not None:
+                (w_, h_), buf = pk
+                if len(buf) >= w_ * h_ * 4:
+                    return QImage(bytes(buf[:w_ * h_ * 4]), w_, h_, w_ * 4, QImage.Format_ARGB32).copy()
+            b = getattr(ls, "bgr", None)                # (ISF, cameras, screen grabs: BGR numpy)
+            if b is not None and getattr(b, "ndim", 0) == 3 and b.shape[2] >= 3:
+                import numpy as np
+                a = np.ascontiguousarray(b[:, :, :3])
+                hh, ww = a.shape[:2]
+                return QImage(a.data, ww, hh, ww * 3, QImage.Format_BGR888).copy()
+        except Exception:
+            return None
+        return None
+
+    def picture_anim(self, it, w, h):
+        """The item's picture NOW: a countdown its time, a running input its feed, a video / slideshow its animated thumbnail
+        (a clip on air: the picture of where its output is in it), else the still one."""
+        kind = self.anim_kind(it)
+        img = None
+        if kind == "live":
+            img = self._live_image(it)
+        elif kind == "strip":
+            imgs = self._strip_images(P.item_strip_src(it))
+            if imgs:
+                k = int(time.monotonic() * P.ANIM_FPS) % len(imgs)
+                for o in self.outs:
+                    if o.eng.cur is it and o.eng._pos[1] > 0:
+                        k = min(len(imgs) - 1, int(o.eng._pos[0] / o.eng._pos[1] * len(imgs)))
+                        break
+                img = imgs[k]
+        if img is None or img.isNull():
+            return self.picture(it, w, h)
+        w, h = max(8, int(w)), max(8, int(h))
+        pm = QPixmap(w, h)
+        pm.fill(QColor("black"))
+        sc = QPixmap.fromImage(img).scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        p = QPainter(pm)
+        p.drawPixmap((w - sc.width()) // 2, (h - sc.height()) // 2, sc)
+        p.end()
+        return pm
+
+    def _ly_anim_tick(self, force=False):
+        """Layers view, 4 times a second: what the outputs play fills its slots, and the pictures play."""
+        if self.stack.currentIndex() != 4:
+            if getattr(self, "_ly_anim_tm", None) is not None:
+                self._ly_anim_tm.stop()
+            return
+        if self.ly_sync_playing():
+            self._ly_redraw()
+        anim = lambda it: self.anim_kind(it) is not None
+        if self.ly_src.isVisible():
+            self.ly_src.animate(self.picture_anim, anim)
+        for g in self.ly_grids:
+            cells = g.st()["cells"].values()
+            if force or any(anim(self.item_by_id(i)) for i in cells):
+                g.canvas.update()
+
+    def ly_sync_playing(self):
+        """What the outputs already play fills its layer's slots: an item on a layer (played from the list, another view,
+        Companion…) that is in none of that layer's slots goes into its first empty slot (a new column when all are taken)."""
+        changed = False
+        for o in self.outs:
+            if o.src is not None:
+                continue
+            st = self.ly(o)
+            cells = st["cells"]
+            playing = {"main": o.eng.cur}
+            playing.update(o.eng.pip_items())
+            for r, row in enumerate(LY_ROWS):
+                it = playing.get(row)
+                if it is None or it.get("id") is None or self.item_by_id(it["id"]) is None:
+                    continue
+                if any(k.split(",")[0] == str(r) and v == it["id"] for k, v in cells.items()):
+                    continue
+                free = next((c for c in range(st["cols"]) if f"{r},{c}" not in cells), None)
+                if free is None:
+                    if st["cols"] >= 64:
+                        continue
+                    free = st["cols"]
+                    st["cols"] += 1
+                cells[f"{r},{free}"] = it["id"]
+                changed = True
+        return changed
 
     def _src_fill(self):
         for lst in (self.ly_src, self.ps_src):
@@ -21792,7 +22011,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         src = P.ISF_LIBRARY.get(name)
         if not src:
             return
-        it = self._add_cap({"kind": "isf", "lib": name, "src": src, "size": "1280x720", "fps": "30"},
+        it = self._add_cap({"kind": "isf", "lib": name, "src": src, "size": P.INPUT_RES_DEFAULT, "fps": "30"},
                            f"ISF · {name}")
         if it is not None:
             self._isf_options(it)
@@ -23209,6 +23428,13 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         cd = it.setdefault("cd", P.cd_default())
         cda_fail = getattr(P, "CDA_FAIL", {}) or {}
         if cd.get("tp") is None and P.cda_scene(cd) is not None and not cda_fail.get("msg"):  # rendered by CdaSource
+            old_src = self.feeds.ls.get(it.get("id"))
+            if old_src is not None and getattr(old_src, "W", None) is not None \
+                    and (old_src.W, old_src.H) != P.input_res_wh(cd.get("res")):
+                try:
+                    self.feeds.ls.pop(it["id"]).stop()     # (another resolution chosen: the scene restarts at that size)
+                except Exception:
+                    pass
             listener = self.feeds.start(it)
             if listener is None or getattr(listener, "state", "") == "error":
                 # As in the classic player, a missing GLFW / OpenGL scene renderer falls back to the standard countdown.
@@ -23400,6 +23626,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         keep |= self.mv_input_ids() | set(IsfPanel._open)
         keep |= {i for i in self.feeds.ls if str(i).startswith("_")}       # (the windows' own previews: capture, NDI)
         keep.update((self.__dict__.get("_isf_dialogs") or {}).keys())
+        if self.stack.currentIndex() == 4:                # (Layers: the ISF / NDI inputs shown there run - their pictures play)
+            keep |= {it.get("id") for it in self.items if it.get("is_ndi") or (it.get("cap") or {}).get("kind") == "isf"}
+        else:
+            self.__dict__.get("_live_started", set()).clear()
         self.feeds.gc(keep)
 
     def stop_output(self, card):
@@ -23731,9 +23961,14 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             self._ps_rebuild()
             QTimer.singleShot(0, self._src_fill)
         if ly:
+            self.ly_sync_playing()                     # (what the outputs already play: in its slots)
             self._ly_rebuild()
             self._ly_redraw()
             QTimer.singleShot(0, self._src_fill)
+            if getattr(self, "_ly_anim_tm", None) is None:
+                self._ly_anim_tm = QTimer(self)
+                self._ly_anim_tm.timeout.connect(self._ly_anim_tick)
+            self._ly_anim_tm.start(int(1000 / P.ANIM_FPS))
         self.group_btn.setVisible(not (pp or ps or ly))  # (Preview / Program has its own «+ Group» above the tiles)
         self.view_btn.setText(f"{self.T('btn_view')}: {self.T('view_' + key)} ▾")
         if save:
@@ -24676,9 +24911,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         top.addWidget(code_btn, 0, 3)
         top.addWidget(save_btn, 0, 4)
         top.addWidget(QLabel(self.T("isf_size")), 1, 0)
-        size = QComboBox()
-        size.addItems(P.ISF_SIZES)
-        size.setCurrentText(cap.get("size") or "1280x720")
+        size = res_combo(cap.get("size"), lambda _r: on_size(), self.T)       # (a size from the list or typed in)
         top.addWidget(size, 1, 1)
         top.addWidget(QLabel(self.T("web_fps")), 1, 2)
         fps = QComboBox()
@@ -24991,7 +25224,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
 
         def on_size(_value=None):
             old_cap = dict(it.get("cap") or {})
-            updated = P.cap_clean(dict(old_cap, size=size.currentText(), fps=fps.currentText()))
+            updated = P.cap_clean(dict(old_cap, size=size.res_value(), fps=fps.currentText()))
             if updated is None or (updated.get("size"), updated.get("fps")) == (old_cap.get("size"), old_cap.get("fps")):
                 return
             if updated["size"] != old_cap.get("size"):
@@ -25019,7 +25252,6 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 live.restart_time()
 
         shader.currentTextChanged.connect(on_shader)
-        size.currentTextChanged.connect(on_size)
         fps.currentTextChanged.connect(on_size)
         open_btn.clicked.connect(open_shader_file)
         code_btn.clicked.connect(edit_shader_code)
@@ -25521,7 +25753,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         except Exception as exc:
             QMessageBox.warning(self, "ISF", str(exc))
             return
-        it = self._add_cap({"kind": "isf", "src": src, "path": f, "size": "1280x720", "fps": "30"},
+        it = self._add_cap({"kind": "isf", "src": src, "path": f, "size": P.INPUT_RES_DEFAULT, "fps": "30"},
                            os.path.splitext(os.path.basename(f))[0])
         if it is not None:
             self._isf_options(it)
@@ -26162,7 +26394,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 f_ = lambda z: f"{z:.1f}" if z < 100 else f"{z:.0f}"
                 txt += f" · R {f_(v['disk_r'])} · W {f_(v['disk_w'])} MB/s"
             col = th["MUTED"] if x is None else ("#2fbf71" if x < 60 else ("#e6a700" if x < 85 else "#ef5350"))
-            for lb_ in (lb, getattr(self, "ps_res", {}).get(k)):
+            for lb_ in (lb, getattr(self, "ps_res", {}).get(k), getattr(self, "pp_res", {}).get(k)):
                 if lb_ is not None:
                     lb_.setText(txt)
                     lb_.setStyleSheet(f"color:{col}; font-size:8pt;")

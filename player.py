@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.265)
+Leitor Multimédia Multi-Monitor / Multi-Monitor Media Player  (v5.38.266)
 ------------------------------------------------------------------
 - Control interface on one screen (Tkinter, very light); two independent fullscreen
   outputs (Output 1 / Output 2) on other screens, each one a libmpv window.
@@ -3460,7 +3460,7 @@ def _vcam_auto_start():
     mark = os.path.join(app_data_dir(), "player_logs", "vcam_auto.txt")
     try:
         with open(mark, encoding="utf-8") as fh:
-            if fh.read().strip() == "v5.38.265":
+            if fh.read().strip() == "v5.38.266":
                 return
     except OSError:
         pass
@@ -3469,7 +3469,7 @@ def _vcam_auto_start():
         try:
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, "w", encoding="utf-8") as fh:
-                fh.write("v5.38.265")
+                fh.write("v5.38.266")
         except OSError:
             pass
         try:
@@ -3617,7 +3617,7 @@ def _ensure_dependencies():
     skip_file = os.path.join(folder, "deps_skipped.txt")
     try:
         with open(skip_file, encoding="utf-8") as fh:         # «name@version»: a refusal only counts for the version it was made on
-            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.265")}
+            skipped = {ln.strip().rsplit("@", 1)[0] for ln in fh if ln.strip().endswith("@v5.38.266")}
     except OSError:
         skipped = set()
 
@@ -3661,7 +3661,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:
-                fh.write("".join(d[1] + "@v5.38.265\n" for d in missing if not d[2]))
+                fh.write("".join(d[1] + "@v5.38.266\n" for d in missing if not d[2]))
         except OSError:
             pass
         if need:
@@ -3744,7 +3744,7 @@ def _ensure_dependencies():
         try:
             os.makedirs(folder, exist_ok=True)
             with open(skip_file, "a", encoding="utf-8") as fh:        # do not insist on optional ones that cannot be installed
-                fh.write("".join(n + "@v5.38.265\n" for n, r, _e in failed if not r))
+                fh.write("".join(n + "@v5.38.266\n" for n, r, _e in failed if not r))
         except OSError:
             pass
         if root is not None:
@@ -4127,7 +4127,7 @@ def setup_diagnostics(base_dir=None):
     except Exception:
         pass
     _install_native_crash_reporter(folder)
-    diag_log(f"=== start v5.38.265 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
+    diag_log(f"=== start v5.38.266 pid={os.getpid()} python={sys.version.split()[0]} platform={sys.platform} ===")
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         diag_log("NOTE: Python 3.13+ uses Tcl/Tk 9; a native crash in tcl9tk90.dll was reported with it. Python 3.11 / 3.12 (Tk 8.6) is the safer choice.")
     # run state: tells the next start whether this run ended cleanly, and when it was last alive
@@ -18334,8 +18334,8 @@ APP_ID = "leitor-multimonitor"
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".leitor_multimonitor.json")
 PL_EXT = ".mmp"                # extension of the saved shows
 PKG_EXT = ".mmpz"              # a show and all its media in one file («Export Preset and Media»)
-APP_BUILD = "v5.38.265"
-APP_VERSION = "Beta V0.67"          # the public version (GitHub release); APP_BUILD = the internal build number
+APP_BUILD = "v5.38.266"
+APP_VERSION = "Beta V0.68"          # the public version (GitHub release); APP_BUILD = the internal build number
 
 
 # ---- «Update app» (About): the newest GitHub release of the app, downloaded and installed over this one, then the app restarts --
@@ -18343,9 +18343,17 @@ UPD_REPO = "tiagoventura7/multi-monitor-player"
 
 
 def build_tuple(text):
-    """«v5.38.265» / «...-build-v5.38.265-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
+    """«v5.38.266» / «...-build-v5.38.266-...» -> (5, 38, 214); (0, 0, 0) when there is none."""
     m = re.search(r"v(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+
+def qt6_only():
+    """The «Qt6 only» package: a file «qt6-only.flag» next to the program makes it start (and update) with the Qt6 interface."""
+    try:
+        return os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__)), "qt6-only.flag"))
+    except Exception:
+        return False
 
 
 def upd_kind():
@@ -18354,7 +18362,7 @@ def upd_kind():
     if not FROZEN:
         return "source"
     if IS_WIN:
-        return "windows-x64.zip"
+        return "windows-x64-qt6.zip" if qt6_only() else "windows-x64.zip"
     if IS_MAC:
         return "macos-apple-silicon.dmg" if platform.machine().lower() in ("arm64", "aarch64") else "macos-intel.dmg"
     distro = ""
@@ -58474,7 +58482,7 @@ class App:
                     "sigma": str(getattr(getattr(o, "tot_lbl", None), "cget", lambda _k: "")("text") or ""),
                 })
             self._api_state = {
-                "app": "Multi-Monitor Player", "version": "v5.38.265", "release": APP_VERSION,
+                "app": "Multi-Monitor Player", "version": "v5.38.266", "release": APP_VERSION,
                 "outputs": outs,
                 "items": [{"index": k + 1, "name": it.get("name") or os.path.basename(str(it.get("path") or "")),
                            "group": bool(it.get("is_group")), "output": it.get("output"), "kind": self._api_kind(it),
@@ -65790,12 +65798,15 @@ def zlib_crc(text):
 
 
 if __name__ == "__main__":
-    if "--qt" in sys.argv:                          # the new Qt6 interface (player_qt.py), on this same engine
-        sys.argv.remove("--qt")
+    if "--qt" in sys.argv or "--tk" not in sys.argv and qt6_only():                          # the new Qt6 interface (player_qt.py), on this same engine
+        if "--qt" in sys.argv:
+            sys.argv.remove("--qt")
         sys.modules.setdefault("player", sys.modules["__main__"])
         import player_qt
         player_qt.main()
         sys.exit(0)
+    if "--tk" in sys.argv:
+        sys.argv.remove("--tk")
     _dup_start_guard()
     setup_diagnostics()
     if IS_WIN:

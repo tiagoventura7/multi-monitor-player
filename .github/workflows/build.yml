@@ -112,6 +112,13 @@ jobs:
           # «Portable» in the name; it still ends in «-windows-x64.zip», the name «Update app» of older versions looks for
           $zip = "out/Multi-Monitor-Player-Portable-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64.zip"
           Compress-Archive -Path "dist/$env:APP_NAME" -DestinationPath $zip -CompressionLevel Optimal
+          # the same program, starting (and updating) only with the Qt6 interface: a «qt6-only.flag» next to the exe
+          New-Item -ItemType Directory -Force qt6 | Out-Null
+          Copy-Item -Recurse "dist/$env:APP_NAME" "qt6/$env:APP_NAME (Qt6)"
+          Set-Content -Path "qt6/$env:APP_NAME (Qt6)/qt6-only.flag" -Value "Qt6"
+          Compress-Archive -Path "qt6/$env:APP_NAME (Qt6)" `
+            -DestinationPath "out/Multi-Monitor-Player-Portable-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64-qt6.zip" `
+            -CompressionLevel Optimal
       - name: Instalador (Inno Setup)
         continue-on-error: true            # (a failed installer never holds back the release)
         shell: pwsh

@@ -8205,6 +8205,26 @@ class Feeds(QObject):
         self.gc(set())
 
 
+def slate_picture(lines):
+    """A live input's slate (the classic one, drawn by Qt): [(text, pixel size, bold, colour)], centred."""
+    img = QImage(1280, 720, QImage.Format_RGB32)
+    img.fill(QColor("#101318"))
+    p = QPainter(img)
+    hs = [px * 1.35 if t else px * 0.6 for t, px, _b, _c in lines]
+    y = (720 - sum(hs)) / 2
+    for (t, px, bold, col), h in zip(lines, hs):
+        if t:
+            f = QFont(P.UI_FONT)
+            f.setPixelSize(int(px))
+            f.setBold(bold)
+            p.setFont(f)
+            p.setPen(QColor(col))
+            p.drawText(QRectF(20, y, 1240, h), Qt.AlignCenter, str(t))
+        y += h
+    p.end()
+    return img
+
+
 def waiting_picture(text, sub=""):
     img = QImage(1280, 720, QImage.Format_RGB32)
     img.fill(QColor("#101318"))
@@ -10059,10 +10079,15 @@ class SpecialItems:
                 it2 = self.item_by_id(iid)
                 if it2 is None:
                     return
-                if info is None:
+                if info is None:                       # it could not be read: out of the list again (as the classic one)
+                    self.items = [x for x in self.items if x is not it2]
+                    self.refresh_rows()
                     self.status(self.T("st_youtube_err").format(err=err[:90]))
+                    self.yt_error_help(err, url)
                     return
                 it2["name"] = P.clean_text(info.get("title") or "") or it2.get("name")
+                it2["ytdl_info"] = {k: info.get(k) for k in ("subtitles", "automatic_captions", "duration", "width", "height",
+                                                              "uploader", "channel")}
                 it2["dur"] = float(info.get("duration") or 0)
                 it2["yt_live"] = P.yt_info_is_live(info)
                 it2["ytdl_formats"] = P.App._yt_formats(info)
@@ -16531,7 +16556,7 @@ class UndoMixin:
             return isinstance(fw, (QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox)) or (
                 isinstance(fw, QComboBox) and fw.isEditable())
         for combo, fn in ((("Ctrl+Z",), self.undo), (("Ctrl+Shift+Z", "Ctrl+Y"), self.redo),
-                          (("Ctrl+T",) if self.lang == "pt" else ("Ctrl+A",), lambda: self.table.selectAll()),
+                          (("Ctrl+T",) if self.lang == "pt" else ("Ctrl+A",), lambda: (self.table.selectAll(), self.status(self.t("st_selected", n=len(self.items))))),
                           (("Ctrl+Shift+G",), self.run_gdi_probe)):
             for c in combo:
                 sc = QShortcut(QKeySequence(c), self)
@@ -17887,6 +17912,39 @@ class YtCookiesDialog(QDialog):
 
 
 class SpotifyDropMixin:
+    def yt_error_help(self, err, url):
+        """What the classic interface offers when YouTube refuses: Windows' protected cookies -> a cookies file; no formats -> update
+        yt-dlp (and Deno); «sign in to confirm you're not a bot» -> the cookies window. Then the import is tried again."""
+        T = self.T
+        if P.yt_is_dpapi_error(err):
+            QMessageBox.information(self, T("yt_cookies_title"), T("yt_dpapi_msg"))
+            d = YtCookiesDialog(self, prefer_file=True)
+            if d.exec() and d.saved:
+                self.add_youtube(initial=url)
+        elif P.yt_is_formats_error(err):
+            if QMessageBox.question(self, T("yt_cookies_title"), self.t("yt_fmt_ask", rt="" if P.yt_js_runtimes() else T("yt_fmt_rt"))) \
+                    == QMessageBox.Yes:
+                self.status(T("st_youtube_importing"))
+
+                def upd():
+                    ok, last = P.yt_update_ytdlp()
+                    P.diag_log(f"qt yt-dlp update: {'ok' if ok else 'failed'} ({last[:200]})")
+                    YT_CACHE.clear()
+
+                    def done():
+                        if ok:
+                            QMessageBox.information(self, T("yt_cookies_title"), T("yt_upd_ok"))
+                            if not P.yt_js_runtimes() and sys.platform in ("win32", "darwin"):
+                                self.deno_offer()
+                        else:
+                            QMessageBox.critical(self, T("yt_cookies_title"), self.t("yt_upd_fail", err=last))
+                    self.ui_call.emit(done)
+                threading.Thread(target=upd, daemon=True).start()
+        elif P.yt_is_bot_error(err) and QMessageBox.question(self, T("yt_cookies_title"), T("yt_bot_ask")) == QMessageBox.Yes:
+            d = YtCookiesDialog(self)
+            if d.exec() and d.saved:
+                self.add_youtube(initial=url)
+
     def yt_queue_suggested(self, it):
         """«Next: YouTube suggestion»: while the video plays, the video YouTube suggests after it is added right after it (same
         quality options, also «Next: YouTube suggestion» - the chain goes on like YouTube's autoplay)."""
@@ -19498,6 +19556,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self._snap.timeout.connect(self._api_snapshot)
         self._snap.start(250)
         self.ur_init()
+        QGuiApplication.instance().screenAdded.connect(lambda _s: QTimer.singleShot(800, self.screens_changed))
+        QGuiApplication.instance().screenRemoved.connect(lambda _s: QTimer.singleShot(800, self.screens_changed))
         self.table.verticalScrollBar().valueChanged.connect(lambda _v: self.wave_layout())
         self.table.viewport().installEventFilter(self)
         self.table.horizontalHeader().sectionResized.connect(lambda *_a: self.wave_layout())
@@ -19718,7 +19778,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             b2.addWidget(w)
         self.pp_decks = QCheckBox(self.T("opt_engine"))
         self.pp_decks.setToolTip(self.T("tip_engine"))
-        self.pp_decks.setChecked(True)
+        self.pp_decks.setChecked(load_cfg().get("engine", "dual") == "dual")
+        self.pp_decks.toggled.connect(self.engine_changed)
         b2.addWidget(self.pp_decks)
         ml.addWidget(self.pp_bar2)
         self.pp_hint = QLabel(self.T("pp_hint"))
@@ -19822,7 +19883,8 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             hb.addWidget(w)
         self.decks = QCheckBox(self.T("opt_engine"))
         self.decks.setToolTip(self.T("tip_engine"))
-        self.decks.setChecked(True)
+        self.decks.setChecked(load_cfg().get("engine", "dual") == "dual")
+        self.decks.toggled.connect(self.engine_changed)
         hb.addWidget(self.decks)
         ol.addWidget(hw)
         rw = QWidget()
@@ -20865,6 +20927,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         g.addLayout(bar, len(rows) + 2, 0, 1, 2)
         if d.exec():
             self.shuffle_cfg = {n: modes[cb.currentIndex()][0] for n, c, cb in rows if c.isChecked()}
+            self.status(self.T("st_shuffle_on" if self.shuffle_cfg else "st_shuffle_off"))
             self.played = set()
         th = P.THEMES[self.theme]
         self.shuffle_btn.setStyleSheet(f"background:{th['RED']}; color:white;" if self.shuffle_cfg else "")
@@ -20987,16 +21050,18 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 o.eng.m.pause = bool(playing)
 
     def duplicate_selected(self):
-        rows = sorted({i.row() for i in self.table.selectedIndexes()} or ({self.sel} if self.sel >= 0 else set()))
+        rows = sorted({self.items.index(x) for x in self._view_items()} or ({self.sel} if self.sel >= 0 else set()))
         for k, r in enumerate(rows):
             src = self.items[r + k]
-            it = json.loads(json.dumps({a: v for a, v in src.items() if a != "id"}))
+            it = json.loads(json.dumps({a: v for a, v in src.items() if a != "id" and not str(a).startswith("_")}, default=str))
             it = dict(self._new_item(src.get("path") or ""), **it)
             it["id"] = f"q{self._id}"
+            it["uid"] = os.urandom(5).hex()
             self.items.insert(r + k + 1, it)
         if rows:
             self.mark_dirty()
             self.refresh_rows()
+            self.status(self.t("st_duplicated", n=len(rows)))
 
     def show_shortcuts(self):
         d = ShortcutsDialog._inst
@@ -21149,6 +21214,10 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if code != self.lang:
             self.lang = code
             save_cfg({"lang": self.lang})
+            try:
+                qt_translate(code)
+            except Exception:
+                pass
             self.retranslate()
 
     def _about(self):
@@ -21433,6 +21502,16 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         return it
 
     def add_files(self, paths):
+        n0 = len(self.items)
+        self._add_files(paths)
+        if len(paths) > 1 or (paths and os.path.isdir(paths[0])):
+            added = len(self.items) - n0
+            if added:
+                self.status(self.t("st_dropped", n=added, skipped=max(0, len(paths) - added)))
+            else:
+                self.status(self.T("st_drop_none"))
+
+    def _add_files(self, paths):
         n = 0
         texts = [p_[6:] for p_ in paths if p_.startswith("\0text:")]
         if texts:
@@ -21444,7 +21523,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         paths = [p_ for p_ in paths if p_ not in docs]
         for p_ in paths:
             if os.path.isdir(p_):
-                self.add_files(sorted(os.path.join(p_, f) for f in os.listdir(p_)))
+                self._add_files(sorted(os.path.join(p_, f) for f in os.listdir(p_)))
                 continue
             if os.path.splitext(p_)[1].lower() not in P.MEDIA_EXT:
                 continue
@@ -21780,7 +21859,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         cur = o.eng.cur
         fo = float(cur.get("fade_out") or 0) / 1000.0 if (cur is not None and cur.get("fade_out_on")) else 0.0
-        if cur is not None and not fo and o.xfade_ms > 0:   # the output's Transition (the classic ones), over the picture on air
+        if cur is not None and not fo and o.xfade_ms > 0 and self.decks.isChecked():   # the output's Transition (2 decks), over the picture on air
             kind = P.XT_TYPES[o.xtype.currentIndex()]
             if o.eng.begin_transition(kind, o.xfade_ms):
                 self._start(o, it)
@@ -21885,12 +21964,54 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             eng.start_countdown(it, self.T)
 
     # ---- live inputs
-    def _live_on(self, eng, it, slot):
+    def live_slate(self, it):
+        """What an output shows while its live input has no picture yet (the classic slate: kind, name, RTMP address + key,
+        NDI source, capture details, state)."""
+        T = self.T
+        ls = self.feeds.ls.get(it.get("id"))
+        dim, white, accent = "#b4b4b4", "#ffffff", "#ffc837"
         name = self.item_name(it)
-        if self.feeds.start(it) is None:
-            eng.start_synth(lambda: waiting_picture(self.t("feed_none"), name), fps=1)
-        elif not self.feeds.load(eng, it, slot):
-            eng.start_synth(lambda: waiting_picture(self.t("feed_wait"), name), fps=1)
+        err = self.t("rtmp_err", err=ls.error) if (ls is not None and ls.state == "error") else None
+        if it.get("is_slideshow"):
+            return [(T("ss_title"), 30, False, dim), ("", 30, False, dim), (name, 56, True, white), ("", 30, False, dim),
+                    (err or T("ss_state_prep"), 30, False, dim)]
+        if it.get("is_youtube"):
+            return [(T("ytl_title"), 30, False, dim), ("", 30, False, dim), (name, 56, True, white), ("", 30, False, dim),
+                    (err or T("ytl_waiting"), 30, False, dim)]
+        if it.get("is_capture"):
+            cap = it.get("cap") or {}
+            k = cap.get("kind")
+            desc = T("cap_kind_" + k) if ("cap_kind_" + str(k)) in P.STR["pt"] else str(k)
+            st = err or T("cap_waiting")
+            if P.cap_is_direct(it):
+                st = T("cap_direct_mon")
+            return [(T("cap_title"), 30, False, dim), ("", 30, False, dim), (name, 56, True, white), ("", 30, False, dim),
+                    (desc + (f" · {P.cap_label(cap)}" if P.cap_label(cap) else ""), 28, False, dim), ("", 30, False, dim), (st, 30, False, dim)]
+        ndi = bool(it.get("is_ndi"))
+        if ls is None:
+            st = T("ndi_missing_lib") if (ndi and not P.NDI.available) else T("rtmp_no_ffmpeg")
+        elif err:
+            st = err
+        elif getattr(ls, "rejected", None):
+            st = self.t("rtmp_bad_key", rk=ls.rejected)
+        else:
+            st = T("ndi_waiting" if ndi else "rtmp_waiting")
+        if ndi:
+            lines = [(T("ndi_title"), 30, False, dim), ("", 30, False, dim), (T("ndi_source"), 28, False, dim),
+                     (it.get("ndi_source") or "", 56, True, accent)]
+            if it.get("ndi_low_bw"):
+                lines.append((T("ndi_low_bw"), 26, False, dim))
+            return lines + [("", 30, False, dim), (st, 30, False, dim)]
+        try:
+            addr = f"rtmp://{self._lan_ip()}:{it.get('rtmp_port')}/live"
+        except Exception:
+            addr = f"rtmp://…:{it.get('rtmp_port')}/live"
+        return [(T("rtmp_title"), 30, False, dim), ("", 30, False, dim), (T("rtmp_address"), 28, False, dim), (addr, 52, True, white),
+                ("", 30, False, dim), (T("rtmp_key"), 28, False, dim), (name, 60, True, accent), ("", 30, False, dim), (st, 30, False, dim)]
+
+    def _live_on(self, eng, it, slot):
+        if self.feeds.start(it) is None or not self.feeds.load(eng, it, slot):
+            eng.start_synth(lambda it=it: slate_picture(self.live_slate(it)), fps=1)
 
     def _feed_changed(self, iid):
         pairs = [(o.eng, o.eng.cur, 0) for o in self.outs if o.src is None]
@@ -21916,9 +22037,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
                 if eng.synth is not None or eng.live_gen != getattr(ls, "gen", 0):
                     self.feeds.load(eng, it, slot)
             else:
-                msg = self.t("feed_error") + (f" — {ls.error}" if getattr(ls, "error", "") else "") if ls.state == "error" \
-                    else self.t("feed_wait")
-                eng.start_synth(lambda m=msg, n=self.item_name(it): waiting_picture(m, n), fps=1)
+                eng.start_synth(lambda it=it: slate_picture(self.live_slate(it)), fps=1)
 
     # ---- PiP layers of an output
     def pip_play(self, o, it, n, rect=None):
@@ -22348,10 +22467,54 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         if 0 <= self.sel < len(self.items):
             self.play_item(self.items[self.sel])
 
+    def engine_changed(self, on):
+        for cb in (self.decks, getattr(self, "pp_decks", None)):
+            if cb is not None and cb.isChecked() != bool(on):
+                cb.blockSignals(True)
+                cb.setChecked(bool(on))
+                cb.blockSignals(False)
+        save_cfg({"engine": "dual" if on else "classic"})
+        self.status(self.T("st_engine"))
+
+    def screens_changed(self, *_a):
+        """A screen was plugged / unplugged: an output whose screen is gone moves to a free one (or has none); the pickers follow."""
+        scs = QGuiApplication.screens()
+        gone = None
+        for o in self.outs:
+            if o.screen_idx is not None and o.screen_idx >= len(scs):
+                taken = {x.screen_idx for x in self.outs if x is not o}
+                free = next((i for i in range(len(scs)) if i not in taken), None)
+                o.screen_idx = free
+                if o.screen_win is not None:
+                    o._toggle_screen(free is not None)
+                gone = ("st_screen_gone", {"o": o.num, "n": free + 1}) if free is not None else ("st_screen_gone_none", {"o": o.num})
+            o.fill_screens()
+        self.status(self.t(gone[0], **gone[1]) if gone else self.T("st_screens_updated"))
+
     def rename(self, r):
         if not (0 <= r < len(self.items)):
             return
         it = self.items[r]
+        if it.get("is_rtmp"):                           # an RTMP input's name is its stream key: not while it receives
+            ls = self.feeds.ls.get(it["id"])
+            if ls is not None and ls.state == "live":
+                self.status(self.T("st_rtmp_locked"))
+                return
+            raw, ok = QInputDialog.getText(self, self.T("ctx_rename"), self.T("ask_rtmp_rename"), text=it["name"])
+            k = P.sanitize_key(raw) if ok else ""
+            if not k or k == it["name"]:
+                return
+            k = self.unique_key(k, it["id"])
+            base = it["path"].rsplit("/", 1)[0]
+            it["name"], it["path"] = k, f"{base}/{k}"
+            ls = self.feeds.ls.pop(it["id"], None)
+            if ls is not None:
+                ls.stop()
+            self.feeds.start(it)
+            self.mark_dirty()
+            self.refresh_rows()
+            self.status(self.t("st_rtmp_applied", name=k))
+            return
         name, ok = QInputDialog.getText(self, self.T("ctx_rename"), self.T("ask_new_name"), text=self.item_name(it))
         if ok:
             it["name"] = name.strip() or None
@@ -23002,7 +23165,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
             return
         self.load_data(d, path)
         save_cfg({"qt_last_show": path})
-        self.status(self.t("st_opened", f=os.path.basename(path)))
+        self.status(self.t("st_pl_opened", name=os.path.splitext(os.path.basename(path))[0], n=len(self.items)))
 
     def load_data(self, d, path):
         """A show (its data) into the app: outputs, items, groups, layers, presets, triggers. path None: received (sync)."""
@@ -23102,7 +23265,7 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         self.show_path, self.dirty = path, False
         save_cfg({"qt_last_show": path})
         self._title()
-        self.status(self.t("st_saved", f=os.path.basename(path)))
+        self.status(self.t("st_pl_saved", name=os.path.basename(path)))
         return True
 
     # ---- resources
@@ -23174,6 +23337,29 @@ class MainWindow(QMainWindow, TriggerEngine, NetMixin, SpecialItems, Teleprompte
         e.accept()
 
 
+_QT_TR = []
+
+
+def qt_translate(lang):
+    """Qt's own texts (Yes / No / Cancel, the file windows, the copy / paste menus) in the app's language, as the classic
+    interface's native windows: Qt's translation files for that language (pt: Portugal's, else Brazil's)."""
+    from PySide6.QtCore import QTranslator, QLibraryInfo
+    app = QApplication.instance()
+    for tr in _QT_TR:
+        app.removeTranslator(tr)
+    _QT_TR.clear()
+    if lang == "en":
+        return
+    d = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
+    for name in ({"pt": ("qt_pt_PT", "qtbase_pt_PT", "qtbase_pt_BR", "qt_pt_BR")}.get(lang) or (f"qtbase_{lang}", f"qt_{lang}")):
+        tr = QTranslator(app)
+        if tr.load(name, d):
+            app.installTranslator(tr)
+            _QT_TR.append(tr)
+            if name.startswith("qtbase"):
+                break
+
+
 def main():
     app = QApplication.instance() or QApplication(sys.argv)
     locale.setlocale(locale.LC_NUMERIC, "C")         # (libmpv needs it; Qt sets the user's locale)
@@ -23183,6 +23369,10 @@ def main():
         pass
     P.setup_diagnostics()
     P.diag_log("qt: interface start")
+    try:
+        qt_translate(load_cfg().get("lang") or "pt")
+    except Exception as exc:
+        P.diag_log(f"qt translations: {exc}")
     w = MainWindow(sys.argv[1] if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]) else None)
     w.show()
     sys.exit(app.exec())

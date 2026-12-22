@@ -1,0 +1,494 @@
+# Compila o Multi-Monitor Player para Windows x64, macOS Intel (macOS 11 Big Sur ou mais recente), macOS Apple Silicon e Linux
+# (Ubuntu e Debian, .deb) sempre que o player.py / player_qt.py mudam no ramo main, e publica tudo na Release da versão pública
+# (APP_VERSION no player.py, ex.: «Beta V0.1» -> tag beta-v0.1). Também pode ser corrido à mão: Actions > Build > Run workflow.
+# O código-fonte vive no repositório PRIVADO tiagoventura7/multi-monitor-player-src (lido com o secret SRC_TOKEN: fine-grained,
+# «Contents: Read» nesse repositório); a compilação corre AQUI, no repositório público (minutos de Actions gratuitos), e publica
+# as releases aqui. Corre quando as notas de versão (release-notes/) mudam ou à mão (Actions > Build > Run workflow).
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/build.yml", "release-notes/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+env:
+  APP_NAME: Multi-Monitor Player
+  PUBLIC_REPO: tiagoventura7/multi-monitor-player
+  PLAYER_AUTOINSTALL: "no"                # (a app não tenta instalar nada nem abre janelas durante a compilação)
+
+jobs:
+  # ------------------------------------------------------------------------------------------------------------------------
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+      tag: ${{ steps.v.outputs.tag }}
+      file: ${{ steps.v.outputs.file }}
+      pre: ${{ steps.v.outputs.pre }}
+      debver: ${{ steps.v.outputs.debver }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: tiagoventura7/multi-monitor-player-src     # (the source code: private repository)
+          token: ${{ secrets.SRC_TOKEN }}
+      - id: v
+        run: |
+          ver=$(sed -n 's/^APP_VERSION *= *"\([^"]*\)".*/\1/p' player.py | head -1)
+          build=$(sed -n 's/^APP_BUILD *= *"\([^"]*\)".*/\1/p' player.py | head -1)
+          [ -n "$ver" ] && [ -n "$build" ] || { echo "APP_VERSION / APP_BUILD não encontrados"; exit 1; }
+          tag=$(echo "$ver" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9.]\+/-/g; s/^-//; s/-$//')
+          file=$(echo "$ver" | sed 's/[^A-Za-z0-9.]\+/-/g; s/^-//; s/-$//')
+          pre=false; echo "$ver" | grep -qiE 'alpha|beta|rc' && pre=true
+          num=$(echo "$ver" | grep -oE '[0-9]+(\.[0-9]+)*' | head -1); stage=$(echo "$ver" | grep -oiE 'alpha|beta|rc' | tr 'A-Z' 'a-z' | head -1)
+          debver="${num:-0}${stage:+~$stage}+${build#v}"
+          { echo "version=$ver"; echo "build=$build"; echo "tag=$tag"; echo "file=$file"; echo "pre=$pre"; echo "debver=$debver"; } >> "$GITHUB_OUTPUT"
+          echo "Versão: $ver · build $build · tag $tag · deb $debver"
+
+  # ------------------------------------------------------------------------------------------------------------------------
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: tiagoventura7/multi-monitor-player-src     # (the source code: private repository)
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bibliotecas Python
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          Get-Content requirements.txt | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
+            python -m pip install --disable-pip-version-check $_.Trim()
+            if ($LASTEXITCODE -ne 0) { Write-Host "::warning::$_ não foi instalada (opcional)"; $global:LASTEXITCODE = 0 }
+          }
+      - name: libmpv (shinchiro, x86_64 genérico — também para CPUs sem AVX2)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = gh release view --repo shinchiro/mpv-winbuild-cmake --json assets | ConvertFrom-Json
+          $a = $assets.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-.*\.7z$' } | Select-Object -First 1
+          if (-not $a) { throw "libmpv não encontrada nas releases do shinchiro" }
+          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern $a.name --dir _dl
+          7z e "_dl/$($a.name)" libmpv-2.dll "-o$PWD" -y | Out-Null
+          if (-not (Test-Path libmpv-2.dll)) { throw "libmpv-2.dll não extraída" }
+      - name: "ffmpeg (BtbN, GPL — x264, x265, VP9, AV1, NVENC, AMF, QuickSync)"
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile _dl_ffmpeg.zip
+          7z e _dl_ffmpeg.zip "*/bin/ffmpeg.exe" "*/bin/ffprobe.exe" "-o$PWD" -y -r | Out-Null
+          if (-not (Test-Path ffmpeg.exe)) { throw "ffmpeg.exe não extraído" }
+      - name: yt-dlp e ícone
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile yt-dlp.exe
+          python player.py --make-icon .
+      - name: PyInstaller
+        shell: pwsh
+        run: |
+          $opt = @()
+          foreach ($m in 'PySide6','shiboken6','NDIlib','zeroconf','tkinterdnd2','sounddevice','_sounddevice_data','glfw','OpenGL','pyvirtualcam','pycaw','comtypes','psutil','PIL','numpy','screeninfo','certifi','aiortc','av','aioice','pylibsrtp','cryptography','OpenSSL','pyee','google_crc32c','dns','ifaddr','pypdf','pedalboard','cv2','cv2_enumerate_cameras','webview','clr_loader','pythonnet','bottle','proxy_tools') {
+            python -c "import $m" 2>$null
+            if ($LASTEXITCODE -eq 0) { $opt += @('--collect-all', $m) } else { Write-Host "(sem $m)" }
+          }
+          python -c "import _cffi_backend" 2>$null
+          if ($LASTEXITCODE -eq 0) { $opt += @('--hidden-import', '_cffi_backend') }
+          $global:LASTEXITCODE = 0
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name "$env:APP_NAME" `
+            --add-binary "libmpv-2.dll;." --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." --add-binary "yt-dlp.exe;." `
+            --icon "icon.ico" --add-data "icon.ico;." `
+            --collect-all yt_dlp --hidden-import mpv --hidden-import OpenGL.platform.win32 `
+            --hidden-import aiortc.rtcrtpreceiver --hidden-import aiortc.jitterbuffer --hidden-import aiortc.mediastreams `
+            --hidden-import winreg --hidden-import mmap --hidden-import zipfile --hidden-import weakref --hidden-import xml.etree.ElementTree `
+            @opt player.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller falhou" }
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          # «Portable» in the name; it still ends in «-windows-x64.zip», the name «Update app» of older versions looks for
+          $zip = "out/Multi-Monitor-Player-Portable-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64.zip"
+          Compress-Archive -Path "dist/$env:APP_NAME" -DestinationPath $zip -CompressionLevel Optimal
+          # the same program, starting (and updating) only with the Qt6 interface: a «qt6-only.flag» next to the exe
+          New-Item -ItemType Directory -Force qt6 | Out-Null
+          Copy-Item -Recurse "dist/$env:APP_NAME" "qt6/$env:APP_NAME (Qt6)"
+          Set-Content -Path "qt6/$env:APP_NAME (Qt6)/qt6-only.flag" -Value "Qt6"
+          Compress-Archive -Path "qt6/$env:APP_NAME (Qt6)" `
+            -DestinationPath "out/Multi-Monitor-Player-Portable-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64-qt6.zip" `
+            -CompressionLevel Optimal
+      - name: Instalador (Inno Setup)
+        continue-on-error: true            # (a failed installer never holds back the release)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source }
+          if (-not $iscc) { throw "Inno Setup (ISCC.exe) não encontrado" }
+          $b = "${{ needs.version.outputs.build }}" -replace '^v', ''
+          $name = "Multi-Monitor-Player-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64-setup"
+          New-Item -ItemType Directory -Force setup | Out-Null
+          & $iscc /Q "/DAppVer=${{ needs.version.outputs.version }}" "/DBuild=$b" "/DSrcDir=$PWD\dist\$env:APP_NAME" `
+            "/DIconFile=$PWD\icon.ico" "/DOutDir=$PWD\setup" "/DOutName=$name" installer\windows.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+          Compress-Archive -Path "setup\$name.exe" `
+            -DestinationPath "out/Multi-Monitor-Player-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-windows-x64-installer.zip" `
+            -CompressionLevel Optimal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: out/*
+          retention-days: 14
+
+  # ------------------------------------------------------------------------------------------------------------------------
+  macos:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, arch: intel, plat: macosx_11_0_x86_64, ff: amd64 }
+          - { runner: macos-15, arch: apple-silicon, plat: macosx_11_0_arm64, ff: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"    # macOS 11 Big Sur ou mais recente
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: tiagoventura7/multi-monitor-player-src     # (the source code: private repository)
+          token: ${{ secrets.SRC_TOKEN }}
+      - name: "Python do python.org (feito para macOS 10.13+, com o seu OpenSSL e Tk — corre no Big Sur)"
+        run: |
+          PYV=3.12.10
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o _py.pkg "https://www.python.org/ftp/python/$PYV/python-$PYV-macos11.pkg"
+          sudo installer -pkg _py.pkg -target / >/dev/null
+          PYB=/Library/Frameworks/Python.framework/Versions/3.12/bin
+          "$PYB/python3.12" -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Python (sistema mínimo)
+        run: |
+          which python
+          python -c "import sysconfig, platform; print('Python', platform.python_version(), 'deployment target:', sysconfig.get_config_var('MACOSX_DEPLOYMENT_TARGET'), platform.machine())"
+          python -c "import tkinter; print('Tk', tkinter.TkVersion)"
+      - name: Bibliotecas Python (só versões que correm no macOS 11)
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          mkdir -p _wheels
+          grep -vE '^\s*(#|$)' requirements.txt | grep -viE '^(pycaw|opencv-python|cv2-enumerate-cameras|pyvirtualcam)' > _req.txt
+          while read -r r; do
+            # o wheel que o pip escolheria num macOS 15 pode exigir macOS 14: descarrega-se o que serve para macOS 11
+            if python -m pip download --only-binary=:all: --platform ${{ matrix.plat }} --python-version 3.12 --implementation cp -d _wheels "$r" >/dev/null 2>&1; then
+              python -m pip install --no-index --find-links _wheels "$r" || echo "::warning::$r não instalada"
+            else
+              python -m pip install "$r" || echo "::warning::$r não instalada (opcional)"
+            fi
+          done < _req.txt
+          # pywebview: o download «só wheels» acima só encontrava o 3.4 (o proxy_tools do 5/6 é só código-fonte) — no Mac
+          # o «Browse YouTube» falhava («'Window' object has no attribute 'events'»). O atual é Python puro: instalado normal.
+          python -m pip install --upgrade "pywebview>=5" || echo "::warning::pywebview atual não instalado"
+          python -c "import webview, importlib.metadata as m; print('pywebview', m.version('pywebview'))" || true
+      - name: libmpv (do IINA — universal, macOS 10.15+), com as suas bibliotecas
+        run: |
+          dmg=$(gh release view --repo iina/iina --json assets -q '.assets[].name' | grep -E '\.dmg$' | head -1)
+          [ -n "$dmg" ] || { echo "IINA: dmg não encontrado"; exit 1; }
+          gh release download --repo iina/iina --pattern "$dmg" --dir _dl
+          mnt=$(hdiutil attach -nobrowse -readonly "_dl/$dmg" | grep -o '/Volumes/.*' | head -1)
+          cp -R "$mnt/IINA.app" /Applications/
+          hdiutil detach "$mnt" -quiet || true
+          python player.py --prepare-libmpv build_libs
+          ls build_libs | head -50
+      - name: ffmpeg em cache
+        id: ffc
+        uses: actions/cache@v4
+        with:
+          path: _ffbin
+          key: ffmpeg-7.1.2-x264-srt-${{ matrix.arch }}-macos11-v2
+      - name: ffmpeg / ffprobe compilados para macOS 11 (x264, SRT, VideoToolbox)
+        if: steps.ffc.outputs.cache-hit != 'true'
+        run: |
+          # os ffmpeg estáticos que se encontram prontos exigem macOS 12+: este é feito aqui, para o macOS 11 Big Sur
+          set -e
+          brew install nasm pkg-config cmake >/dev/null 2>&1 || true
+          P="$PWD/_ffbuild/prefix"; mkdir -p "$P" _ffbuild; cd _ffbuild
+          export PKG_CONFIG_PATH="$P/lib/pkgconfig" CFLAGS="-mmacosx-version-min=11.0" LDFLAGS="-mmacosx-version-min=11.0"
+          git clone -q --depth 1 https://code.videolan.org/videolan/x264.git
+          (cd x264 && ./configure --prefix="$P" --enable-static --disable-cli --enable-pic >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
+          git clone -q --depth 1 -b v1.5.4 https://github.com/Haivision/srt.git
+          (cd srt && mkdir b && cd b && cmake .. -DCMAKE_INSTALL_PREFIX="$P" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_ENCRYPTION=OFF \
+              -DENABLE_APPS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz | tar xJ
+          cd ffmpeg-7.1.2
+          # (--disable-autodetect: nada do Homebrew do runner entra no ffmpeg; só as bibliotecas do próprio macOS)
+          ./configure --prefix="$P" --enable-gpl --enable-version3 --disable-autodetect --enable-libx264 --enable-libsrt \
+              --enable-videotoolbox --enable-audiotoolbox --enable-avfoundation --enable-coreimage --enable-securetransport \
+              --enable-zlib --enable-bzlib \
+              --disable-doc --disable-ffplay --disable-debug --pkg-config-flags=--static \
+              --extra-cflags="-I$P/include -mmacosx-version-min=11.0" --extra-ldflags="-L$P/lib -mmacosx-version-min=11.0" \
+              --extra-libs="-lc++" >/dev/null
+          make -j"$(sysctl -n hw.ncpu)" >/dev/null
+          mkdir -p ../../_ffbin && cp ffmpeg ffprobe ../../_ffbin/
+      - name: ffmpeg na app, e yt-dlp
+        run: |
+          cp _ffbin/ffmpeg _ffbin/ffprobe . && chmod +x ffmpeg ffprobe
+          ./ffmpeg -hide_banner -version | head -1
+          otool -l ffmpeg | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print "ffmpeg: macOS mínimo " $2; exit}'
+          otool -L ffmpeg | tail -n +2 | grep -v "/System/Library\|/usr/lib" && { echo "ffmpeg depende de bibliotecas fora do sistema"; exit 1; } || true
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos
+          chmod +x yt-dlp
+          python player.py --make-icon . || true
+      - name: PyInstaller (.app)
+        run: |
+          OPT=()
+          # PyInstaller's built-in PySide6 hooks collect the imported Qt modules, shiboken and platform plugins.
+          # Do not --collect-all the entire PySide6 distribution on macOS: that also bundles unrelated Qt modules/plugins.
+          for m in NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard webview bottle proxy_tools; do
+            python -c "import $m" 2>/dev/null && OPT+=(--collect-all "$m") || echo "(sem $m)"
+          done
+          BIN=()
+          for f in build_libs/*.dylib; do BIN+=(--add-binary "$f:."); done
+          [ -f icon.icns ] && ICON=(--icon icon.icns) || ICON=()
+          LOG="$RUNNER_TEMP/pyinstaller-macos.log"
+          set +e
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name "$APP_NAME" \
+            --osx-bundle-identifier pt.tiagoventura.multimonitorplayer \
+            "${BIN[@]}" --add-binary "ffmpeg:." --add-binary "ffprobe:." --add-binary "yt-dlp:." \
+            --hidden-import mpv --collect-all yt_dlp "${OPT[@]}" "${ICON[@]}" player.py >"$LOG" 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "PyInstaller failed; last log lines:"
+            tail -n 80 "$LOG"
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              echo "::error title=PyInstaller output::$line"
+            done < <(tail -n 40 "$LOG")
+            exit "$rc"
+          fi
+          cat "$LOG"
+      - name: Configure and sign macOS app
+        run: |
+          PLIST="dist/$APP_NAME.app/Contents/Info.plist"
+          for kv in "NSCameraUsageDescription:Entradas de câmara" "NSMicrophoneUsageDescription:Entradas de microfone / áudio" \
+                    "NSLocalNetworkUsageDescription:NDI, Companion, streaming e sincronização na rede local" \
+                    "NSScreenCaptureUsageDescription:Captura de ecrã"; do
+            k="${kv%%:*}"; v="${kv#*:}"
+            /usr/libexec/PlistBuddy -c "Add :$k string $v" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :$k $v" "$PLIST"
+          done
+          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 11.0" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 11.0" "$PLIST"
+          # OpenSSL: o PyInstaller apanhou a cópia do Homebrew do runner (feita para macOS 15): troca-se pela do Python do python.org
+          # (macOS 10.13+, a mesma com que o _ssl foi feito), que passa a encontrar a sua libcrypto ao lado de si
+          FW="dist/$APP_NAME.app/Contents/Frameworks"; PYLIB=/Library/Frameworks/Python.framework/Versions/3.12/lib
+          for l in libssl.3.dylib libcrypto.3.dylib; do
+            if [ -f "$FW/$l" ] && [ -f "$PYLIB/$l" ]; then
+              cp -f "$PYLIB/$l" "$FW/$l"; chmod u+w "$FW/$l"
+              install_name_tool -id "@rpath/$l" "$FW/$l" 2>/dev/null || true
+              for dep in $(otool -L "$FW/$l" | tail -n +2 | awk '{print $1}' | grep -E 'lib(ssl|crypto)\.3\.dylib' | grep -v "^@"); do
+                install_name_tool -change "$dep" "@loader_path/$(basename "$dep")" "$FW/$l"
+              done
+              echo "OpenSSL: $l do python.org"
+            fi
+          done
+          rm -rf "$FW/ossl-modules" "dist/$APP_NAME.app/Contents/Resources/ossl-modules"
+          codesign --force --deep --sign - "dist/$APP_NAME.app"
+      - name: Verificação (sistema mínimo de cada biblioteca)
+        run: |
+          # cada binário dentro da app: o macOS mínimo com que foi feito (avisa o que exigir mais do que o macOS 11)
+          find "dist/$APP_NAME.app" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -u+x \) | while read -r f; do
+            m=$(otool -l "$f" 2>/dev/null | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2; exit} /LC_VERSION_MIN_MACOSX/{v=1} v&&/version/{print $2; exit}')
+            [ -n "$m" ] || continue
+            major=${m%%.*}
+            if [ "$major" -gt 11 ] 2>/dev/null; then echo "::warning::${f#dist/} exige macOS $m"; fi
+          done
+          echo "== quem usa libssl / libcrypto:"
+          find "dist/$APP_NAME.app" -type f \( -name '*.dylib' -o -name '*.so' \) -exec sh -c 'otool -L "$1" 2>/dev/null | grep -q "libssl\|libcrypto" && echo "$1"' _ {} \; | sed "s|dist/||" | head -20
+      - name: dmg
+        run: |
+          mkdir -p out
+          dmg="out/Multi-Monitor-Player-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-macos-${{ matrix.arch }}.dmg"
+          # («hdiutil: create failed - Resource busy» acontece de vez em quando nos runners macOS: tenta-se até 5 vezes)
+          for i in 1 2 3 4 5; do
+            hdiutil create -volname "$APP_NAME" -srcfolder "dist/$APP_NAME.app" -ov -format UDZO "$dmg" && break
+            [ "$i" = 5 ] && exit 1
+            echo "hdiutil falhou (tentativa $i) - nova tentativa em 15 s"; sleep 15
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: out/*
+          retention-days: 14
+
+  # ------------------------------------------------------------------------------------------------------------------------
+  linux:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { distro: ubuntu, runner: ubuntu-22.04, container: "" }
+          - { distro: debian, runner: ubuntu-latest, container: "public.ecr.aws/docker/library/debian:12" }
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Ferramentas (Debian)
+        if: matrix.distro == 'debian'
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-dev python3-tk binutils git curl \
+            ca-certificates libmpv2 ffmpeg >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          repository: tiagoventura7/multi-monitor-player-src     # (the source code: private repository)
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: actions/setup-python@v5
+        if: matrix.distro == 'ubuntu'
+        with:
+          python-version: "3.12"
+      - name: Python
+        run: |
+          if [ "${{ matrix.distro }}" = debian ]; then python3 -m venv /opt/venv; echo "/opt/venv/bin" >> "$GITHUB_PATH"; fi
+      - name: Bibliotecas Python
+        run: |
+          if [ "${{ matrix.distro }}" = ubuntu ]; then sudo apt-get update -qq && sudo apt-get install -y -qq libmpv1 ffmpeg >/dev/null; fi
+          python -m pip install --upgrade pip pyinstaller
+          grep -vE '^\s*(#|$)' requirements.txt | grep -viE '^(pycaw)' | while read -r r; do
+            python -m pip install "$r" || echo "::warning::$r não instalada (opcional)"
+          done
+      - name: yt-dlp e ícone
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux
+          chmod +x yt-dlp
+          python player.py --make-icon . || true
+      - name: PyInstaller
+        run: |
+          OPT=()
+          for m in PySide6 shiboken6 NDIlib zeroconf tkinterdnd2 sounddevice _sounddevice_data glfw OpenGL psutil PIL numpy screeninfo certifi aiortc av aioice pylibsrtp cryptography OpenSSL pyee google_crc32c dns ifaddr pypdf pedalboard cv2 pyvirtualcam; do
+            python -c "import $m" 2>/dev/null && OPT+=(--collect-all "$m") || echo "(sem $m)"
+          done
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name multi-monitor-player \
+            --add-binary "yt-dlp:." --hidden-import mpv --collect-all yt_dlp "${OPT[@]}" player.py
+          [ -f icon.png ] && cp icon.png dist/multi-monitor-player/ || true
+      - name: Pacote .deb
+        run: |
+          set -e
+          V="${{ needs.version.outputs.debver }}"
+          R=pkg
+          mkdir -p $R/DEBIAN $R/opt $R/usr/bin $R/usr/share/applications $R/usr/share/icons/hicolor/256x256/apps
+          cp -a dist/multi-monitor-player $R/opt/multi-monitor-player
+          ln -s /opt/multi-monitor-player/multi-monitor-player $R/usr/bin/multi-monitor-player
+          [ -f icon.png ] && cp icon.png $R/usr/share/icons/hicolor/256x256/apps/multi-monitor-player.png || true
+          cat > $R/usr/share/applications/multi-monitor-player.desktop <<DESK
+          [Desktop Entry]
+          Type=Application
+          Name=Multi-Monitor Player
+          Comment=Leitor multimédia multi-output
+          Exec=multi-monitor-player
+          Icon=multi-monitor-player
+          Categories=AudioVideo;Video;Player;
+          Terminal=false
+          DESK
+          sed -i 's/^ *//' $R/usr/share/applications/multi-monitor-player.desktop
+          cat > $R/DEBIAN/control <<CTRL
+          Package: multi-monitor-player
+          Version: $V
+          Section: video
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Tiago Ventura <tiagoventura7@users.noreply.github.com>
+          Depends: libmpv2 | libmpv1, ffmpeg, libdbus-1-3, libegl1, libfontconfig1, libfreetype6, libgl1, libice6, libsm6, libx11-xcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-sync1, libxcb-util1, libxcb-xfixes0, libxcb-xinerama0, libxcb-xkb1, libxkbcommon-x11-0
+          Recommends: v4l2loopback-dkms
+          Homepage: https://github.com/tiagoventura7/multi-monitor-player
+          Description: Multi-Monitor Player (${{ needs.version.outputs.version }}, build ${{ needs.version.outputs.build }})
+           Leitor multimédia com vários outputs, Preview/Program, streaming, gravação e controlo web.
+          CTRL
+          sed -i 's/^          //' $R/DEBIAN/control
+          mkdir -p out
+          deb="out/Multi-Monitor-Player-${{ needs.version.outputs.file }}-build-${{ needs.version.outputs.build }}-${{ matrix.distro }}-amd64.deb"
+          dpkg-deb --root-owner-group --build $R "$deb"
+          dpkg-deb --info "$deb" | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.distro }}
+          path: out/*
+          retention-days: 14
+
+  # ------------------------------------------------------------------------------------------------------------------------
+  release:
+    needs: [version, windows, macos, linux]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: tiagoventura7/multi-monitor-player       # (gh release …: this public repository)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: tiagoventura7/multi-monitor-player-src     # (the source code: private repository)
+          token: ${{ secrets.SRC_TOKEN }}
+          fetch-depth: 50
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+          merge-multiple: true
+      - name: Release
+        run: |
+          tag="${{ needs.version.outputs.tag }}"; ver="${{ needs.version.outputs.version }}"; build="${{ needs.version.outputs.build }}"
+          # (o código-fonte, player.py, deixou de ser publicado nas releases)
+          rm -f art/player.py
+          ls -la art
+          # Keep historical releases and tags; this workflow only creates or updates the release for this version.
+          msg=$(git log -1 --format=%B -- player.py | grep -vE '^(Co-Authored-By|Claude-Session):')
+          {
+            echo "**Multi-Monitor Player $ver** — build $build"
+            echo
+            if [ -f "release-notes/$tag.md" ]; then cat "release-notes/$tag.md"; echo; fi
+            echo "| Sistema | Ficheiro |"
+            echo "|---|---|"
+            for f in art/*; do
+              n=$(basename "$f")
+              case "$n" in
+                *windows-x64-installer*) s="Windows 10/11 (64 bits) — instalador: descompactar e abrir o «…-setup.exe»";;
+                *windows-x64*) s="Windows 10/11 (64 bits) — Portable (sem instalação): descompactar e abrir «Multi-Monitor Player.exe»";;
+                *macos-intel*) s="macOS Intel (11 Big Sur ou mais recente) — abrir o .dmg e arrastar a app; 1.ª vez: botão direito › Abrir";;
+                *macos-apple-silicon*) s="macOS Apple Silicon (M1/M2/M3/M4) — abrir o .dmg e arrastar a app; 1.ª vez: botão direito › Abrir";;
+                *ubuntu*) s="Ubuntu 22.04 ou mais recente — sudo apt install ./ficheiro.deb";;
+                *debian*) s="Debian 12 ou mais recente — sudo apt install ./ficheiro.deb";;
+                *) s="";;
+              esac
+              echo "| $s | \`$n\` |"
+            done
+            echo
+            echo "Última alteração:"
+            echo
+            echo "$msg"
+            missing=""
+            [ "${{ needs.macos.result }}" = success ] || missing="$missing macOS"
+            [ "${{ needs.linux.result }}" = success ] || missing="$missing Linux"
+            [ -z "$missing" ] || { echo; echo "⚠ Neste build faltam:$missing (a compilação falhou; ver Actions)."; }
+          } > notes.md
+          pre=(); [ "${{ needs.version.outputs.pre }}" = true ] && pre=(--prerelease)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            for a in $(gh release view "$tag" --json assets -q '.assets[].name'); do gh release delete-asset "$tag" "$a" --yes; done
+            gh release upload "$tag" art/* --clobber
+            gh release edit "$tag" --title "Multi-Monitor Player $ver" --notes-file notes.md "${pre[@]}"
+          else
+            gh release create "$tag" art/* --title "Multi-Monitor Player $ver" --notes-file notes.md --target main "${pre[@]}"
+          fi

@@ -6,7 +6,7 @@
 
 A media player for Windows, macOS and Linux built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
 
-Current version: **Beta V0.79** (build v5.38.277).
+Current version: **Beta V0.80** (build v5.38.278).
 
 The stable Tk desktop interface is the default while the Qt 6 interface is being migrated. In Qt6, the preview monitor, output countdown and start-up hardware check may be unreliable; use Tk for the stable path. The Windows «…-qt6.zip» package starts in Qt6; both interfaces share the media engine and `.mmp` show format and are available in Portuguese and English.
 
@@ -73,7 +73,7 @@ Created by Tiago Ventura.
 
 Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
 
-Versão atual: **Beta V0.79** (build v5.38.277).
+Versão atual: **Beta V0.80** (build v5.38.278).
 
 A interface Tk estável é a principal enquanto a interface Qt 6 continua em migração. No Qt6, o monitor de pré-visualização, a contagem decrescente nos outputs e a verificação de hardware ao arrancar podem não funcionar de forma fiável; usa Tk para uma utilização estável. O pacote Windows «…-qt6.zip» arranca em Qt6; as duas interfaces partilham o motor multimédia e o formato de shows `.mmp` e estão disponíveis em português e inglês.
 

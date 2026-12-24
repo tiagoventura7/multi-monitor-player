@@ -234,8 +234,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: _ffbin
-          key: ffmpeg-7.1.2-x264-srt-${{ matrix.arch }}-macos11-v2
-      - name: ffmpeg / ffprobe compilados para macOS 11 (x264, SRT, VideoToolbox)
+          key: ffmpeg-7.1.2-x264-srt-mp3-${{ matrix.arch }}-macos11-v3
+      - name: ffmpeg / ffprobe compilados para macOS 11 (x264, SRT, MP3, VideoToolbox)
         if: steps.ffc.outputs.cache-hit != 'true'
         run: |
           # os ffmpeg estáticos que se encontram prontos exigem macOS 12+: este é feito aqui, para o macOS 11 Big Sur
@@ -248,10 +248,20 @@ jobs:
           git clone -q --depth 1 -b v1.5.4 https://github.com/Haivision/srt.git
           (cd srt && mkdir b && cd b && cmake .. -DCMAKE_INSTALL_PREFIX="$P" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_ENCRYPTION=OFF \
               -DENABLE_APPS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
+          # LAME (gravações só de áudio em MP3)
+          for u in https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz \
+                   https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz; do
+            curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o lame.tgz "$u" \
+              && echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  lame.tgz" | shasum -a 256 -c - && break
+            rm -f lame.tgz
+          done
+          tar xzf lame.tgz
+          (cd lame-3.100 && ./configure --prefix="$P" --disable-shared --enable-static --disable-frontend --disable-decoder \
+              --disable-dependency-tracking >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null)
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz | tar xJ
           cd ffmpeg-7.1.2
           # (--disable-autodetect: nada do Homebrew do runner entra no ffmpeg; só as bibliotecas do próprio macOS)
-          ./configure --prefix="$P" --enable-gpl --enable-version3 --disable-autodetect --enable-libx264 --enable-libsrt \
+          ./configure --prefix="$P" --enable-gpl --enable-version3 --disable-autodetect --enable-libx264 --enable-libsrt --enable-libmp3lame \
               --enable-videotoolbox --enable-audiotoolbox --enable-avfoundation --enable-coreimage --enable-securetransport \
               --enable-zlib --enable-bzlib \
               --disable-doc --disable-ffplay --disable-debug --pkg-config-flags=--static \
@@ -263,6 +273,10 @@ jobs:
         run: |
           cp _ffbin/ffmpeg _ffbin/ffprobe . && chmod +x ffmpeg ffprobe
           ./ffmpeg -hide_banner -version | head -1
+          for a in "libmp3lame mp3" "aac m4a" "flac flac" "pcm_s24le wav"; do     # (os codecs das gravações só de áudio)
+            set -- $a
+            ./ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=440 -t 1 -c:a "$1" "_t.$2" && ls -l "_t.$2" && rm "_t.$2"
+          done
           otool -l ffmpeg | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print "ffmpeg: macOS mínimo " $2; exit}'
           otool -L ffmpeg | tail -n +2 | grep -v "/System/Library\|/usr/lib" && { echo "ffmpeg depende de bibliotecas fora do sistema"; exit 1; } || true
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos

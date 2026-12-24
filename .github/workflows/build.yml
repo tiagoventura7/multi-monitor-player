@@ -272,7 +272,7 @@ jobs:
         run: |
           clang++ -x objective-c++ -fobjc-arc -std=c++17 -O2 -dynamiclib -fvisibility=hidden -mmacosx-version-min=11.0 \
             -Wno-deprecated-declarations -install_name @rpath/libmmpcam.dylib -o libmmpcam.dylib native/mmpcam.mm \
-            -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation
+            -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation -framework CoreAudio -framework CoreGraphics
           python ci/mmpcam_check.py libmmpcam.dylib
       - name: PyInstaller (.app)
         run: |

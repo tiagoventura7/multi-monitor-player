@@ -96,6 +96,13 @@ jobs:
         run: |
           Invoke-WebRequest -Uri https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile yt-dlp.exe
           python player.py --make-icon .
+      - name: Leitura direta das câmaras (native/mmpcam)
+        shell: pwsh
+        run: |
+          g++ -x c++ -std=c++17 -O2 -shared -static -o mmpcam.dll native/mmpcam.mm
+          if ($LASTEXITCODE -ne 0) { throw "mmpcam.dll não compilou" }
+          python -c "import ctypes, os; print('mmpcam', ctypes.CDLL(os.path.abspath('mmpcam.dll')).mc_version())"
+          if ($LASTEXITCODE -ne 0) { throw "mmpcam.dll não abre" }
       - name: PyInstaller
         shell: pwsh
         run: |
@@ -108,7 +115,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) { $opt += @('--hidden-import', '_cffi_backend') }
           $global:LASTEXITCODE = 0
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name "$env:APP_NAME" `
-            --add-binary "libmpv-2.dll;." --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." --add-binary "yt-dlp.exe;." `
+            --add-binary "libmpv-2.dll;." --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." --add-binary "yt-dlp.exe;." --add-binary "mmpcam.dll;." `
             --icon "icon.ico" --add-data "icon.ico;." `
             --collect-all yt_dlp --hidden-import mpv --hidden-import OpenGL.platform.win32 `
             --hidden-import aiortc.rtcrtpreceiver --hidden-import aiortc.jitterbuffer --hidden-import aiortc.mediastreams `
@@ -250,6 +257,12 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos
           chmod +x yt-dlp
           python player.py --make-icon . || true
+      - name: Leitura direta das câmaras (native/mmpcam, AVFoundation)
+        run: |
+          clang++ -x objective-c++ -fobjc-arc -std=c++17 -O2 -dynamiclib -fvisibility=hidden -mmacosx-version-min=11.0 \
+            -Wno-deprecated-declarations -install_name @rpath/libmmpcam.dylib -o libmmpcam.dylib native/mmpcam.mm \
+            -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation
+          python ci/mmpcam_check.py libmmpcam.dylib
       - name: PyInstaller (.app)
         run: |
           OPT=()
@@ -265,7 +278,7 @@ jobs:
           set +e
           python -m PyInstaller --noconfirm --clean --windowed --onedir --name "$APP_NAME" \
             --osx-bundle-identifier pt.tiagoventura.multimonitorplayer \
-            "${BIN[@]}" --add-binary "ffmpeg:." --add-binary "ffprobe:." --add-binary "yt-dlp:." \
+            "${BIN[@]}" --add-binary "ffmpeg:." --add-binary "ffprobe:." --add-binary "yt-dlp:." --add-binary "libmmpcam.dylib:." \
             --hidden-import mpv --collect-all yt_dlp "${OPT[@]}" "${ICON[@]}" player.py >"$LOG" 2>&1
           rc=$?
           set -e
@@ -289,6 +302,8 @@ jobs:
             k="${kv%%:*}"; v="${kv#*:}"
             /usr/libexec/PlistBuddy -c "Add :$k string $v" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :$k $v" "$PLIST"
           done
+          # a app no ar nunca é abrandada pelo macOS quando fica atrás de outra janela (App Nap)
+          /usr/libexec/PlistBuddy -c "Add :LSAppNapIsDisabled bool true" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :LSAppNapIsDisabled true" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 11.0" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 11.0" "$PLIST"
           # OpenSSL: o PyInstaller apanhou a cópia do Homebrew do runner (feita para macOS 15): troca-se pela do Python do python.org
           # (macOS 10.13+, a mesma com que o _ssl foi feito), que passa a encontrar a sua libcrypto ao lado de si

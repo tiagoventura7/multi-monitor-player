@@ -87,8 +87,19 @@ jobs:
           if (-not (Test-Path libmpv-2.dll)) { throw "libmpv-2.dll não extraída" }
       - name: "ffmpeg (BtbN, GPL — x264, x265, VP9, AV1, NVENC, AMF, QuickSync)"
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          Invoke-WebRequest -Uri https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile _dl_ffmpeg.zip
+          # («latest» é apagada e refeita todos os dias: quando falta, serve a compilação datada mais recente do mesmo fornecedor)
+          $urls = @("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip")
+          $rels = gh api "repos/BtbN/FFmpeg-Builds/releases?per_page=15" | ConvertFrom-Json
+          $urls += $rels | Where-Object { $_.tag_name -like 'autobuild-*' } | ForEach-Object { $_.assets } |
+            Where-Object { $_.name -match '^ffmpeg-N-.*-win64-gpl\.zip$' } | Select-Object -First 4 -ExpandProperty browser_download_url
+          foreach ($u in $urls) {
+            try { Invoke-WebRequest -Uri $u -OutFile _dl_ffmpeg.zip; Write-Host "ffmpeg: $u"; break }
+            catch { Write-Host "::warning::ffmpeg: $u não abriu ($($_.Exception.Message))" }
+          }
+          if (-not (Test-Path _dl_ffmpeg.zip)) { throw "ffmpeg não encontrado nas releases do BtbN" }
           7z e _dl_ffmpeg.zip "*/bin/ffmpeg.exe" "*/bin/ffprobe.exe" "-o$PWD" -y -r | Out-Null
           if (-not (Test-Path ffmpeg.exe)) { throw "ffmpeg.exe não extraído" }
       - name: yt-dlp e ícone

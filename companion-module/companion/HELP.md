@@ -2,7 +2,7 @@
 
 Controls the **Multi-Monitor Player** (multi-output media player for Windows, macOS and Linux) over its HTTP control API.
 
-### What's new in 2.1.0 (player Release Candidate 1 or newer)
+### What's new in 2.1.0 (player Release Candidate 2 — build v5.38.323 — or newer)
 - **Composite input**: change the video or the audio source of a Composite input (an item number, a file path or a URL) — also while it is on air
 - **Audio only / video only** of an item, and **Return to original audio / video** of an output (feedback «audio / video split», variable `outN_split`, preset buttons)
 - **PiP**: show / hide a PiP without stopping it (with its fades; feedback «PiP is hidden»), and switch it between Fullscreen and Manual
@@ -29,7 +29,7 @@ Controls the **Multi-Monitor Player** (multi-output media player for Windows, ma
 - `outN_engine` reports the renderer (`qt`, `dual`, or `classic`), depending on which interface owns the output
 
 ### Setup
-1. Start the Multi-Monitor Player (Beta V0.39 — build v5.38.237 — or newer; the 2.1.0 actions need Release Candidate 1 — build v5.38.322). The control API starts with it on **port 47810**.
+1. Start the Multi-Monitor Player (Beta V0.39 — build v5.38.237 — or newer; the 2.1.0 actions need Release Candidate 2 — build v5.38.323). The control API starts with it on **port 47810**.
 2. In this connection set **Player IP** (`127.0.0.1` if Companion runs on the same computer) and **Port** (47810).
 3. If an API key is set in the player (`api_key` in its config), type the same key here.
 

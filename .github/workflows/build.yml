@@ -47,8 +47,8 @@ jobs:
           [ -n "$ver" ] && [ -n "$build" ] || { echo "APP_VERSION / APP_BUILD não encontrados"; exit 1; }
           tag=$(echo "$ver" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9.]\+/-/g; s/^-//; s/-$//')
           file=$(echo "$ver" | sed 's/[^A-Za-z0-9.]\+/-/g; s/^-//; s/-$//')
-          pre=false; echo "$ver" | grep -qiE 'alpha|beta|rc' && pre=true
-          num=$(echo "$ver" | grep -oE '[0-9]+(\.[0-9]+)*' | head -1); stage=$(echo "$ver" | grep -oiE 'alpha|beta|rc' | tr 'A-Z' 'a-z' | head -1)
+          pre=false; echo "$ver" | grep -qiE 'alpha|beta|rc|candidate' && pre=true      # («Release Candidate 1»: a pre-release too)
+          num=$(echo "$ver" | grep -oE '[0-9]+(\.[0-9]+)*' | head -1); stage=$(echo "$ver" | grep -oiE 'alpha|beta|rc|candidate' | tr 'A-Z' 'a-z' | sed 's/candidate/rc/' | head -1)
           debver="${num:-0}${stage:+~$stage}+${build#v}"
           { echo "version=$ver"; echo "build=$build"; echo "tag=$tag"; echo "file=$file"; echo "pre=$pre"; echo "debver=$debver"; } >> "$GITHUB_OUTPUT"
           echo "Versão: $ver · build $build · tag $tag · deb $debver"

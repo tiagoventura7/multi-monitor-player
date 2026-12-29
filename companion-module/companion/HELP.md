@@ -1,6 +1,14 @@
 ## Multi-Monitor Player
 
-Controls the **Multi-Monitor Player** (cross-platform multi-output media player) over its HTTP control API.
+Controls the **Multi-Monitor Player** (multi-output media player for Windows, macOS and Linux) over its HTTP control API.
+
+### What's new in 2.1.0 (player Release Candidate 1 or newer)
+- **Composite input**: change the video or the audio source of a Composite input (an item number, a file path or a URL) — also while it is on air
+- **Audio only / video only** of an item, and **Return to original audio / video** of an output (feedback «audio / video split», variable `outN_split`, preset buttons)
+- **PiP**: show / hide a PiP without stopping it (with its fades; feedback «PiP is hidden»), and switch it between Fullscreen and Manual
+- **LEDWALL** (NovaStar processors): brightness, picture, source, test pattern, presets, saved settings
+- **Run any action of the player's Triggers window** (every action, with its target and value, as in the Triggers window)
+- `outN_kind` also reports `composite_input`
 
 ### What's new in 2.0.0
 - **Play** (resume a paused output / play its next item), **Play all**, **Stop all**
@@ -21,7 +29,7 @@ Controls the **Multi-Monitor Player** (cross-platform multi-output media player)
 - `outN_engine` reports the renderer (`qt`, `dual`, or `classic`), depending on which interface owns the output
 
 ### Setup
-1. Start the Multi-Monitor Player (Beta V0.39 — build v5.38.237 — or newer). The control API starts with it on **port 47810**.
+1. Start the Multi-Monitor Player (Beta V0.39 — build v5.38.237 — or newer; the 2.1.0 actions need Release Candidate 1 — build v5.38.322). The control API starts with it on **port 47810**.
 2. In this connection set **Player IP** (`127.0.0.1` if Companion runs on the same computer) and **Port** (47810).
 3. If an API key is set in the player (`api_key` in its config), type the same key here.
 
@@ -36,16 +44,21 @@ The host computer's firewall must allow incoming connections on port 47810 when 
 - Output window Turn On / Off
 - Volume set · Volume up / down · Mute (an output or all) · Blackout
 - Record (uses the settings last chosen in the player's Record window) · NDI Output
+- Play the audio only / the video only of an item · Return to original audio / video (per output)
+- Composite input: change its video / audio source
+- PiP: show / hide · PiP: Fullscreen / Manual
+- LEDWALL (NovaStar) of an output
+- Run any action of the Triggers window
 
 ### Feedbacks
-Output playing / paused / on / muted / recording / NDI on · PiP on · item ending (last N seconds) · item on air · item selected · blackout · general mute
+Output playing / paused / on / muted / recording / NDI on · audio / video split · PiP on · PiP hidden · item ending (last N seconds) · item on air · item selected · blackout · general mute
 
 ### Variables
-`$(mmp:outN_name)`, `outN_state`, `outN_item`, `outN_item_index`, `outN_pos`, `outN_rem`, `outN_dur`, `outN_volume`, `outN_mute`, `outN_on`, `outN_rec`, `outN_engine`, `outN_pip1` … `outN_pip4`,
+`$(mmp:outN_name)`, `outN_state`, `outN_item`, `outN_item_index`, `outN_pos`, `outN_rem`, `outN_dur`, `outN_volume`, `outN_mute`, `outN_on`, `outN_rec`, `outN_engine`, `outN_split`, `outN_pip1` … `outN_pip4`,
 `itemK_name`, `item_count`, `selected`, `selected_name`, `mute_all`, `blackout`, `connected`, `version`
 
 ### Presets
 One page per output (play/pause with remaining time, stop, prev, next, on/off, mute, volume, record, NDI, time display), the items (play buttons with their names, red when on air) and general buttons (GO, Blackout, Mute all).
 
 ### HTTP API (for reference)
-`GET /api/state` · `/api/play?item=N` · `/api/select?item=N` · `/api/go` · `/api/pause?output=N&state=toggle|1|0` · `/api/stop?output=N` · `/api/next?output=N` · `/api/prev?output=N` · `/api/output?output=N&state=…` · `/api/volume?output=N&value=0-100` or `&delta=±N` · `/api/mute?output=N|0&state=…` · `/api/blackout?state=…` · `/api/rec?output=N&state=…` · `/api/ndi?output=N&state=…` · `/api/select_next` · `/api/select_prev` · `/api/pip?output=N&pip=1-4&item=N&state=…` · `/api/action?name=<shortcut action>`
+`GET /api/state` · `/api/play?item=N` · `/api/select?item=N` · `/api/go` · `/api/pause?output=N&state=toggle|1|0` · `/api/stop?output=N` · `/api/next?output=N` · `/api/prev?output=N` · `/api/output?output=N&state=…` · `/api/volume?output=N&value=0-100` or `&delta=±N` · `/api/mute?output=N|0&state=…` · `/api/blackout?state=…` · `/api/rec?output=N&state=…` · `/api/ndi?output=N&state=…` · `/api/select_next` · `/api/select_prev` · `/api/pip?output=N&pip=1-4&item=N&state=…` · `/api/action?name=<shortcut action>` · `/api/trigger?action=<Triggers window action>&target=…&value=…` (target: item number / output number, `1:p2` = PiP 2 of output 1; or `output=N&pip=1-4`)

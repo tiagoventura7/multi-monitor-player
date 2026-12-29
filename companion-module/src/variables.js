@@ -39,7 +39,8 @@ function defs(self) {
 			{ variableId: `out${n}_vcam`, name: `Output ${n}: virtual camera (on / off)` },
 			{ variableId: `out${n}_ndi`, name: `Output ${n}: NDI (on / off)` },
 			{ variableId: `out${n}_pct`, name: `Output ${n}: progress (%)` },
-			{ variableId: `out${n}_kind`, name: `Output ${n}: kind of item on air (file, youtube, countdown …)` },
+			{ variableId: `out${n}_kind`, name: `Output ${n}: kind of item on air (file, youtube, countdown, composite_input …)` },
+			{ variableId: `out${n}_split`, name: `Output ${n}: audio / video split (audio / video / empty)` },
 			...[1, 2, 3, 4].map((k) => ({ variableId: `out${n}_pip${k}`, name: `Output ${n}: number of the item in PiP ${k} (or empty)` })),
 		)
 	}
@@ -83,6 +84,7 @@ function values(self) {
 		v[`out${n}_ndi`] = o.ndi ? 'on' : 'off'
 		v[`out${n}_pct`] = Math.round(Number(o.pct) || 0)
 		v[`out${n}_kind`] = o.kind || ''
+		v[`out${n}_split`] = o.av || ''
 		for (let k = 1; k <= 4; k++) v[`out${n}_pip${k}`] = (o.pips && o.pips[k]) || ''
 	}
 	const items = st.items || []

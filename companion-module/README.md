@@ -1,6 +1,6 @@
 # companion-module-multimonitor-player
 
-Bitfocus Companion module for the **Multi-Monitor Player** (Windows multi-output media player, Python / libmpv).
+Bitfocus Companion module for the **Multi-Monitor Player** (multi-output media player for Windows, macOS and Linux).
 
 See [HELP.md](./companion/HELP.md) for setup, actions, feedbacks, variables and presets.
 

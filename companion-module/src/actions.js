@@ -5,6 +5,7 @@ const STATE = [
 ]
 
 const PIPS = [1, 2, 3, 4].map((n) => ({ id: n, label: `PiP ${n}` }))
+const TRIGGER_ACTIONS = require('./trigger_actions')
 
 // every action of the player's Shortcuts window (name used by /api/action)
 const SHORTCUTS = [
@@ -228,6 +229,124 @@ module.exports = function (self) {
 			name: 'Record (with the last settings used in the player)',
 			options: [outOpt, stateOpt],
 			callback: async (ev) => self.send('rec', { output: ev.options.output, state: ev.options.state }),
+		},
+		audio_only: {
+			name: 'Play the audio only of an item (the video on air goes on)',
+			options: [{ type: 'number', id: 'item', label: 'Item number', default: 1, min: 1, max: 9999 }],
+			callback: async (ev) => self.trigger('av_audio_only', { target: ev.options.item }),
+		},
+		video_only: {
+			name: 'Play the video only of an item (the audio on air goes on)',
+			options: [{ type: 'number', id: 'item', label: 'Item number', default: 1, min: 1, max: 9999 }],
+			callback: async (ev) => self.trigger('av_video_only', { target: ev.options.item }),
+		},
+		orig_audio: {
+			name: 'Output: return to original audio',
+			options: [outOpt],
+			callback: async (ev) => self.trigger('av_orig_audio', { output: ev.options.output }),
+		},
+		orig_video: {
+			name: 'Output: return to original video',
+			options: [outOpt],
+			callback: async (ev) => self.trigger('av_orig_video', { output: ev.options.output }),
+		},
+		composite_input: {
+			name: 'Composite input: change its video / audio source',
+			options: [
+				{ type: 'number', id: 'item', label: 'Composite input (item number)', default: 1, min: 1, max: 9999 },
+				{
+					type: 'dropdown',
+					id: 'which',
+					label: 'Source',
+					default: 'audio',
+					choices: [
+						{ id: 'video', label: 'Video' },
+						{ id: 'audio', label: 'Audio' },
+					],
+				},
+				{
+					type: 'textinput',
+					id: 'source',
+					label: 'Item number, file path or URL (empty = none)',
+					default: '',
+					useVariables: true,
+				},
+			],
+			callback: async (ev, ctx) => {
+				const src = ctx ? await ctx.parseVariablesInString(ev.options.source || '') : ev.options.source || ''
+				return self.trigger(ev.options.which === 'video' ? 'ci_video' : 'ci_audio', { target: ev.options.item, value: src })
+			},
+		},
+		pip_show: {
+			name: 'PiP: show / hide (keeps playing, with its fades)',
+			options: [outOpt, { type: 'dropdown', id: 'pip', label: 'PiP', default: 1, choices: PIPS }, { ...stateOpt, label: 'Shown' }],
+			callback: async (ev) => {
+				const o = self.output(ev.options.output) || {}
+				const hidden = (o.pip_hidden || []).includes(Number(ev.options.pip))
+				const st = ev.options.state
+				const show = st === 'toggle' ? hidden : st === '1'
+				return self.trigger(show ? 'pip_on' : 'pip_off', { output: ev.options.output, pip: ev.options.pip })
+			},
+		},
+		pip_mode: {
+			name: 'PiP: Fullscreen / Manual (its own size and place)',
+			options: [
+				outOpt,
+				{ type: 'dropdown', id: 'pip', label: 'PiP', default: 1, choices: PIPS },
+				{
+					type: 'dropdown',
+					id: 'mode',
+					label: 'Mode',
+					default: 'full',
+					choices: [
+						{ id: 'full', label: 'Fullscreen' },
+						{ id: 'manual', label: 'Manual' },
+					],
+				},
+			],
+			callback: async (ev) => self.trigger('pip_state', { output: ev.options.output, pip: ev.options.pip, value: ev.options.mode }),
+		},
+		ledwall: {
+			name: 'LEDWALL (NovaStar) of an output',
+			options: [
+				outOpt,
+				{
+					type: 'dropdown',
+					id: 'do',
+					label: 'Do',
+					default: 'led_bright',
+					choices: TRIGGER_ACTIONS.filter((a) => a[0].startsWith('led_')).map((a) => ({ id: a[0], label: a[1].replace(/^LEDWALL: /, '') })),
+				},
+				{ type: 'textinput', id: 'value', label: 'Value (brightness 0-100, mode, source, pattern, preset…)', default: '', useVariables: true },
+			],
+			callback: async (ev, ctx) => {
+				const val = ctx ? await ctx.parseVariablesInString(ev.options.value || '') : ev.options.value || ''
+				return self.trigger(ev.options.do, { output: ev.options.output, value: val })
+			},
+		},
+		trigger_action: {
+			name: 'Run any action of the Triggers window',
+			options: [
+				{
+					type: 'dropdown',
+					id: 'action',
+					label: 'Action',
+					default: 'play_item',
+					choices: TRIGGER_ACTIONS.map((a) => ({ id: a[0], label: a[1] })),
+				},
+				{
+					type: 'textinput',
+					id: 'target',
+					label: 'Target: item number / output number («1», PiP: «1:p2») / countdown number (empty = all) / trigger id',
+					default: '',
+					useVariables: true,
+				},
+				{ type: 'textinput', id: 'value', label: 'Value (as «Action value» in the Triggers window)', default: '', useVariables: true },
+			],
+			callback: async (ev, ctx) => {
+				const parse = async (t) => (ctx ? ctx.parseVariablesInString(t || '') : t || '')
+				return self.trigger(ev.options.action, { target: await parse(ev.options.target), value: await parse(ev.options.value) })
+			},
 		},
 		ndi: {
 			name: 'NDI Output',

@@ -2,7 +2,7 @@
 	"id": "multimonitor-player",
 	"name": "Multi-Monitor Player",
 	"shortname": "mmp",
-	"description": "Control of the Multi-Monitor Player (Windows multi-output media player): playlist, outputs, volume, mute, blackout, recording, NDI",
+	"description": "Control of the Multi-Monitor Player (multi-output media player for Windows, macOS and Linux): playlist, outputs, PiP, Composite input, audio / video split, LEDWALL, triggers, volume, mute, blackout, recording, NDI",
 	"version": "0.0.0",
 	"license": "MIT",
 	"repository": "git+https://github.com/bitfocus/companion-module-multimonitor-player.git",

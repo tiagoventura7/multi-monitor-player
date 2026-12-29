@@ -69,6 +69,11 @@ class MultiMonitorPlayerInstance extends InstanceBase {
 		return body
 	}
 
+	// any action of the player's Triggers window (Composite input, audio / video only, LEDWALL, PiP show / hide …)
+	async trigger(action, params = {}) {
+		return this.send('trigger', { action, ...params })
+	}
+
 	async send(cmd, params) {
 		try {
 			await this.request(cmd, params)

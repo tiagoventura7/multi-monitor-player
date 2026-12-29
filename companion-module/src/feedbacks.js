@@ -73,6 +73,20 @@ module.exports = function (self) {
 			options: [outOpt, { type: 'dropdown', id: 'pip', label: 'PiP', default: 1, choices: [1, 2, 3, 4].map((n) => ({ id: n, label: `PiP ${n}` })) }],
 			callback: (fb) => !!(o(fb).pips && o(fb).pips[fb.options.pip]),
 		},
+		output_split: {
+			name: 'Output: audio / video split (audio only, video only or Composite input)',
+			type: 'boolean',
+			defaultStyle: amber,
+			options: [outOpt],
+			callback: (fb) => !!o(fb).av,
+		},
+		output_pip_hidden: {
+			name: 'PiP is hidden (PiP: off - it keeps playing)',
+			type: 'boolean',
+			defaultStyle: amber,
+			options: [outOpt, { type: 'dropdown', id: 'pip', label: 'PiP', default: 1, choices: [1, 2, 3, 4].map((n) => ({ id: n, label: `PiP ${n}` })) }],
+			callback: (fb) => (o(fb).pip_hidden || []).includes(Number(fb.options.pip)),
+		},
 		output_loop: {
 			name: 'Output: the item on air is on Loop',
 			type: 'boolean',

@@ -35,6 +35,12 @@ module.exports = function (self) {
 				{ feedbackId: 'output_pip', options: { output: n, pip: k }, style: { bgcolor: GREEN, color: WHITE } },
 			])
 		}
+		p[`out${n}_orig_audio`] = btn(cat, 'Return to original audio', 'ORIG\\nAUDIO', 'orig_audio', { output: n }, [
+			{ feedbackId: 'output_split', options: { output: n }, style: { bgcolor: combineRgb(230, 160, 0), color: BLACK } },
+		])
+		p[`out${n}_orig_video`] = btn(cat, 'Return to original video', 'ORIG\\nVIDEO', 'orig_video', { output: n }, [
+			{ feedbackId: 'output_split', options: { output: n }, style: { bgcolor: combineRgb(230, 160, 0), color: BLACK } },
+		])
 		p[`out${n}_onoff`] = btn(cat, 'Turn On / Off', `$(${L}:out${n}_name)\\nON/OFF`, 'output', { output: n, state: 'toggle' }, [
 			{ feedbackId: 'output_on', options: { output: n }, style: { bgcolor: RED, color: WHITE } },
 		])

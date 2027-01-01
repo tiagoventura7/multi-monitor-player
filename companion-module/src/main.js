@@ -45,7 +45,7 @@ class MultiMonitorPlayerInstance extends InstanceBase {
 			},
 			{ type: 'textinput', id: 'host', label: 'Player IP', width: 8, default: '127.0.0.1', regex: Regex.IP },
 			{ type: 'textinput', id: 'port', label: 'Port', width: 4, default: '47810', regex: Regex.PORT },
-			{ type: 'textinput', id: 'key', label: 'API key (only if set in the player)', width: 6, default: '' },
+			{ type: 'textinput', id: 'key', label: 'Advanced Settings Password (required: the same as in the player)', width: 6, default: '' },
 			{ type: 'number', id: 'poll', label: 'Refresh (ms)', width: 4, default: 250, min: 100, max: 5000 },
 		]
 	}

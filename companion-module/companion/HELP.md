@@ -31,7 +31,7 @@ Controls the **Multi-Monitor Player** (multi-output media player for Windows, ma
 ### Setup
 1. Start the Multi-Monitor Player (Beta V0.39 — build v5.38.237 — or newer; the 2.1.0 actions need Release Candidate 2 — build v5.38.323). The control API starts with it on **port 47810**.
 2. In this connection set **Player IP** (`127.0.0.1` if Companion runs on the same computer) and **Port** (47810).
-3. If an API key is set in the player (`api_key` in its config), type the same key here.
+3. Type the player's «Advanced Settings Password» here (Web server settings). It is required: without it the player's web interface and API stay off.
 
 The host computer's firewall must allow incoming connections on port 47810 when Companion runs on another computer.
 

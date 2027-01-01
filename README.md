@@ -6,7 +6,7 @@
 
 A media player for Windows, macOS and Linux built for shows, events and AV installations: one control window and several independent fullscreen outputs on different screens.
 
-Current version: **Release Candidate 8** (build v5.38.329).
+Current version: **Release Candidate 9** (build v5.38.330).
 
 The app has two desktop interfaces with the same features: the classic one (Tk, the default) and a new Qt 6 one, still being finished (the Windows «…-qt6.zip» package starts in Qt 6). Both use the same media engine and the same `.mmp` show files, and both are in Portuguese and English. The whole app can also be used from a browser on a phone, tablet or another computer (**web interface**).
 
@@ -94,7 +94,7 @@ Created by Tiago Ventura.
 
 Leitor multimédia para Windows, macOS e Linux pensado para espetáculos, eventos e instalações audiovisuais: uma janela de controlo e vários outputs independentes em ecrãs inteiros diferentes.
 
-Versão atual: **Release Candidate 8** (build v5.38.329).
+Versão atual: **Release Candidate 9** (build v5.38.330).
 
 A app tem duas interfaces com as mesmas funcionalidades: a clássica (Tk, a principal) e uma nova em Qt 6, ainda em acabamento (o pacote Windows «…-qt6.zip» arranca em Qt 6). As duas usam o mesmo motor multimédia e os mesmos ficheiros de show `.mmp`, em português e inglês. A app inteira também pode ser usada num browser, no telemóvel, tablet ou noutro computador (**interface web**).
 
